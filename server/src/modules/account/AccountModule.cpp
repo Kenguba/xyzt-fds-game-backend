@@ -1,0 +1,403 @@
+#include "modules/account/AccountModule.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <string>
+
+#include "db/Database.h"
+#include "net/HttpServer.h"
+#include "util/Crypto.h"
+#include "util/Json.h"
+
+namespace {
+
+void Reply(int fd, int code, const std::string& body) {
+    HttpReply(fd, code, "application/json; charset=utf-8", body);
+}
+void Err(int fd, int code, const char* msg) {
+    Reply(fd, code, std::string("{\"error\":\"") + msg + "\"}");
+}
+std::string Q(const std::string& s) { return "\"" + FlatJson::Escape(s) + "\""; }
+std::string QOrNull(const std::string& s) { return s.empty() ? "null" : Q(s); }
+
+// 扁平 JSON body → 字段表（raw 原样保留，字符串用 Str 反转义）
+struct Body {
+    std::map<std::string, std::pair<std::string, bool>> f;  // key → (raw, isString)
+    bool ok = false;
+    explicit Body(const std::string& s) {
+        ok = FlatJson::Parse(s, [&](std::string_view k, std::string_view v, bool isStr) {
+            f[std::string(k)] = {std::string(v), isStr};
+        });
+    }
+    bool Has(const char* k) const { return f.count(k) != 0; }
+    std::string Str(const char* k) const {
+        auto it = f.find(k);
+        return it == f.end() || !it->second.second ? std::string() : FlatJson::Str(it->second.first);
+    }
+    double Num(const char* k, double dflt) const {
+        auto it = f.find(k);
+        return it == f.end() ? dflt : FlatJson::Num(it->second.first, dflt);
+    }
+    bool IsNull(const char* k) const {
+        auto it = f.find(k);
+        return it == f.end() || it->second.first == "null";
+    }
+};
+
+// 取明文密码：password_enc（RSA-OAEP-256 密文，前端只发这个）优先；
+// 明文 password 字段保留兼容内部/回滚。返回 0 成功 / 400 密文非法 / 503 私钥未就绪。
+// password_enc 一旦出现就必须解密成功，绝不回退明文（防降级）。
+int ResolvePassword(const Body& b, std::string& plain) {
+    if (b.Has("password_enc")) {
+        if (!crypto::RsaKey::Instance().Available()) return 503;
+        return crypto::RsaKey::Instance().DecryptB64(b.Str("password_enc"), plain) ? 0 : 400;
+    }
+    plain = b.Str("password");
+    return 0;
+}
+
+// 登录限流（定版配套）：同账号连续失败 5 次锁定 5 分钟。纯内存计数，
+// 进程重启清零（单实例部署可接受；多实例需挪共享存储）。成功即清零。
+struct LoginLimiter {
+    struct Entry { int fails = 0; long long lockUntil = 0, lastFail = 0; };
+    std::mutex mu;
+    std::map<std::string, Entry> m;
+    long long LockedFor(const std::string& account, long long now) {  // 剩余锁定秒数，0=未锁
+        std::lock_guard<std::mutex> g(mu);
+        auto it = m.find(account);
+        return it != m.end() && it->second.lockUntil > now ? it->second.lockUntil - now : 0;
+    }
+    void Fail(const std::string& account, long long now) {
+        std::lock_guard<std::mutex> g(mu);
+        if (m.size() > 10000)  // 防海量假账号名撑爆内存：清过期条目
+            for (auto it = m.begin(); it != m.end();)
+                it = it->second.lockUntil <= now && now - it->second.lastFail > 900
+                         ? m.erase(it) : std::next(it);
+        Entry& e = m[account];
+        if (now - e.lastFail > 900 && e.lockUntil <= now) e.fails = 0;  // 久未失败重新计数
+        e.lastFail = now;
+        if (++e.fails >= 5) { e.lockUntil = now + 300; e.fails = 0; }
+    }
+    void Clear(const std::string& account) {
+        std::lock_guard<std::mutex> g(mu);
+        m.erase(account);
+    }
+};
+LoginLimiter& Limiter() { static LoginLimiter l; return l; }
+
+std::string BearerToken(const Request& r) {
+    std::string h = r.Header("Authorization");
+    const std::string p = "Bearer ";
+    return h.rfind(p, 0) == 0 ? h.substr(p.size()) : std::string();
+}
+
+// 鉴权：0 成功（out 已填）/ 401 无效或过期 / 403 已封禁
+int Auth(Database& db, const Request& r, AccountRecord& out) {
+    std::string token = BearerToken(r);
+    long long uid = 0;
+    if (token.empty() || !db.FindSessionUid(crypto::Sha256Hex(token), uid)) return 401;
+    if (!db.FindAccountByUid(uid, out)) return 401;
+    return out.status != 0 ? 403 : 0;
+}
+
+bool ServiceOk(const Request& r) {
+    const char* env = std::getenv("XYZTD_SERVICE_TOKEN");
+    if (!env || !*env) return false;  // 未配置服务令牌 → fail-closed
+    return crypto::ConstTimeEqual(r.Header("X-Service-Token"), env);
+}
+
+std::string ResultsJson(const std::vector<RaceResult>& rs) {
+    std::string out = "[";
+    for (size_t i = 0; i < rs.size(); ++i) {
+        const RaceResult& x = rs[i];
+        char prog[40];
+        std::snprintf(prog, sizeof(prog), "%.6f", x.progress);
+        if (i) out += ',';
+        out += "{\"race_id\":" + x.raceIdJson +
+               ",\"rank\":" + std::to_string(x.rank) +
+               ",\"laps_done\":" + std::to_string(x.lapsDone) +
+               ",\"progress\":" + prog +
+               ",\"finish_time_ms\":" + (x.hasFinish ? std::to_string(x.finishTimeMs) : "null") +
+               ",\"collisions\":" + std::to_string(x.collisions) +
+               ",\"created_at\":" + std::to_string(x.createdAt) + "}";
+    }
+    return out + "]";
+}
+
+// query string 取值并 URL 解码（%XX 与 +）
+std::string QueryParam(const std::string& query, const char* key) {
+    std::string want = std::string(key) + "=";
+    size_t pos = 0;
+    while (pos < query.size()) {
+        size_t amp = query.find('&', pos);
+        std::string part = query.substr(pos, amp == std::string::npos ? amp : amp - pos);
+        if (part.rfind(want, 0) == 0) {
+            std::string v = part.substr(want.size()), out;
+            for (size_t i = 0; i < v.size(); ++i) {
+                if (v[i] == '+') out += ' ';
+                else if (v[i] == '%' && i + 2 < v.size()) {
+                    auto hv = [](char c) {
+                        return c >= '0' && c <= '9' ? c - '0' :
+                               c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+                               c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                    };
+                    int hi = hv(v[i + 1]), lo = hv(v[i + 2]);
+                    if (hi >= 0 && lo >= 0) { out += (char)(hi * 16 + lo); i += 2; }
+                    else out += v[i];
+                } else out += v[i];
+            }
+            return out;
+        }
+        if (amp == std::string::npos) break;
+        pos = amp + 1;
+    }
+    return {};
+}
+
+}  // namespace
+
+void RegisterAccountModule(HttpServer& http, Database& db) {
+    http.Route("GET", "/api/ping", false, [](int fd, const Request&) {
+        Reply(fd, 200, "{\"ok\":true}");
+    });
+
+    // 前端加密公钥：由私钥导出 SPKI；私钥未就绪 503，前端报错且不回退明文
+    http.Route("GET", "/api/pubkey", false, [](int fd, const Request&) {
+        std::string spki = crypto::RsaKey::Instance().SpkiB64();
+        if (spki.empty()) return Err(fd, 503, "encryption unavailable");
+        Reply(fd, 200, "{\"alg\":\"RSA-OAEP-256\",\"spki\":" + Q(spki) + "}");
+    });
+
+    http.Route("POST", "/api/register", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        Body b(r.body);
+        std::string account = b.Str("account"), password, nickname = b.Str("nickname");
+        if (int rc = ResolvePassword(b, password))
+            return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+        if (!b.ok || account.size() < 3 || account.size() > 32 ||
+            password.size() < 6 || password.size() > 256) {
+            crypto::Wipe(password);
+            return Err(fd, 400, "account 3-32 chars, password 6-256 chars");
+        }
+        for (char c : account)
+            if ((unsigned char)c <= ' ' || c == '"' || c == '\\')
+                return Err(fd, 400, "invalid account");
+        if (nickname.empty()) nickname = account;
+        if (nickname.find('\0') != std::string::npos) return Err(fd, 400, "invalid nickname");
+        if (nickname.size() > 128) {  // 按 UTF-8 边界截断，不切碎多字节字
+            nickname = nickname.substr(0, 128);
+            while (!nickname.empty() && ((unsigned char)nickname.back() & 0xC0) == 0x80)
+                nickname.pop_back();
+            if (!nickname.empty() && (unsigned char)nickname.back() >= 0xC0) nickname.pop_back();
+        }
+        std::string hash = crypto::HashPassword(password);  // Argon2id 加盐
+        crypto::Wipe(password);
+        if (hash.empty()) return Err(fd, 500, "hash unavailable");
+        AccountRecord a;
+        int rc = db.RegisterAccount(account, nickname, hash, a);
+        if (rc == 0) return Err(fd, 409, "account exists");
+        if (rc < 0) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
+                       ",\"nickname\":" + Q(a.nickname) + "}");
+    });
+
+    http.Route("POST", "/api/login", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        Body b(r.body);
+        std::string account = b.Str("account"), password;
+        long long now = (long long)std::time(nullptr);
+        if (long long wait = Limiter().LockedFor(account, now))
+            return Reply(fd, 429, "{\"error\":\"too many attempts, try later\",\"retry_after\":" +
+                                  std::to_string(wait) + "}");
+        if (int rc = ResolvePassword(b, password)) {
+            if (rc == 400) Limiter().Fail(account, now);  // 密文非法也计失败，防解密试探
+            return Err(fd, rc == 503 ? 503 : 401,
+                       rc == 503 ? "encryption unavailable" : "bad account or password");
+        }
+        AccountRecord a;
+        // 账号不存在与密码错同为 401 且同样跑一遍 Argon2id，不泄漏账号是否存在
+        bool found = b.ok && db.FindAccountByName(account, a);
+        static const std::string kDummy = crypto::HashPassword("dummy-password-for-timing");
+        bool pwOk = crypto::VerifyPassword(password, found ? a.passHash : kDummy);
+        if (!found || !pwOk) {
+            crypto::Wipe(password);
+            Limiter().Fail(account, now);
+            return Err(fd, 401, "bad account or password");
+        }
+        Limiter().Clear(account);
+        if (a.status != 0) { crypto::Wipe(password); return Err(fd, 403, "account banned"); }
+        // 旧 pbkdf2（或低参数 Argon2id）登录成功自动重哈希写回；失败不挡登录，下次再试
+        if (crypto::NeedsRehash(a.passHash)) {
+            std::string hash = crypto::HashPassword(password);
+            if (!hash.empty()) db.UpdatePassHash(a.uid, hash);
+        }
+        crypto::Wipe(password);
+        std::string token = crypto::RandomToken();
+        long long expires = (long long)std::time(nullptr) + 30LL * 24 * 3600;  // 30 天
+        if (token.empty() || !db.CreateSession(crypto::Sha256Hex(token), a.uid, expires))
+            return Err(fd, 500, "db error");
+        db.TouchLastLogin(a.uid);
+        Reply(fd, 200, "{\"token\":" + Q(token) + ",\"uid\":" + std::to_string(a.uid) +
+                       ",\"nickname\":" + Q(a.nickname) + "}");
+    });
+
+    http.Route("POST", "/api/logout", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        db.DeleteSession(crypto::Sha256Hex(BearerToken(r)));
+        Reply(fd, 200, "{\"ok\":true}");
+    });
+
+    http.Route("GET", "/api/me", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        Reply(fd, 200, "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
+                       ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) +
+                       ",\"real_name\":" + QOrNull(a.realName) + ",\"phone\":" + QOrNull(a.phone) +
+                       ",\"id_card_set\":" + (a.idCardSet ? "true" : "false") +
+                       ",\"created_at\":" + std::to_string(a.createdAt) +
+                       ",\"is_admin\":" + std::to_string(a.isAdmin) + "}");
+    });
+
+    http.Route("POST", "/api/profile", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        Body b(r.body);
+        if (!b.ok) return Err(fd, 400, "bad json");
+        std::string nickname = b.Has("nickname") ? b.Str("nickname") : a.nickname;
+        int sex = b.Has("sex") ? (int)b.Num("sex", -1) : a.sex;
+        if (nickname.empty() || nickname.size() > 128 ||
+            nickname.find('\0') != std::string::npos || sex < 0 || sex > 2)
+            return Err(fd, 400, "nickname 1-128 bytes, sex 0/1/2");
+        if (!db.UpdateProfile(a.uid, nickname, sex)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) +
+                       ",\"nickname\":" + Q(nickname) + ",\"sex\":" + std::to_string(sex) + "}");
+    });
+
+    http.Route("GET", "/api/results/mine", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        std::vector<RaceResult> rs;
+        if (!db.GetRaceResults(a.uid, rs)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"results\":" + ResultsJson(rs) + "}");
+    });
+
+    http.Route("GET", "/api/search", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        std::string q = QueryParam(r.query, "q");
+        std::vector<AccountRecord> users;
+        if (!q.empty() && !db.SearchAccounts(q, users)) return Err(fd, 500, "db error");
+        std::string out = "{\"users\":[";
+        for (size_t i = 0; i < users.size(); ++i) {
+            const AccountRecord& a = users[i];
+            if (i) out += ',';
+            out += "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
+                   ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) +
+                   ",\"races\":" + std::to_string(a.races) + "}";
+        }
+        Reply(fd, 200, out + "]}");
+    });
+
+    // GET /api/users/<uid>/results
+    http.Route("GET", "/api/users/", true, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        const std::string prefix = "/api/users/", suffix = "/results";
+        if (r.path.size() <= prefix.size() + suffix.size() ||
+            r.path.compare(r.path.size() - suffix.size(), suffix.size(), suffix) != 0)
+            return Err(fd, 404, "not found");
+        std::string idStr = r.path.substr(prefix.size(), r.path.size() - prefix.size() - suffix.size());
+        char* end = nullptr;
+        long long uid = std::strtoll(idStr.c_str(), &end, 10);
+        if (!end || *end != '\0' || uid <= 0) return Err(fd, 404, "no such user");
+        AccountRecord a;
+        if (!db.FindAccountByUid(uid, a)) return Err(fd, 404, "no such user");
+        std::vector<RaceResult> rs;
+        if (!db.GetRaceResults(uid, rs)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"user\":{\"uid\":" + std::to_string(a.uid) +
+                       ",\"account\":" + Q(a.account) + ",\"nickname\":" + Q(a.nickname) +
+                       ",\"sex\":" + std::to_string(a.sex) + "},\"results\":" +
+                       ResultsJson(rs) + "}");
+    });
+
+    http.Route("GET", "/api/admin/accounts", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord me;
+        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (!me.isAdmin) return Err(fd, 403, "admin only");
+        std::vector<AccountRecord> list;
+        if (!db.ListAccounts(list)) return Err(fd, 500, "db error");
+        std::string out = "{\"accounts\":[";
+        for (size_t i = 0; i < list.size(); ++i) {
+            const AccountRecord& a = list[i];
+            if (i) out += ',';
+            out += "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
+                   ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) +
+                   ",\"status\":" + std::to_string(a.status) +
+                   ",\"is_admin\":" + std::to_string(a.isAdmin) +
+                   ",\"created_at\":" + std::to_string(a.createdAt) +
+                   ",\"last_login_at\":" +
+                   (a.lastLoginAt ? std::to_string(a.lastLoginAt) : "null") + "}";
+        }
+        Reply(fd, 200, out + "]}");
+    });
+
+    http.Route("POST", "/api/admin/ban", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord me;
+        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (!me.isAdmin) return Err(fd, 403, "admin only");
+        Body b(r.body);
+        long long uid = (long long)b.Num("uid", 0);
+        int status = (int)b.Num("status", -1);
+        if (!b.ok || uid <= 0 || (status != 0 && status != 1))
+            return Err(fd, 400, "uid and status 0/1 required");
+        AccountRecord target;
+        if (!db.FindAccountByUid(uid, target)) return Err(fd, 404, "no such user");
+        if (status != 0 && target.isAdmin) return Err(fd, 403, "cannot ban admin");
+        if (!db.SetAccountStatus(uid, status)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"ok\":true}");
+    });
+
+    http.Route("POST", "/api/internal/results", false, [&db](int fd, const Request& r) {
+        if (!ServiceOk(r)) return Err(fd, 401, "bad service token");
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        Body b(r.body);
+        long long uid = (long long)b.Num("uid", 0);
+        if (!b.ok || uid <= 0 || !b.Has("race_id") || b.IsNull("race_id"))
+            return Err(fd, 400, "uid and race_id required");
+        AccountRecord a;
+        if (!db.FindAccountByUid(uid, a)) return Err(fd, 404, "no such user");
+        RaceResult x;
+        auto it = b.f.find("race_id");
+        x.raceIdJson = it->second.second ? Q(b.Str("race_id"))
+                                         : std::to_string((long long)b.Num("race_id", 0));
+        if (it->second.second && b.Str("race_id").empty()) return Err(fd, 400, "race_id empty");
+        x.rank = (int)b.Num("rank", 0);
+        x.lapsDone = (int)b.Num("laps_done", 0);
+        x.progress = b.Num("progress", 0);
+        x.hasFinish = !b.IsNull("finish_time_ms");
+        x.finishTimeMs = (long long)b.Num("finish_time_ms", 0);
+        x.collisions = (int)b.Num("collisions", 0);
+        x.createdAt = (long long)b.Num("created_at", 0);
+        if (x.createdAt <= 0) x.createdAt = (long long)std::time(nullptr);
+        if (!db.AddRaceResult(uid, x)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"ok\":true}");
+    });
+
+    http.Route("GET", "/api/internal/stats", false, [&db](int fd, const Request& r) {
+        if (!ServiceOk(r)) return Err(fd, 401, "bad service token");
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long accounts = 0, results = 0;
+        if (!db.Stats(accounts, results)) return Err(fd, 500, "db error");
+        Reply(fd, 200, "{\"accounts\":" + std::to_string(accounts) +
+                       ",\"results\":" + std::to_string(results) + "}");
+    });
+}
