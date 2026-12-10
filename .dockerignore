@@ -1,0 +1,9 @@
+.git
+hidden_files
+data
+backups
+*.log
+server/xyzt-server
+文档
+tests
+scripts
