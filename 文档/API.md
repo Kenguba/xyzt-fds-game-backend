@@ -26,6 +26,12 @@
 - `POST /api/objects/<id>` — 增量改：body 里有什么字段改什么，其余不动；返回改后的一行账
 - `DELETE /api/objects/<id>` → `{"ok":true}`；id 不存在返回 404 `{"error":"no such id"}`
 
+## 模块 2：账号鉴权（密码加密定版见 `文档/密码加密.md`）
+
+- `GET /api/pubkey` → `{"alg":"RSA-OAEP-256","spki":"<base64 SPKI DER>"}`；私钥未就绪 503
+- `POST /api/register` body `{account, password_enc, nickname}`（`password_enc` 为 RSA-OAEP-256 密文 base64；明文 `password` 仅内部/回滚兼容）→ `{uid,account,nickname}`；账号重复 409
+- `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname}`；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`
+
 ## 静态页
 
 - `GET /` 与 `/index.html` → frontend/index.html 演示前端
