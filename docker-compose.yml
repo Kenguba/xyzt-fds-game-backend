@@ -1,0 +1,18 @@
+# xyzt-fds-game-backend 容器编排
+# 容器落位：程序与运行环境进容器；数据与前端代码不进，
+# 放宿主机目录挂载（前端只读，改文件刷新即生效）。
+# 密码只经环境变量 XYZTD_PG_CONNINFO 注入（宿主机 .env 或 shell），不入仓。
+services:
+  xyzt-backend:
+    build: .
+    image: xyzt-fds-game-backend:latest
+    container_name: xyzt-fds-game-backend
+    restart: unless-stopped
+    ports:
+      # 端口占位：只绑本机，正式上线时由反向代理按域名分流
+      - "127.0.0.1:8080:8080"
+    environment:
+      - XYZTD_PG_CONNINFO=${XYZTD_PG_CONNINFO:-}
+    volumes:
+      - ./data:/app/data
+      - ./frontend:/app/frontend:ro
