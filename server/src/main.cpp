@@ -12,6 +12,7 @@
 #include "core/Ledger.h"
 #include "core/World.h"
 #include "db/Database.h"
+#include "modules/account/AccountModule.h"
 #include "modules/world/WorldModule.h"
 #include "net/HttpServer.h"
 #include "util/Clock.h"
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
     HttpServer http;
     http.SetStaticDir(cfg.wwwDir);
     RegisterWorldModule(http, world, clock);
+    RegisterAccountModule(http, db);
     std::fprintf(stderr, "[boot] xyzt-fds-game-backend up, port %d, www=%s, ledger=%s, db=%s\n",
                  cfg.port, cfg.wwwDir.c_str(), cfg.ledgerFile.c_str(), hasDb ? "on" : "off");
     return http.Run(cfg.port);
