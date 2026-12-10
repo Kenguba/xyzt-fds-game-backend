@@ -1,0 +1,134 @@
+-- xyzt-fds-game-backend 数据库结构（PostgreSQL）— 规范正本
+-- 选型与分工见 文档/DATABASE.md；本文件由服务器启动时自动应用（全部幂等，可重复执行）。
+-- 迁移/换机流程见 文档/MIGRATION.md。
+
+-- 旧世界物体快照表（迁移源，只读）：一行 = 一个物体的 XYZt（与 core/Object.h 的数据合同一一对应）
+-- 注意：自协议稿 v1.1 起世界快照已迁入自有 ChunkStore（data/chunks/），本表只作迁移源与回滚退路；
+-- 「发生过什么」在动作账本 data/ledger/YYYY-MM-DD.seg，两者分工不混。退役见 文档/MIGRATION.md §七，
+-- 迁移完成并过观察期前禁止 DROP TABLE。
+CREATE TABLE IF NOT EXISTS world_objects (
+    id          BIGINT PRIMARY KEY,            -- 服务器分配的编号
+    type        TEXT NOT NULL,                 -- tree / house / rock / sakura / player ...
+    x           DOUBLE PRECISION NOT NULL,
+    y           DOUBLE PRECISION NOT NULL,
+    z           DOUBLE PRECISION NOT NULL,
+    rot         DOUBLE PRECISION NOT NULL DEFAULT 0,    -- 朝向（度）
+    scale       DOUBLE PRECISION NOT NULL DEFAULT 1,    -- 大小
+    state       TEXT NOT NULL DEFAULT 'normal',         -- normal / withered / selected ...
+    t           DOUBLE PRECISION NOT NULL DEFAULT 0,    -- 最后修改的服务器时间
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 账号（模块 2 账号系统，2026-12-10 ken 定，行业案例口径）：一人一个账号、一人一份数据。
+-- id 即身份序列号 uid：注册时生成、唯一、永久不变；所有数据（存档、账本、审计）绑 uid 不绑昵称，
+-- 改昵称、改密码、换登录方式都不影响它（同微信号／QQ 号／游戏 UID 的逻辑）。
+-- 关系：saves.account_id 硬外键 → accounts.id（账号删、存档级联删）；
+--       economic_audit_log.account_id 逻辑关联 accounts.id，故意不加外键（审计是铁证，账号注销账也不能没）；
+--       third_party_bindings.uid 硬外键 → accounts.id（见下表）。
+-- 存量说明：旧结构登录列名 name 已改名为 account；本脚本幂等只建新装结构，
+-- 存量库改名与补列走迁移流程（文档/MIGRATION.md），不在本脚本里做破坏性 ALTER。
+-- 通用与迁移口径（2026-12-10 ken 定：字段设计要通用、迁移简单、不许设复杂）：
+-- 两表只用最通用的类型与约束（整数、文本、时间戳、主键、唯一、外键），不引入 PG 独有花活；
+-- 迁移时整表导出导入即可搬走，uid 原样保留、不重编，third_party_bindings 随 accounts 一起迁。
+-- PG 特有写法仅三处，均有通用等价：BIGSERIAL＝自增整数主键（通用写法 BIGINT 主键＋序列／自增）；
+-- TIMESTAMPTZ＝带时区时间戳（通用写法 TIMESTAMP 存 UTC）；DEFAULT now()＝默认当前时间（通用写法 CURRENT_TIMESTAMP）。
+CREATE TABLE IF NOT EXISTS accounts (
+    id            BIGSERIAL PRIMARY KEY,             -- 身份序列号 uid，注册生成、永久不变、所有数据绑它
+    account       TEXT NOT NULL UNIQUE,              -- 登录账号，唯一（由旧 name 列改名而来）
+    nickname      TEXT NOT NULL DEFAULT '',          -- 昵称，可改，游戏内显示这个
+    sex           SMALLINT NOT NULL DEFAULT 0 CHECK (sex IN (0, 1, 2)), -- 性别：0 保密/未选择，1 男，2 女（行业通行编码，ISO 5218 同口径）
+    pass_hash     TEXT NOT NULL DEFAULT '',          -- 只存加盐哈希，永不存明文
+    real_name     TEXT,                              -- 真实名字，预留可空（实名认证时填）
+    phone         TEXT,                              -- 手机号，预留可空；绑定后唯一，加唯一索引须用部分索引 WHERE phone IS NOT NULL
+    id_card_hash  TEXT,                              -- 身份证，预留可空；只存哈希、脱敏显示，永不存完整号码明文
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(), -- 注册时间
+    last_login_at TIMESTAMPTZ,                       -- 最后登录时间，可空（从未登录）
+    status        SMALLINT NOT NULL DEFAULT 0        -- 账号状态：0 正常，1 封禁
+);
+
+-- 第三方登录绑定（QQ／微信／苹果／谷歌）：一人可绑多家，故独立成表（一对多塞不进 accounts 一行）。
+-- 登录流程：第三方确认身份并返回其用户编号（微信 openid／unionid 等）→ 查本表 (provider, provider_user_id)
+-- → 得 uid 即以该 uid 登录；查不到则新建 accounts 账号并加一条绑定。
+-- 以后加新登录方式只往本表加行、加 provider 取值，accounts 与全部业务数据不动。
+CREATE TABLE IF NOT EXISTS third_party_bindings (
+    uid              BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, -- 硬外键 → 身份序列号
+    provider         TEXT NOT NULL,              -- qq / wechat / apple / google
+    provider_user_id TEXT NOT NULL,              -- 第三方给的用户编号（openid／unionid 等）
+    bound_at         TIMESTAMPTZ NOT NULL DEFAULT now(), -- 绑定时间
+    PRIMARY KEY (provider, provider_user_id),    -- 同一家同一编号只能绑一个账号，防抢绑
+    UNIQUE (uid, provider)                       -- 一人一家只绑一个
+);
+
+-- 存档：结构化字段走列，灵活的存档内容走 JSONB（一列顶 MongoDB 的活，见 tech 文档 PG 篇）
+CREATE TABLE IF NOT EXISTS saves (
+    id          BIGSERIAL PRIMARY KEY,
+    account_id  BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    slot        INT NOT NULL DEFAULT 0,
+    data        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (account_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_saves_data ON saves USING gin (data);
+
+-- 杂项键值（服务器级设置、计数器等）
+CREATE TABLE IF NOT EXISTS meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+
+-- meta 约定键（协议稿 v1.1 §三）：
+--   'storage_schema_version' = '1'
+--   'next_entity_id'         = '<uint64 十进制串>'（ID 高水位，批量预留步长 1024）
+--   'last_checkpoint_tick'   = '<uint64 十进制串>'
+--   'last_checkpoint_crc'    = '<uint32 十进制串>'
+
+-- 拍率纪元表（对应 DATABASE.md 第 15 条：改拍率时按纪元分段换算现实时间）
+CREATE TABLE IF NOT EXISTS tick_rate_epochs (
+    epoch_id         SMALLINT PRIMARY KEY,
+    start_tick       BIGINT NOT NULL UNIQUE,   -- uint64 非负节拍起点（PG BIGINT 支持 0..9.22e18）
+    tick_duration_ms INTEGER NOT NULL CHECK (tick_duration_ms > 0),
+    started_at_ms    BIGINT NOT NULL,          -- 纪元起始 UTC 毫秒时间戳
+    note             TEXT NOT NULL DEFAULT ''
+);
+
+-- 每日点账表（对应 DATABASE.md 第 15 条：8 个定长校验字段，逻辑净宽 50 B/天）
+--    二进制 50 B 语义对齐：day_index(2B) + start_tick(8B) + end_tick(8B) + tick_count(4B)
+--    + action_count(8B) + ledger_crc32(4B) + snapshot_tick(8B) + snapshot_hash64(8B) = 50 B
+--    （PG 行含 24 B 元组头与 PK 索引税，按年仅 365 行约 40 KiB，体量可忽略）
+CREATE TABLE IF NOT EXISTS daily_tick_checkpoints (
+    day_index        INTEGER PRIMARY KEY CHECK (day_index >= 0 AND day_index <= 65535),
+    start_tick       BIGINT NOT NULL,
+    end_tick         BIGINT NOT NULL CHECK (end_tick >= start_tick),
+    tick_count       INTEGER NOT NULL CHECK (tick_count >= 0),
+    action_count     BIGINT NOT NULL CHECK (action_count >= 0),
+    ledger_crc32     INTEGER NOT NULL,         -- 当日动作账本分卷聚合 CRC-32C（有符号 32 位存 uint32 位模式）
+    snapshot_tick    BIGINT NOT NULL,          -- 已落盘且校验通过的最新检查点节拍（须 >= end_tick 才许删老卷）
+    snapshot_hash64  BIGINT NOT NULL           -- 检查点段集合校验摘要（非零表示已校验通过）
+);
+
+-- 经济/交易/道具/充值不可变结果审计账（对应 DATABASE.md 第 16 条）
+--    经济域以本表事务提交点为不可回滚点；严格只追加，禁止 UPDATE / DELETE
+CREATE TABLE IF NOT EXISTS economic_audit_log (
+    audit_id          BIGSERIAL PRIMARY KEY,
+    tick              BIGINT NOT NULL,
+    op_id             BIGINT NOT NULL,
+    account_id        BIGINT NOT NULL,         -- 关联 accounts(id)
+    domain            SMALLINT NOT NULL,       -- 1=货币 2=交易 3=道具 4=充值 5=高价值世界建筑变更
+    delta_amount      BIGINT NOT NULL DEFAULT 0,
+    item_template_id  INTEGER NOT NULL DEFAULT 0,
+    world_side_effect BOOLEAN NOT NULL DEFAULT FALSE, -- 是否伴随世界实体放置/销毁（用于崩溃窗口 b 对账补齐）
+    payload           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_economic_audit_tick_op UNIQUE (tick, op_id)
+);
+
+-- 时间序大表建 BRIN 索引（第一轮实测：100 万行比 B-Tree 小 915x，1,000 万行小 6,856x）
+CREATE INDEX IF NOT EXISTS idx_economic_audit_tick_brin
+    ON economic_audit_log USING BRIN (tick);
+
+-- 保留 (account_id, tick DESC) 复合 B-Tree：
+--   用途：客服与运营按玩家账号倒序排查个人充值、交易、道具流水（避免全表扫描）。
+--   量级估算：经济审计占全服事件 < 1%；100 万行审计下该 B-Tree 约 30-40 MiB【模型估算】，
+--   符合 DATABASE.md 第 6 条「索引只建在真要查的维度上」。
+CREATE INDEX IF NOT EXISTS idx_economic_audit_account_tick
+    ON economic_audit_log (account_id, tick DESC);

@@ -1,0 +1,4 @@
+server/xyzt-server
+data/
+backups/
+*.log

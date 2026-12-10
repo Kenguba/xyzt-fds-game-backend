@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="xyzt-fds-game-backend 设计讨论中出现的专业与学术术语集：空间结构、时间与重演、存储与编码、同步与架构四大类，每条附英文原名、人话解释、后端落点与学术出处" />
+    <link rel="icon" href="data:," />
+    <title>游戏后端专业术语集</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Noto+Sans+SC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+
+      :root {
+        color-scheme: light dark;
+        --bg: #fbfbfc;
+        --surface: #ffffff;
+        --surface-2: #f1f3f5;
+        --ink: #191d24;
+        --ink-2: #4a5160;
+        --ink-3: #7c8494;
+        --line: #e2e5ea;
+        --accent: #0d6e63;
+        --accent-soft: #e3f2ef;
+        --accent-2: #8a5a12;
+        --accent-2-soft: #f7ecd7;
+        --code-bg: #eef1f4;
+        --shadow: 0 1px 2px rgba(20, 26, 36, .05), 0 8px 24px -12px rgba(20, 26, 36, .12);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1116;
+          --surface: #161b22;
+          --surface-2: #1c232d;
+          --ink: #e8ebf0;
+          --ink-2: #aab2c0;
+          --ink-3: #79828f;
+          --line: #262e39;
+          --accent: #4fc9b8;
+          --accent-soft: #123330;
+          --accent-2: #e0aa4e;
+          --accent-2-soft: #33270f;
+          --code-bg: #1d242e;
+          --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.5);
+        }
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Noto Sans SC", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 16px;
+        line-height: 1.75;
+        -webkit-font-smoothing: antialiased;
+      }
+      ::selection { background: var(--accent); color: #fff; }
+
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+      /* ---------- 页眉 ---------- */
+      .masthead { padding: 52px 0 8px; }
+      .masthead .doc-kind {
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 12.5px; letter-spacing: .14em;
+        color: var(--accent); text-transform: uppercase;
+        margin: 0 0 14px;
+      }
+      h1 {
+        font-family: "Noto Serif SC", serif;
+        font-size: clamp(34px, 6vw, 52px);
+        font-weight: 900; line-height: 1.2; letter-spacing: .01em;
+        margin: 0 0 16px;
+      }
+      .lede { font-size: 17px; color: var(--ink-2); max-width: 46em; margin: 0 0 22px; }
+      .lede strong { color: var(--ink); }
+      .meta-row {
+        display: flex; flex-wrap: wrap; gap: 8px 26px;
+        font-size: 13.5px; color: var(--ink-3);
+        border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+        padding: 12px 0; margin-bottom: 28px;
+      }
+      .meta-row b { color: var(--ink-2); font-weight: 600; }
+
+      /* ---------- 工具条 ---------- */
+      .toolbar {
+        position: sticky; top: 0; z-index: 20;
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        padding: 14px 0 12px;
+      }
+      .search-box { position: relative; max-width: 560px; }
+      .search-box svg {
+        position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+        width: 18px; height: 18px; color: var(--ink-3); pointer-events: none;
+      }
+      .search-box input {
+        width: 100%; height: 46px;
+        padding: 0 44px 0 42px;
+        font: inherit; font-size: 15.5px; color: var(--ink);
+        background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+        box-shadow: var(--shadow); outline: none;
+      }
+      .search-box input:focus { border-color: var(--accent); }
+      .search-box input::placeholder { color: var(--ink-3); }
+      .search-clear {
+        position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+        width: 36px; height: 36px; border: 0; border-radius: 9px;
+        background: transparent; color: var(--ink-3); font-size: 18px; cursor: pointer;
+        display: none; align-items: center; justify-content: center;
+      }
+      .search-clear:hover { background: var(--surface-2); color: var(--ink); }
+      .result-note { font-size: 13.5px; color: var(--ink-3); margin: 10px 2px 0; min-height: 1.4em; }
+
+      /* ---------- 布局 ---------- */
+      .layout { display: grid; grid-template-columns: 1fr; gap: 8px; }
+      @media (min-width: 1080px) {
+        .layout { grid-template-columns: 218px minmax(0, 1fr); gap: 44px; }
+      }
+      nav.toc { display: none; }
+      @media (min-width: 1080px) {
+        nav.toc { display: block; }
+        nav.toc .toc-inner { position: sticky; top: 108px; }
+      }
+      nav.toc h2 {
+        font-size: 12.5px; letter-spacing: .12em; color: var(--ink-3);
+        font-weight: 700; margin: 6px 0 12px; text-transform: uppercase;
+      }
+      nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+      nav.toc li { margin: 0 0 4px; }
+      nav.toc a {
+        display: flex; align-items: baseline; gap: 10px;
+        padding: 9px 10px; border-radius: 9px;
+        color: var(--ink-2); text-decoration: none; font-size: 14.5px; line-height: 1.45;
+      }
+      nav.toc a:hover { background: var(--surface-2); color: var(--ink); }
+      nav.toc a .no {
+        font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--accent);
+      }
+      nav.toc a .cnt { margin-left: auto; font-size: 12px; color: var(--ink-3); font-family: "IBM Plex Mono", monospace; }
+
+      /* 移动端家族筛选 */
+      .fam-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+      .fam-filter button {
+        font: inherit; font-size: 14px; font-weight: 500;
+        padding: 8px 16px; min-height: 38px;
+        border-radius: 999px; border: 1px solid var(--line);
+        background: var(--surface); color: var(--ink-2); cursor: pointer;
+      }
+      .fam-filter button[aria-pressed="true"] {
+        background: var(--ink); border-color: var(--ink); color: var(--bg);
+      }
+
+      /* ---------- 章节 ---------- */
+      section.family { padding: 34px 0 6px; scroll-margin-top: 96px; }
+      section.family > header { margin-bottom: 6px; }
+      .fam-kicker {
+        font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
+        letter-spacing: .14em; color: var(--accent); margin: 0 0 6px; text-transform: uppercase;
+      }
+      section.family h2 {
+        font-family: "Noto Serif SC", serif;
+        font-size: clamp(24px, 4vw, 31px); font-weight: 700; line-height: 1.3; margin: 0 0 8px;
+      }
+      .fam-intro { color: var(--ink-2); max-width: 44em; margin: 0; font-size: 15.5px; }
+
+      /* ---------- 词条 ---------- */
+      .terms { margin: 10px 0 0; }
+      .term dl { margin: 0; }
+      .term {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+        box-shadow: var(--shadow);
+        padding: 20px 22px 16px; margin: 0 0 14px;
+        scroll-margin-top: 110px;
+      }
+      .term dt { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+      .term dt .zh {
+        font-family: "Noto Serif SC", serif; font-size: 20px; font-weight: 700; line-height: 1.35;
+      }
+      .term dt .en {
+        font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500;
+        color: var(--accent); letter-spacing: .01em;
+      }
+      .term dt .tag {
+        font-size: 11.5px; font-weight: 700; letter-spacing: .06em;
+        color: var(--accent-2); background: var(--accent-2-soft);
+        padding: 2px 9px; border-radius: 999px; line-height: 1.7;
+      }
+      .term dd { margin: 0 0 8px; font-size: 15.5px; color: var(--ink-2); }
+      .term dd:last-child { margin-bottom: 4px; }
+      .term dd b, .term dd strong { color: var(--ink); font-weight: 600; }
+      .term dd .lbl {
+        display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .08em;
+        color: var(--accent); margin-right: 8px; vertical-align: 1px;
+      }
+      .term dd.src { font-size: 13.5px; color: var(--ink-3); border-top: 1px dashed var(--line); padding-top: 9px; margin-top: 10px; }
+      .term dd.src .lbl { color: var(--ink-3); }
+      code, .mono {
+        font-family: "IBM Plex Mono", monospace; font-size: .88em;
+        background: var(--code-bg); border-radius: 5px; padding: 1px 6px;
+      }
+      .term[hidden], section.family[hidden] { display: none; }
+      .empty-note {
+        display: none; text-align: center; color: var(--ink-3);
+        padding: 44px 20px; font-size: 15px;
+      }
+      .empty-note.show { display: block; }
+
+      /* ---------- 出处 ---------- */
+      section.refs { padding: 40px 0 10px; scroll-margin-top: 96px; }
+      section.refs h2 {
+        font-family: "Noto Serif SC", serif; font-size: clamp(24px, 4vw, 31px);
+        font-weight: 700; margin: 0 0 6px;
+      }
+      section.refs .fam-intro { margin-bottom: 16px; }
+      section.refs ol { margin: 0; padding-left: 1.4em; color: var(--ink-2); font-size: 15px; }
+      section.refs li { margin-bottom: 10px; }
+      section.refs li b { color: var(--ink); }
+      section.refs .mono { font-size: 12.5px; }
+
+      /* ---------- 页脚 ---------- */
+      footer.colophon {
+        margin-top: 48px; border-top: 1px solid var(--line);
+        padding: 22px 0 34px; color: var(--ink-3); font-size: 13.5px;
+      }
+      footer.colophon p { margin: 0 0 6px; max-width: 52em; }
+
+      @media print {
+        .toolbar, nav.toc, .fam-filter { display: none; }
+        .term { break-inside: avoid; box-shadow: none; }
+        body { background: #fff; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="masthead">
+        <p class="doc-kind">Technical Glossary · FDSGAME Backend</p>
+        <h1>游戏后端专业术语集</h1>
+        <p class="lede">
+          这本集子收的是 <strong>xyzt-fds-game-backend</strong>（FDSGAME 后端）设计讨论里真正出现过的专业术语与学术概念 ——
+          我方与开发两轮往返评估中用到的每一个硬词都在这里：给出英文原名、一句人话解释、在我们后端里的落点，
+          有学术出处的标注来源，方便日后写技术文档与论文时顺着查原文
+        </p>
+        <p class="meta-row">
+          <span>收录 <b id="total-count">—</b> 条</span>
+          <span>分 <b>四大家族</b>：空间结构 · 时间与重演 · 存储与编码 · 同步与架构</span>
+          <span>来源 <b>2026 年 12 月 9–10 日</b>后端存储选型讨论与开发评估回信</span>
+        </p>
+      </header>
+
+      <div class="toolbar" role="search">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+          <input type="search" id="q" placeholder="搜术语：中文、英文、关键词，如 Morton、节拍、压缩" aria-label="搜索术语" autocomplete="off" />
+          <button class="search-clear" id="q-clear" type="button" aria-label="清空搜索">✕</button>
+        </div>
+        <p class="result-note" id="result-note" aria-live="polite"></p>
+      </div>
+
+      <div class="layout">
+        <nav class="toc" aria-label="术语家族目录">
+          <div class="toc-inner">
+            <h2>目录 · Contents</h2>
+            <ol>
+              <li><a href="#fam-space"><span class="no">01</span>空间结构<span class="cnt" data-cnt="fam-space"></span></a></li>
+              <li><a href="#fam-time"><span class="no">02</span>时间与重演<span class="cnt" data-cnt="fam-time"></span></a></li>
+              <li><a href="#fam-store"><span class="no">03</span>存储与编码<span class="cnt" data-cnt="fam-store"></span></a></li>
+              <li><a href="#fam-sync"><span class="no">04</span>同步与架构<span class="cnt" data-cnt="fam-sync"></span></a></li>
+              <li><a href="#refs"><span class="no">附</span>出处与延伸阅读</a></li>
+            </ol>
+          </div>
+        </nav>
+
+        <main>
+          <div class="fam-filter" role="group" aria-label="按家族筛选">
+            <button type="button" data-fam="all" aria-pressed="true">全部</button>
+            <button type="button" data-fam="fam-space" aria-pressed="false">空间结构</button>
+            <button type="button" data-fam="fam-time" aria-pressed="false">时间与重演</button>
+            <button type="button" data-fam="fam-store" aria-pressed="false">存储与编码</button>
+            <button type="button" data-fam="fam-sync" aria-pressed="false">同步与架构</button>
+          </div>
+
+          <!-- ============ 一、空间结构 ============ -->
+          <section class="family" id="fam-space" aria-labelledby="h-space">
+            <header>
+              <p class="fam-kicker">Family 01 · Spatial Structures</p>
+              <h2 id="h-space">一、空间结构：世界怎么切、怎么编号、怎么查附近</h2>
+              <p class="fam-intro">这一家管「东西在哪」：把三维世界切块、给每个位置发一个可计算的编号，再让「查附近」变成查编号 —— 是 XYZt 里 xyz 的全部学问</p>
+            </header>
+            <div class="terms">
+
+              <article class="term" id="t-octree"><dl>
+                <dt><span class="zh">八叉树</span><span class="en">Octree</span></dt>
+                <dd><span class="lbl">释义</span>把一个大正方体一分为八、每块再一分为八、递归往下切的树形结构；只在有东西的地方展开，空块不往下切</dd>
+                <dd><span class="lbl">落点</span>我方静态层的原案：地形、建筑等不动之物按八叉树分层地址存放，毫米精度共 21 层、每层 3 比特，整条地址打包进一个 8 字节整数</dd>
+              </dl></article>
+
+              <article class="term" id="t-linear-octree"><dl>
+                <dt><span class="zh">线性八叉树</span><span class="en">Linear Octree</span></dt>
+                <dd><span class="lbl">释义</span>不存指针树本身，只把每个叶块的层级地址排成一串有序数组 —— 树被「压平」成一列数，靠排序与前缀比较还原邻里关系</dd>
+                <dd><span class="lbl">落点</span>双方合流后的静态层落盘形态：指针八叉树开销大、不可落盘，落盘改用线性八叉树 + Chunk 容器，是同一个方案的两面</dd>
+              </dl></article>
+
+              <article class="term" id="t-quadtree"><dl>
+                <dt><span class="zh">四叉树</span><span class="en">Quadtree</span></dt>
+                <dd><span class="lbl">释义</span>八叉树的平面版：把一个正方形一分为四、递归切分，管二维空间</dd>
+                <dd><span class="lbl">落点</span>2D 游戏与地图的常用结构；我们是真三维世界，用不上，列在此处作对照</dd>
+              </dl></article>
+
+              <article class="term" id="t-morton"><dl>
+                <dt><span class="zh">Morton 序（Z 序曲线）</span><span class="en">Morton Order / Z-order Curve</span></dt>
+                <dd><span class="lbl">释义</span>把 x、y、z 三条坐标的比特逐位交错编成一个数，空间上相邻的点编出的数也大多相邻 —— 一条穿过所有格子的 Z 形曲线，由此把三维排成一维</dd>
+                <dd><span class="lbl">落点</span>八叉树地址的本体就是 Morton 码；开发方案里块内物体按 Morton 排序成紧凑数组，落盘与批量扫描都靠它</dd>
+                <dd class="src"><span class="lbl">出处</span>G. M. Morton, 1966, IBM 技术报告《A Computer Oriented Geodetic Data Base》—— 最早提出把多维坐标交错编码成一维键</dd>
+              </dl></article>
+
+              <article class="term" id="t-hilbert"><dl>
+                <dt><span class="zh">Hilbert 曲线</span><span class="en">Hilbert Curve</span></dt>
+                <dd><span class="lbl">释义</span>另一种把多维空间排成一维的填充曲线，拐弯比 Z 序更平滑，相邻保持得更好，代价是编解码计算更贵</dd>
+                <dd><span class="lbl">落点</span>开发方案中与 Morton 并列的块内排序备选：近邻查询质量优先时可换 Hilbert，结构不变、只换排序键的算法</dd>
+                <dd class="src"><span class="lbl">出处</span>David Hilbert, 1891,《Über die stetige Abbildung einer Linie auf ein Flächenstück》—— 空间填充曲线的源头论文</dd>
+              </dl></article>
+
+              <article class="term" id="t-bigmin"><dl>
+                <dt><span class="zh">BIGMIN 近邻算法</span><span class="en">BIGMIN Algorithm</span><span class="tag">学术出处</span></dt>
+                <dd><span class="lbl">释义</span>在 Morton 码序里查某点邻居的标准解法：Z 序在跨过 2 的幂次方边界时会「跳变」，BIGMIN 能算出跳变之后第一个大于目标的码，从而不漏邻居地推进搜索</dd>
+                <dd><span class="lbl">落点</span>开发指出「地址前缀相同越多越近」撑不起严格的近邻查询，必须配 27 邻格扩展或 BIGMIN —— 这是深度调研清单的第一题</dd>
+                <dd class="src"><span class="lbl">出处</span>Tropf &amp; Herzog, 1981,《Multidimensional Range Search in Dynamically Balanced Trees》—— 提出 BIGMIN / LITMAX 一对算法，是 Morton 近邻查询的经典文献</dd>
+              </dl></article>
+
+              <article class="term" id="t-spatial-hash"><dl>
+                <dt><span class="zh">空间哈希网格</span><span class="en">Spatial Hash Grid</span></dt>
+                <dd><span class="lbl">释义</span>世界铺一层固定粗格，格号由坐标除以格长当场算出；一张哈希表只登记「哪个格里有谁」，空格不存在于表中；物体跨格才更新登记</dd>
+                <dd><span class="lbl">落点</span>动态层的定版结构：只登记在动者、编号终身不变、移动按轨迹段记，与静态八叉树互补 —— 静走树、动走格</dd>
+              </dl></article>
+
+              <article class="term" id="t-chunk"><dl>
+                <dt><span class="zh">Chunk 分块</span><span class="en">Chunk</span></dt>
+                <dd><span class="lbl">释义</span>把世界按固定大小切成块（如 64 米见方），块作为存取、加载、压缩、分片的统一单位；块号隐式承载地址前缀，块内只存局部坐标</dd>
+                <dd><span class="lbl">落点</span>开发方案的容器：块内每轴 16 比特、三轴共 6 字节，比 8 字节全局地址再省 25%，且世界放大时块内坐标不涨；将来分片、AOI 都以块为界</dd>
+              </dl></article>
+
+              <article class="term" id="t-palette"><dl>
+                <dt><span class="zh">调色板编码</span><span class="en">Palette Encoding</span><span class="tag">业界实证</span></dt>
+                <dd><span class="lbl">释义</span>像画画的调色板：块内出现过的模板先登记成一张小表，每个实例只存它在表里的序号（几比特），不重复存模板本体</dd>
+                <dd><span class="lbl">落点</span>我方「模板复用」的升级版：从全局模板号改为 Chunk 级调色板，块内实例只花 4–6 比特局部索引，模板字段再省六成以上</dd>
+                <dd class="src"><span class="lbl">出处</span>Minecraft 1.13（2018）区块格式改版：将方块状态改为调色板 + 位数组，是这项技术最大规模的量产实证</dd>
+              </dl></article>
+
+              <article class="term" id="t-openvdb"><dl>
+                <dt><span class="zh">OpenVDB</span><span class="en">OpenVDB Sparse Volume</span></dt>
+                <dd><span class="lbl">释义</span>一种浅层、宽扇出的稀疏体素树：层数少、每节点子块多，专为「大片皆空、局部稠密」的体积数据设计，影视特效的行业标准</dd>
+                <dd><span class="lbl">落点</span>开发建议体素地形与远景可借它的浅层宽扇出形态，避开深指针树的开销；列为调研对照项</dd>
+                <dd class="src"><span class="lbl">出处</span>Ken Museth 等，2013,《OpenVDB: An Open-Source Data Structure and Toolkit for High-Resolution Volumes》，DreamWorks 开源</dd>
+              </dl></article>
+
+              <article class="term" id="t-s2h3"><dl>
+                <dt><span class="zh">球面层级格网</span><span class="en">S2 / H3 / Geohash</span></dt>
+                <dd><span class="lbl">释义</span>把地球表面编成层级格号的三套现成体系：Geohash 用经纬交错编码，Google S2 用 Hilbert 曲线铺球面，Uber H3 用六边形格 —— 都是「分层链编号」在球面上的亲戚</dd>
+                <dd><span class="lbl">落点</span>与我们的分层链同思想、不同几何：它们贴球面、我们是立方体；将来接入真实地理数据时是现成的参照系</dd>
+              </dl></article>
+
+              <article class="term" id="t-bvh"><dl>
+                <dt><span class="zh">包围盒层级</span><span class="en">BVH · Bounding Volume Hierarchy</span></dt>
+                <dd><span class="lbl">释义</span>用一层层盒子把物体包起来建树，查射线或碰撞时先测大盒、不中就不进细查 —— 为「快速排除」而生</dd>
+                <dd><span class="lbl">落点</span>渲染光线追踪与碰撞检测的主力；它不管存储、不为套层设计，与我们的目标错位，只作备选认知</dd>
+              </dl></article>
+
+              <article class="term" id="t-aabb-tree"><dl>
+                <dt><span class="zh">动态包围盒树</span><span class="en">Dynamic AABB Tree</span></dt>
+                <dd><span class="lbl">释义</span>按物体实际大小贴身建的包围盒树，物体动了就局部调整树形，物理引擎拿它做宽阶段碰撞筛选</dd>
+                <dd><span class="lbl">落点</span>动态层的唯一备选：将来若物体大小悬殊到哈希网格格口径难定，可只换动态层为它，静态层不动</dd>
+              </dl></article>
+
+              <article class="term" id="t-rtree"><dl>
+                <dt><span class="zh">R 树</span><span class="en">R-tree</span></dt>
+                <dd><span class="lbl">释义</span>按「矩形范围」组织数据的索引树，存的不是点而是面与体的外包矩形，专为地理范围查询设计</dd>
+                <dd><span class="lbl">落点</span>PostgreSQL 的 PostGIS 扩展底层就是它；将来给真实地图数据建索引时会正面碰上，现在只留名占位</dd>
+                <dd class="src"><span class="lbl">出处</span>Antonin Guttman, 1984,《R-trees: A Dynamic Index Structure for Spatial Searching》（SIGMOD）</dd>
+              </dl></article>
+
+              <article class="term" id="t-kdtree"><dl>
+                <dt><span class="zh">kd 树</span><span class="en">k-d Tree</span></dt>
+                <dd><span class="lbl">释义</span>不按等分切、按数据密度轮流沿各轴切空间的二叉树，切在东西多的地方，适合分布极不均匀的静态点集</dd>
+                <dd><span class="lbl">落点</span>离线分析常用、游戏运行时少见；与八叉树的差别在「按格切」还是「按数据切」，列为对照</dd>
+              </dl></article>
+
+              <article class="term" id="t-bsp"><dl>
+                <dt><span class="zh">BSP 树</span><span class="en">Binary Space Partitioning</span></dt>
+                <dd><span class="lbl">释义</span>用平面递归二分空间的树，老牌射击游戏拿墙面当切面组织室内关卡，并顺带解决绘制顺序</dd>
+                <dd><span class="lbl">落点</span>室内关卡时代的方案，开放世界里已基本退役，知道名字即可</dd>
+              </dl></article>
+
+              <article class="term" id="t-hier-prefix"><dl>
+                <dt><span class="zh">分层链编号（层级前缀）</span><span class="en">Hierarchical Prefix Addressing</span></dt>
+                <dd><span class="lbl">释义</span>编号是一条由粗到细的链：大图一个号、图内再套小编号，按需加深；地址的长短随所需精细度走、不随世界大小走 —— 远处只占一个粗号，眼前才写到最细</dd>
+                <dd><span class="lbl">落点</span>XYZt 编号体系的根规则，我方在与开发的争论中守住的一条：它同时是扩容（往上加父层）与世界嵌套（一平方米里再套一个世界）的根，不因落盘形态改变而取消</dd>
+              </dl></article>
+
+            </div>
+          </section>
+
+          <!-- ============ 二、时间与重演 ============ -->
+          <section class="family" id="fam-time" aria-labelledby="h-time">
+            <header>
+              <p class="fam-kicker">Family 02 · Time &amp; Replay</p>
+              <h2 id="h-time">二、时间与重演：t 怎么数、历史怎么靠算回来</h2>
+              <p class="fam-intro">这一家管 XYZt 的 t：时间不用墙钟而用节拍，历史不存结果而存动作 —— 「只记因、果靠算」是整套系统最深的一层</p>
+            </header>
+            <div class="terms">
+
+              <article class="term" id="t-tick"><dl>
+                <dt><span class="zh">节拍</span><span class="en">Tick</span></dt>
+                <dd><span class="lbl">释义</span>服务器推进世界的最小步：每走一拍，全世界算一次、账本记一笔，t 就是累计拍数；拍长用毫秒定义（如一拍 50 毫秒、每秒 20 拍）</dd>
+                <dd><span class="lbl">落点</span>t 的真身：节拍号是整数、只增不减、天然带顺序，管排序与重演；现实时间靠拍数换算，不另存墙钟 —— 已写入规范第六节第 13 条</dd>
+              </dl></article>
+
+              <article class="term" id="t-wallclock"><dl>
+                <dt><span class="zh">墙钟时间</span><span class="en">Wall-clock Time</span></dt>
+                <dd><span class="lbl">释义</span>现实世界的钟表时间；它会漂移、会被校时拨动，两个事件落在同一毫秒也分不出先后</dd>
+                <dd><span class="lbl">落点</span>不作主单位，只在检查点处记一次「节拍 ↔ 墙钟」映射供对账；开发特别强调不许每条事件存两份时间戳</dd>
+              </dl></article>
+
+              <article class="term" id="t-eventsourcing"><dl>
+                <dt><span class="zh">事件溯源</span><span class="en">Event Sourcing</span><span class="tag">学术概念</span></dt>
+                <dd><span class="lbl">释义</span>不存「现在是什么样」，只存「发生过什么事」的完整序列；任何时刻的状态都由事件从头重演算出</dd>
+                <dd><span class="lbl">落点</span>我们的总账本就是它的形状，正规化之后叫这个名字；第 14 条「只记动作、结果靠算」是它在游戏世界里的版本</dd>
+              </dl></article>
+
+              <article class="term" id="t-snapshot-log"><dl>
+                <dt><span class="zh">快照 + 日志</span><span class="en">Snapshot + Log</span></dt>
+                <dd><span class="lbl">释义</span>定期拍一份全量快照存档，两次快照之间靠追加日志接续；恢复时从最近快照出发、只重演其后的日志，不必从世界诞生算起</dd>
+                <dd><span class="lbl">落点</span>事件溯源的标配搭档：账本（日志）管历史，PostgreSQL 里的块级快照管恢复起点</dd>
+              </dl></article>
+
+              <article class="term" id="t-deterministic"><dl>
+                <dt><span class="zh">确定性重演</span><span class="en">Deterministic Replay</span><span class="tag">学术概念</span></dt>
+                <dd><span class="lbl">释义</span>同一份动作账、同一套公式，跑多少遍结果必须一字不差 —— 世界因此可以不存结果、随时重演任意一拍</dd>
+                <dd><span class="lbl">落点</span>第 14 条的三条前提就是为它立的：整数运算保确定性、随机记账、公式带版本号；游戏录像（一场对局只存操作、文件仅几百 KB）是它的日常形态</dd>
+              </dl></article>
+
+              <article class="term" id="t-fixedpoint"><dl>
+                <dt><span class="zh">定点数（整数运算）</span><span class="en">Fixed-point Arithmetic</span></dt>
+                <dd><span class="lbl">释义</span>用整数表示带小数的量：约定一个固定缩放（如 1 单位 = 1000，存毫米的整数），加减乘除全程整数，结果在任何机器上完全一致</dd>
+                <dd><span class="lbl">落点</span>确定性重演的地基：浮点数在不同机器上会差出头发丝、越推越歪；我们坐标按毫米整数落库，正好与这条对口</dd>
+              </dl></article>
+
+              <article class="term" id="t-deadreckoning"><dl>
+                <dt><span class="zh">航位推算</span><span class="en">Dead Reckoning</span><span class="tag">学术出处</span></dt>
+                <dd><span class="lbl">释义</span>源自航海：已知出发点、航向与速度，就能推算此刻位置；网络游戏里发送方只报「起点 + 速度」，接收方自行外推，偏差超限才发修正</dd>
+                <dd><span class="lbl">落点</span>玩家这类高频转向的实体不用轨迹段，改用航位推算 + 误差死区：偏差超过 2 厘米才记一个关键帧</dd>
+                <dd class="src"><span class="lbl">出处</span>IEEE 1278 标准（分布式交互仿真 DIS）将其定为实体状态外推的规范做法，是军方仿真沿用至今的门限惯例来源</dd>
+              </dl></article>
+
+              <article class="term" id="t-deadband"><dl>
+                <dt><span class="zh">误差死区</span><span class="en">Error Deadband / Threshold</span></dt>
+                <dd><span class="lbl">释义</span>给推算偏差划一条容忍线：线内不发新数据、任其外推；越线才补发一次真值 —— 用一点点不精确换大量带宽与存储</dd>
+                <dd><span class="lbl">落点</span>航位推算的配套门限，讨论中取的量级是位置偏差 2 厘米；门限的标准取值列入了给开发的深度调研清单</dd>
+              </dl></article>
+
+              <article class="term" id="t-checkpoint"><dl>
+                <dt><span class="zh">检查点</span><span class="en">Checkpoint</span></dt>
+                <dd><span class="lbl">释义</span>在长长的增量记录里定期落一个「到此为止的完整状态」，恢复与对账都从检查点起步，不必翻全部历史</dd>
+                <dd><span class="lbl">落点</span>三处用到：墙钟映射只在检查点记一次；休眠实体在检查点时批量并入静态快照；每日点账行本质也是一种检查点</dd>
+              </dl></article>
+
+              <article class="term" id="t-trajectory"><dl>
+                <dt><span class="zh">轨迹段</span><span class="en">Trajectory Segment</span></dt>
+                <dd><span class="lbl">释义</span>匀速或弹道运动不必逐拍记位置，只记一段的起点、方向、速度与起止拍 —— 一行顶成百上千拍，任意一拍的位置由公式算出</dd>
+                <dd><span class="lbl">落点</span>动态层记移动的省法；与「只记动作」同源：它是「记因算果」在移动这一件事上的小版本；只适用于轨迹可公式化的实体</dd>
+              </dl></article>
+
+              <article class="term" id="t-dailyroll"><dl>
+                <dt><span class="zh">按天滚动归档</span><span class="en">Daily Roll-over Archiving</span></dt>
+                <dd><span class="lbl">释义</span>以天为单位管理长流水：账本按天分卷封存，每天记一行点账（本日总拍数与末节拍号），删老数据整天整卷地删</dd>
+                <dd><span class="lbl">落点</span>第 13 条补充：节拍号连续不清零，「第几天」由节拍号整除每日拍数算出、不另存 —— 管理按天、计数无缝，两头都占</dd>
+              </dl></article>
+
+              <article class="term" id="t-downsampling"><dl>
+                <dt><span class="zh">降采样</span><span class="en">Downsampling</span></dt>
+                <dd><span class="lbl">释义</span>数据越老、留得越稀：近期全密度保留，远期只留关键点与快照 —— 时间轴上的「远粗近细」，与空间分层是同一个思想</dd>
+                <dd><span class="lbl">落点</span>六层省法的第四层；开发补了一条边界：审计日志不可丢点、不可降采样，能降的只是位置历史，两者必须先拆清</dd>
+              </dl></article>
+
+              <article class="term" id="t-interpolation"><dl>
+                <dt><span class="zh">插值</span><span class="en">Interpolation</span></dt>
+                <dd><span class="lbl">释义</span>已知前后两个时刻的状态，中间时刻按比例算出过渡值 —— 客户端拿服务器前后两拍的状态插值，补出顺滑画面</dd>
+                <dd><span class="lbl">落点</span>解释了「节拍」与「屏幕刷新帧」为何互不干扰：服务器 20 拍/秒供状态，屏幕 60 或 120 帧靠插值补齐</dd>
+              </dl></article>
+
+            </div>
+          </section>
+
+          <!-- ============ 三、存储与编码 ============ -->
+          <section class="family" id="fam-store" aria-labelledby="h-store">
+            <header>
+              <p class="fam-kicker">Family 03 · Storage &amp; Encoding</p>
+              <h2 id="h-store">三、存储与编码：每个字节花在哪、怎么压到下限</h2>
+              <p class="fam-intro">这一家管「账算得对不对」：字节数不由数值大小决定、由可能性多少决定；省的是表达的浪费 —— 凑整、冗余、行头与索引的税</p>
+            </header>
+            <div class="terms">
+
+              <article class="term" id="t-mvcc"><dl>
+                <dt><span class="zh">多版本并发控制</span><span class="en">MVCC · Multiversion Concurrency Control</span><span class="tag">学术概念</span></dt>
+                <dd><span class="lbl">释义</span>改一行不覆盖、而是生成一个新版本，读写互不阻塞；代价是旧版本堆积、表会膨胀，需要定期回收</dd>
+                <dd><span class="lbl">落点</span>PostgreSQL 的并发机制本体；「高频写会把 PG 的行膨胀拖垮」这条结论的根源就在这里，所以热数据不直存数据库</dd>
+              </dl></article>
+
+              <article class="term" id="t-rowoverhead"><dl>
+                <dt><span class="zh">行头税</span><span class="en">Row Overhead</span></dt>
+                <dd><span class="lbl">释义</span>关系数据库逐行存数据时，每行要额外背的固定开销：行头、对齐、页内指针再加主键索引，PostgreSQL 约 60 字节/行</dd>
+                <dd><span class="lbl">落点</span>开发抛出的第一条结构性警告：物体压到 16 字节、落进逐行表实际约 100 字节/物 —— 省下的会被行头吞掉，故快照改按块存</dd>
+              </dl></article>
+
+              <article class="term" id="t-btree"><dl>
+                <dt><span class="zh">B+ 树</span><span class="en">B+ Tree</span></dt>
+                <dd><span class="lbl">释义</span>数据库索引的本体：一棵矮胖的平衡树，数据只在叶子层且叶子相连，精确查与范围查都快</dd>
+                <dd><span class="lbl">落点</span>我们现在 PostgreSQL 里用的就是它；它的对头是 BRIN —— 时间序大表上 BRIN 比它小三千倍，该用谁按查询形状定</dd>
+              </dl></article>
+
+              <article class="term" id="t-brin"><dl>
+                <dt><span class="zh">BRIN 索引</span><span class="en">Block Range Index</span></dt>
+                <dd><span class="lbl">释义</span>不记每一行、只记每个数据块的值域（最小到最大）：查的时候整块跳过不合范围的块，索引本体极小</dd>
+                <dd><span class="lbl">落点</span>开发的深化项之一：账本这类天然按时间有序的表用 BRIN 替代 B+ 树，索引体积小 1000–3000 倍</dd>
+              </dl></article>
+
+              <article class="term" id="t-columnar"><dl>
+                <dt><span class="zh">列式存储</span><span class="en">Columnar Storage</span></dt>
+                <dd><span class="lbl">释义</span>不按行、按列存：同一字段的所有值排在一起 —— 同列数据长得像，压缩率天然高，批量扫描也快</dd>
+                <dd><span class="lbl">落点</span>账本与冷归档的落盘形态：Tick 批头 + 列式 + Zstd 三件套把账本从约 10 字节/条摊到约 2.2 字节/条</dd>
+              </dl></article>
+
+              <article class="term" id="t-zstd"><dl>
+                <dt><span class="zh">Zstd 字典压缩</span><span class="en">Zstandard Dictionary Compression</span></dt>
+                <dd><span class="lbl">释义</span>Zstd 是现代通用压缩算法；字典模式先拿样本「训练」出一本常见片段词典，小块数据也能借词典压得极小</dd>
+                <dd><span class="lbl">落点</span>块级快照与账本段文件的压缩层：按块整块压缩后，10 亿物档快照从逐行约 93 GiB 压到约 4.3 GiB（开发的账，我方尚未复核）</dd>
+              </dl></article>
+
+              <article class="term" id="t-lsm"><dl>
+                <dt><span class="zh">LSM 树</span><span class="en">Log-Structured Merge Tree</span><span class="tag">学术出处</span></dt>
+                <dd><span class="lbl">释义</span>专为「只追加、狂写」设计的存储结构：写入先攒在内存与日志里，再成批合并成有序文件 —— 写极快，读靠多层文件配合</dd>
+                <dd><span class="lbl">落点</span>账本长大后的底层备选（RocksDB 一类）；现在账本是自管的列式段文件，换 LSM 不动上层结构</dd>
+                <dd class="src"><span class="lbl">出处</span>O'Neil 等, 1996,《The Log-Structured Merge-Tree》（Acta Informatica）</dd>
+              </dl></article>
+
+              <article class="term" id="t-varint"><dl>
+                <dt><span class="zh">变长整数</span><span class="en">Varint · Variable-length Integer</span></dt>
+                <dd><span class="lbl">释义</span>小数字用少字节、大数字才用多字节的整数编码：每字节留一位当「还有下文」的标记，数值越小占得越少</dd>
+                <dd><span class="lbl">落点</span>差分编码的搭档：相邻事件的节拍差多为 0 或个位数，varint 存只要 1 字节上下</dd>
+              </dl></article>
+
+              <article class="term" id="t-delta"><dl>
+                <dt><span class="zh">差分编码</span><span class="en">Delta Encoding</span></dt>
+                <dd><span class="lbl">释义</span>不存每个值的全量，只存与前一个值的差 —— 连续变化的数据差都很小，小差配变长整数就是 1、2 个字节</dd>
+                <dd><span class="lbl">落点</span>省字节的第一招：位置与时间的日常变化全走差分；完整点 16 字节封顶、变化只要 1–2 字节，两层省叠起来</dd>
+              </dl></article>
+
+              <article class="term" id="t-bitpacking"><dl>
+                <dt><span class="zh">比特打包</span><span class="en">Bit Packing</span></dt>
+                <dd><span class="lbl">释义</span>字段不按字节对齐、按它真实需要的比特数首尾相接塞进字节流：比特数由可能性数量决定（log₂），二值 1 比特、256 种 8 比特</dd>
+                <dd><span class="lbl">落点</span>贯穿全设计：八叉树地址每层 3 比特、三轴 63 比特装进 8 字节；8 个二值标志打包 1 字节、正好省 8 倍；禁忌是把比特写成「0101」文字串存，那样反贵 8 倍</dd>
+              </dl></article>
+
+              <article class="term" id="t-bitmap"><dl>
+                <dt><span class="zh">位图</span><span class="en">Bitmap</span></dt>
+                <dd><span class="lbl">释义</span>一位对应一个对象或格子的「有/无、在/不在」地图：100 万个格子的占用情况打包后只有 125 KB</dd>
+                <dd><span class="lbl">落点</span>查附近先扫位图、空片整片跳过；墓碑位图、休眠标志都是位图家族的成员</dd>
+              </dl></article>
+
+              <article class="term" id="t-tombstone"><dl>
+                <dt><span class="zh">墓碑（位图）</span><span class="en">Tombstone Bitmap</span></dt>
+                <dd><span class="lbl">释义</span>删除不真删、留一个标记位宣告「此处曾经有、已被删」—— 在许多存储系统里墓碑是防复活与防误读的凭据</dd>
+                <dd><span class="lbl">落点</span>开发补的要害一条：种子生成的物体被玩家删除后，必须留 1 比特墓碑，否则重启时种子会把它原样「复原」出来</dd>
+              </dl></article>
+
+              <article class="term" id="t-bloom"><dl>
+                <dt><span class="zh">布隆过滤器</span><span class="en">Bloom Filter</span><span class="tag">学术出处</span></dt>
+                <dd><span class="lbl">释义</span>用一串比特位快速回答「肯定不在」或「可能在」：说不在就一定不在，说在可能误报 —— 专职在查大库之前先排除不可能</dd>
+                <dd><span class="lbl">落点</span>存取层的下手工具：给 LSM、账本段文件这类多层结构做第一道筛，减少白翻的层数</dd>
+                <dd class="src"><span class="lbl">出处</span>Burton H. Bloom, 1970,《Space/Time Trade-offs in Hash Coding with Allowable Errors》（Communications of the ACM）</dd>
+              </dl></article>
+
+              <article class="term" id="t-roaring"><dl>
+                <dt><span class="zh">Roaring Bitmap</span><span class="en">Roaring Bitmaps</span></dt>
+                <dd><span class="lbl">释义</span>把大整数集合分段压缩存储的位图格式，兼顾体积与交并运算速度，是现代数据库与搜索引擎里位图的事实标准</dd>
+                <dd><span class="lbl">落点</span>位图长大后的升级形态：占用图、墓碑图、在线集合这类「大集合筛一筛」的活都可由它承担</dd>
+                <dd class="src"><span class="lbl">出处</span>Chambi, Lemire 等, 2014–2016,《Better Bitmap Performance with Roaring Bitmaps》等系列论文</dd>
+              </dl></article>
+
+              <article class="term" id="t-openaddr"><dl>
+                <dt><span class="zh">开放寻址哈希</span><span class="en">Open Addressing Hash Table</span></dt>
+                <dd><span class="lbl">释义</span>哈希冲突时不挂链表、就在表里往后找空位：数据全在一块连续内存里，缓存友好、没有指针开销</dd>
+                <dd><span class="lbl">落点</span>开发的实现层要求：动态层哈希表禁用 <code>std::unordered_map</code> 套 vector 的链式做法，改开放寻址扁平哈希 + SoA 数组</dd>
+              </dl></article>
+
+              <article class="term" id="t-soa"><dl>
+                <dt><span class="zh">SoA 数据布局</span><span class="en">Structure of Arrays</span></dt>
+                <dd><span class="lbl">释义</span>不把一个物体的字段捆在一起（那是 AoS），而是同类字段各排一列：批量处理某一字段时内存连续、缓存命中高</dd>
+                <dd><span class="lbl">落点</span>动态层与账本列式的共同底子：实体数据按 SoA 紧凑数组存放，是列式存储在内存里的对应形态</dd>
+              </dl></article>
+
+              <article class="term" id="t-crc"><dl>
+                <dt><span class="zh">CRC32 校验</span><span class="en">CRC32 Checksum</span></dt>
+                <dd><span class="lbl">释义</span>给一段数据算一个 4 字节的指纹，读写时对一对，指纹变了就说明数据坏了 —— 便宜的完整性守门员</dd>
+                <dd><span class="lbl">落点</span>账本段文件的标配：每段落盘带 CRC32，损坏能第一时间发现、不靠肉眼</dd>
+              </dl></article>
+
+              <article class="term" id="t-seed"><dl>
+                <dt><span class="zh">种子生成</span><span class="en">Procedural Generation with Seed</span></dt>
+                <dd><span class="lbl">释义</span>世界不预先存出来：给一个种子数，算法随时按种子现算地形、植被与默认建筑；没被玩家碰过的地方，存量永远是零</dd>
+                <dd><span class="lbl">落点</span>六层省法的第二层：一个种子撑起比地球还大的地图（Minecraft 的做法）；与墓碑位图是一对 —— 生成不存、删除要留痕</dd>
+              </dl></article>
+
+            </div>
+          </section>
+
+          <!-- ============ 四、同步与架构 ============ -->
+          <section class="family" id="fam-sync" aria-labelledby="h-sync">
+            <header>
+              <p class="fam-kicker">Family 04 · Synchronization &amp; Architecture</p>
+              <h2 id="h-sync">四、同步与架构：状态怎么发、系统怎么分工</h2>
+              <p class="fam-intro">这一家管「世界怎么运转」：服务器是唯一总账本与唯一的钟，同步只发附近，分工先占位 —— 架构选型的钱，一大半花在「将来换得起」</p>
+            </header>
+            <div class="terms">
+
+              <article class="term" id="t-statesync"><dl>
+                <dt><span class="zh">状态同步</span><span class="en">State Synchronization</span></dt>
+                <dd><span class="lbl">释义</span>服务器把世界算完、直接把结果状态发给客户端，客户端只负责呈现；对错由服务器一锤定音</dd>
+                <dd><span class="lbl">落点</span>架构八项之一（定版）：持续世界 + 服务器总账本只能走这一路；计数照样按节拍，与同步方式是两件事</dd>
+              </dl></article>
+
+              <article class="term" id="t-lockstep"><dl>
+                <dt><span class="zh">帧同步（锁定步）</span><span class="en">Lockstep / Frame Synchronization</span></dt>
+                <dd><span class="lbl">释义</span>只传每个玩家的操作指令，所有客户端用同一套规则各自算世界；省带宽，但要求每台机器算得一字不差</dd>
+                <dd><span class="lbl">落点</span>《王者荣耀》一类小而封闭的对局用它；我们的客户端是 Unity、规则会长、世界持续运转，不选 —— 与之对照，节拍计数两边通用</dd>
+              </dl></article>
+
+              <article class="term" id="t-aoi"><dl>
+                <dt><span class="zh">AOI 兴趣管理</span><span class="en">Area of Interest</span></dt>
+                <dd><span class="lbl">释义</span>只把每个玩家附近的东西同步给他，远处的不发不管 —— 联机游戏省带宽的命根子</dd>
+                <dd><span class="lbl">落点</span>扩展路线第一站（先占位）：空间哈希网格的「查附近」就是为它服务的；存储层现在就按 Chunk 组织，将来开 AOI 零迁移</dd>
+              </dl></article>
+
+              <article class="term" id="t-sharding"><dl>
+                <dt><span class="zh">分片</span><span class="en">Sharding</span></dt>
+                <dd><span class="lbl">释义</span>按某种键把数据或世界切给多台机器，一台管一片，合起来是完整整体；切界的选法决定将来疼不疼</dd>
+                <dd><span class="lbl">落点</span>扩展路线第二站（先占位）：世界大了按块号分片，Chunk 天然就是分片边界</dd>
+              </dl></article>
+
+              <article class="term" id="t-ecs"><dl>
+                <dt><span class="zh">ECS 实体-组件-系统</span><span class="en">Entity-Component-System</span></dt>
+                <dd><span class="lbl">释义</span>组织游戏逻辑的架构：实体只是一个编号，数据拆成组件，逻辑写成批量处理组件的系统 —— 为缓存友好与大批量同类处理而生</dd>
+                <dd><span class="lbl">落点</span>它管「算」不管「存」；后端模块多了会碰到，先记名；与 SoA 布局是天作之合</dd>
+              </dl></article>
+
+              <article class="term" id="t-sleeping"><dl>
+                <dt><span class="zh">休眠（静止判定）</span><span class="en">Sleeping / At Rest</span><span class="tag">学术出处</span></dt>
+                <dd><span class="lbl">释义</span>物理引擎的老规矩：物体慢到一定程度就判定静止、整岛睡下不再参与计算，直到被外力吵醒</dd>
+                <dd><span class="lbl">落点</span>开发用它改良了动静分层：可动实体不跨表迁移，只加 1 比特休眠标志，防反复升降抖动；我方补一条 —— 休眠实体在检查点时批量并入静态快照</dd>
+                <dd class="src"><span class="lbl">出处</span>Glenn Fiedler《Physics in a Fixed Timestep》系列中的静止判定（at_rest）；Box2D、Bullet 等引擎的 Sleeping Island 机制为量产实现，参数列入深度调研清单</dd>
+              </dl></article>
+
+              <article class="term" id="t-quaternion"><dl>
+                <dt><span class="zh">四元数 Smallest-Three 压缩</span><span class="en">Quaternion Smallest-Three Compression</span></dt>
+                <dd><span class="lbl">释义</span>表示朝向的四元数有四个分量且模长恒为 1：只存最小的三个、第四个算出来，再把范围压进小整数 —— 16 字节的朝向压到 4 字节</dd>
+                <dd><span class="lbl">落点</span>全 3D 旋转的存法；而地面物体更省：只存偏航角一个数，见下一条</dd>
+              </dl></article>
+
+              <article class="term" id="t-yaw"><dl>
+                <dt><span class="zh">偏航角</span><span class="en">Yaw</span></dt>
+                <dd><span class="lbl">释义</span>朝向的三个角之一（偏航、俯仰、翻滚）：绕竖直轴转的那个角；贴地物体只有它会变，另两个恒为零</dd>
+                <dd><span class="lbl">落点</span>开发定的朝向口径：地面物只存 Yaw，2 字节（uint16）甚至 1 字节，不为不变的角花钱 —— 「按可能性配比特」在朝向上的应用</dd>
+              </dl></article>
+
+              <article class="term" id="t-authoritative"><dl>
+                <dt><span class="zh">服务器权威</span><span class="en">Authoritative Server</span></dt>
+                <dd><span class="lbl">释义</span>世界只有一个真相源：位置、命中、状态全由服务器说了算，客户端的本地推算只作呈现、可被服务器随时纠正</dd>
+                <dd><span class="lbl">落点</span>「服务器是唯一总账本、唯一的钟」就是这条；状态同步、确定性重演都建立在它之上</dd>
+              </dl></article>
+
+            </div>
+          </section>
+
+          <!-- ============ 出处与延伸阅读 ============ -->
+          <section class="refs" id="refs" aria-labelledby="h-refs">
+            <p class="fam-kicker">Appendix · References</p>
+            <h2 id="h-refs">附录、出处与延伸阅读</h2>
+            <p class="fam-intro">词条里标了出处的，这里汇总成一份可顺藤摸瓜的清单；写技术论文时，引用从这一层往原文走</p>
+            <ol>
+              <li><b>Tropf, H. &amp; Herzog, H. (1981)</b> —《Multidimensional Range Search in Dynamically Balanced Trees》，BIGMIN / LITMAX 算法的原始论文，Morton 近邻查询的经典文献</li>
+              <li><b>Morton, G. M. (1966)</b> —《A Computer Oriented Geodetic Data Base and a New Technique in File Sequencing》，IBM 技术报告，Z 序（Morton）编码的源头</li>
+              <li><b>Hilbert, D. (1891)</b> —《Über die stetige Abbildung einer Linie auf ein Flächenstück》，Mathematische Annalen，空间填充曲线的源头论文</li>
+              <li><b>IEEE Std 1278</b> — 分布式交互仿真（DIS）标准，航位推算（Dead Reckoning）与误差死区的规范出处</li>
+              <li><b>Bloom, B. H. (1970)</b> —《Space/Time Trade-offs in Hash Coding with Allowable Errors》，Communications of the ACM 13(7)，布隆过滤器原始论文</li>
+              <li><b>Guttman, A. (1984)</b> —《R-trees: A Dynamic Index Structure for Spatial Searching》，ACM SIGMOD，R 树原始论文</li>
+              <li><b>O'Neil, P. 等 (1996)</b> —《The Log-Structured Merge-Tree (LSM-Tree)》，Acta Informatica 33，LSM 树原始论文</li>
+              <li><b>Museth, K. 等 (2013)</b> —《OpenVDB: An Open-Source Data Structure and Toolkit for High-Resolution Volumes》，ACM SIGGRAPH / DreamWorks</li>
+              <li><b>Chambi, S., Lemire, D. 等 (2014–2016)</b> — Roaring Bitmaps 系列论文与 <span class="mono">roaringbitmap.org</span> 规范</li>
+              <li><b>Fiedler, G.</b> —《Physics in a Fixed Timestep》《Integration Basics》等系列文章（<span class="mono">gafferongames.com</span>），固定步长仿真与静止判定的工程经典</li>
+              <li><b>Minecraft 1.13 技术改版（2018）</b> — 区块调色板编码的量产实证，细节见 Minecraft Wiki 的 Chunk Format 条目</li>
+            </ol>
+          </section>
+
+          <p class="empty-note" id="empty-note">没有找到匹配的术语 — 换个关键词试试，或清空搜索看全部</p>
+        </main>
+      </div>
+
+      <footer class="colophon">
+        <p>本集收录范围：2026 年 12 月 9–10 日 xyzt-fds-game-backend 存储省空间方案讨论（DATABASE.md 第六节 14 条）与开发评估回信、我方答复信中实际出现的术语；后续讨论出现的新术语，按家族续补</p>
+        <p>每条词条的「落点」对应后端仓库 Kenguba/xyzt-fds-game-backend 的现行规范口径；标注为开发方案或待拍板的，以讨论当时的状态为准</p>
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        var terms = Array.prototype.slice.call(document.querySelectorAll('.term'));
+        var sections = Array.prototype.slice.call(document.querySelectorAll('section.family'));
+        var input = document.getElementById('q');
+        var clearBtn = document.getElementById('q-clear');
+        var note = document.getElementById('result-note');
+        var emptyNote = document.getElementById('empty-note');
+        var totalEl = document.getElementById('total-count');
+        var famBtns = Array.prototype.slice.call(document.querySelectorAll('.fam-filter button'));
+        var activeFam = 'all';
+
+        totalEl.textContent = terms.length;
+        sections.forEach(function (sec) {
+          var cnt = sec.querySelectorAll('.term').length;
+          var slot = document.querySelector('[data-cnt="' + sec.id + '"]');
+          if (slot) slot.textContent = cnt;
+        });
+
+        function apply() {
+          var q = input.value.trim().toLowerCase();
+          var shown = 0;
+          terms.forEach(function (t) {
+            var inFam = activeFam === 'all' || t.closest('section.family').id === activeFam;
+            var hit = !q || t.textContent.toLowerCase().indexOf(q) !== -1;
+            var vis = inFam && hit;
+            t.hidden = !vis;
+            if (vis) shown++;
+          });
+          sections.forEach(function (sec) {
+            var any = Array.prototype.some.call(sec.querySelectorAll('.term'), function (t) { return !t.hidden; });
+            sec.hidden = !any;
+          });
+          clearBtn.style.display = q ? 'flex' : 'none';
+          if (q || activeFam !== 'all') {
+            note.textContent = '当前显示 ' + shown + ' 条（共 ' + terms.length + ' 条）';
+          } else {
+            note.textContent = '';
+          }
+          emptyNote.classList.toggle('show', shown === 0);
+        }
+
+        input.addEventListener('input', apply);
+        clearBtn.addEventListener('click', function () { input.value = ''; apply(); input.focus(); });
+        famBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            activeFam = btn.getAttribute('data-fam');
+            famBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+            apply();
+          });
+        });
+        apply();
+      })();
+    </script>
+  </body>
+</html>
