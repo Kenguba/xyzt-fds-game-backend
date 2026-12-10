@@ -6,17 +6,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: Build Docker image
-    run: docker build -t xyzt-fds-game-backend:latest .
-  - name: Run container
-  run: docker run -d --name xyzt-fds-game-backend -p 8080:8080 xyzt-fds-game-backend:latest
-- name: Smoke test /api/time
-run: |
-  for i in $(seq 1 30); do
-    curl -fsS http://localhost:8080/api/time && exit 0
-    sleep 2
-  done
-  docker logs xyzt-fds-game-backend
-  exit 1
-  
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libzstd-dev
+      - name: Unit tests (chunk store + action ledger)
+        run: |
+          g++ -std=c++23 -O2 -Wall -Wextra -Werror -Iserver/src tests/test_chunk_store.cpp server/src/core/ChunkBlob.cpp server/src/core/ChunkStore.cpp -pthread -o /tmp/test_chunk_store
+          /tmp/test_chunk_store
+          g++ -std=c++23 -O2 -Wall -Wextra -Werror -Iserver/src tests/test_action_ledger.cpp server/src/core/ActionLedger.cpp -lzstd -pthread -o /tmp/test_action_ledger
+          /tmp/test_action_ledger
+      - name: Build Docker image
+        run: docker build -t xyzt-fds-game-backend:latest .
+      - name: Run container
+        run: docker run -d --name xyzt-fds-game-backend -p 8080:8080 xyzt-fds-game-backend:latest
+      - name: Smoke test /api/time
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/api/time && exit 0
+            sleep 2
+          done
+          docker logs xyzt-fds-game-backend
+          exit 1
