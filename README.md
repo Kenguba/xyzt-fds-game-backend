@@ -45,3 +45,9 @@ data/      运行数据（账本，不进仓库）
 - C++23 单可执行文件，手写 HTTP 与单趟零拷贝 JSON 解析，不引第三方框架 — 图的是解析快、掌控到底
 - PostgreSQL 16 主库（libpq 参数化查询）；内存管实时、账本记历史、数据库存快照，三者分工见 DATABASE.md
 - 服务器是唯一时钟：t 只由服务器发，季节由 t 推导
+
+## 生产部署（2026-12-10）
+- 新加坡机 Docker Compose：`/srv/deploy/xyzt-backend`，后端容器 `xyzt-fds-game-backend`（127.0.0.1:4411→8080）+ PostgreSQL 16 容器 `xyzt-postgres`（内网，不映射宿主机端口），数据宿主机挂载 `pgdata/`、`data/`，前端只读挂载。
+- 账号/战绩已接双人赛道竞速：竞速服务经 compose 外部网络 `xyzt-backend_default` 容器名直连后端，账号与战绩落 PostgreSQL accounts/saves，比赛房间与回放仍在竞速服务。
+- 密钥：`.env`（600）注入数据库密码与服务令牌；RSA 私钥 `keys/rsa_private.pem`（600，服务器生成），隐私部分已同步 ops-vault 私有仓（RSA 私钥＋生产 .env，清单见 `文档/隐私与密钥.md`）。
+- 部署留名：豆包 → Docker Compose（新加坡机）
