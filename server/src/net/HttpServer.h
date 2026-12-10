@@ -1,17 +1,27 @@
 // net/HttpServer.h — HTTP 接入层
 //
-// 只管网络与 HTTP 协议本身：监听、收请求、拆请求行、回响应。
+// 只管网络与 HTTP 协议本身：监听、收请求、拆请求行与请求头、回响应。
 // 不懂任何业务 — 业务模块通过 Register 注册路由（method + 路径）。
 // 每个连接一个线程（当前阶段够用；高并发改造走事件循环，接口不变）。
 #pragma once
+#include <cctype>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
 struct Request {
     std::string method;
-    std::string path;
+    std::string path;   // 不含 query string
+    std::string query;  // '?' 之后原文（未解码），无则为空
     std::string body;
+    std::map<std::string, std::string> headers;  // 键为小写头名
+    std::string Header(const std::string& name) const {  // 大小写不敏感
+        std::string key = name;
+        for (auto& c : key) c = (char)std::tolower((unsigned char)c);
+        auto it = headers.find(key);
+        return it == headers.end() ? std::string() : it->second;
+    }
 };
 
 void HttpReply(int fd, int code, const char* contentType, const std::string& body);
