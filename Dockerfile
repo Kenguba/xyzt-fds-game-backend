@@ -1,12 +1,12 @@
 # xyzt-fds-game-backend 两段式镜像
-# 编译段：gcc:14（C++23）+ libpq-dev + libsodium-dev（Argon2id）+ libssl-dev（RSA-OAEP）；
+# 编译段：gcc:14（C++23）+ libpq-dev + libsodium-dev（Argon2id）+ libssl-dev（RSA-OAEP）+ libzstd-dev；
 # 运行段：只装可执行文件与必需运行库（libsodium23 / libssl3 与之对应）。
 # 程序与运行环境进容器；数据（data/）与前端（frontend/）不进镜像，
 # 由 docker-compose.yml 从宿主机目录挂载（前端只读，改文件刷新即生效）。
 
 FROM gcc:14 AS build
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq-dev libsodium-dev libssl-dev \
+ && apt-get install -y --no-install-recommends libpq-dev libsodium-dev libssl-dev libzstd-dev \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY server/ server/
@@ -14,7 +14,7 @@ RUN make -C server clean && make -C server
 
 FROM debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq5 libsodium23 libssl3 libstdc++6 ca-certificates \
+ && apt-get install -y --no-install-recommends libpq5 libsodium23 libssl3 libzstd1 libstdc++6 ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home-dir /app xyzt
 WORKDIR /app
