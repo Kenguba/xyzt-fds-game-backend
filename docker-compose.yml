@@ -1,18 +1,36 @@
-# xyzt-fds-game-backend 容器编排
+# xyzt-fds-game-backend 容器编排（生产：新加坡机 /srv/deploy/xyzt-backend）
 # 容器落位：程序与运行环境进容器；数据与前端代码不进，
 # 放宿主机目录挂载（前端只读，改文件刷新即生效）。
-# 密码只经环境变量 XYZTD_PG_CONNINFO 注入（宿主机 .env 或 shell），不入仓。
+# 密钥只经宿主机 .env 注入（POSTGRES_PASSWORD / XYZTD_SERVICE_TOKEN），不入仓；
+# RSA 私钥放宿主机 keys/rsa_private.pem（600），只读挂载，见 文档/密码加密.md。
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: xyzt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: xyzt
+      POSTGRES_USER: xyzt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required in .env}
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    # 不映射宿主机端口：只在 compose 内网给后端连
+
   xyzt-backend:
     build: .
     image: xyzt-fds-game-backend:latest
     container_name: xyzt-fds-game-backend
     restart: unless-stopped
+    depends_on:
+      - postgres
     ports:
-      # 端口占位：只绑本机，正式上线时由反向代理按域名分流
-      - "127.0.0.1:8080:8080"
+      # 只绑本机 4411（避开 game 4399-4401、cells 4410），公网经竞速服务转发/反代
+      - "127.0.0.1:4411:8080"
     environment:
-      - XYZTD_PG_CONNINFO=${XYZTD_PG_CONNINFO:-}
+      XYZTD_PG_CONNINFO: "host=postgres port=5432 dbname=xyzt user=xyzt password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required in .env}"
+      XYZTD_SERVICE_TOKEN: ${XYZTD_SERVICE_TOKEN:-}
+      XYZTD_RSA_PRIVATE_KEY_FILE: /app/keys/rsa_private.pem
     volumes:
       - ./data:/app/data
       - ./frontend:/app/frontend:ro
+      - ./keys:/app/keys:ro
