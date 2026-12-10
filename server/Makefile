@@ -1,10 +1,10 @@
 # xyzt-fds-game-backend 服务器构建
-# 依赖：g++ (C++23)、libpq-dev（PostgreSQL 客户端库）
+# 依赖：g++ (C++23)、libpq-dev（PostgreSQL）、libsodium-dev（Argon2id）、libssl-dev（RSA-OAEP）
 CXX ?= g++
 PG_INC := $(shell pg_config --includedir)
 PG_LIB := $(shell pg_config --libdir)
 CXXFLAGS := -std=c++23 -O2 -Wall -Isrc -I$(PG_INC)
-LDFLAGS := -L$(PG_LIB) -lpq -pthread
+LDFLAGS := -L$(PG_LIB) -lpq -lsodium -lcrypto -pthread
 
 SRC := $(shell find src -name '*.cpp')
 BIN := xyzt-server
