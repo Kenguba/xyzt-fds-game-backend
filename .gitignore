@@ -2,3 +2,5 @@ server/xyzt-server
 data/
 backups/
 *.log
+keys/
+*.pem
