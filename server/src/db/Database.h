@@ -1,9 +1,11 @@
 // db/Database.h — 数据层（PostgreSQL）
 //
-// 全后端只有这一层碰数据库：业务模块只认 Obj 结构体，不写 SQL。
+// 全后端只有这一层碰数据库：业务模块只认结构体，不写 SQL。
 // 以后换数据库（或换语言重写）只换这一层 — 接口不变，上层无感。
 // 写法：全部走 PQexecParams 参数化查询（防注入 + 免手工转义）。
+// 并发：HTTP 是 thread-per-connection、PGconn 只有一个，故全部方法互斥串行。
 #pragma once
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -11,18 +13,65 @@
 
 struct pg_conn;
 typedef struct pg_conn PGconn;
+struct pg_result;
+typedef struct pg_result PGresult;
+
+// 账号行（accounts 的对外形状；时间一律 epoch 秒整数，与旧前端一致）
+struct AccountRecord {
+    long long uid = 0;
+    std::string account, nickname, passHash, realName, phone;
+    int sex = 0, status = 0, isAdmin = 0;
+    bool idCardSet = false;
+    long long createdAt = 0, lastLoginAt = 0;  // lastLoginAt=0 表示从未登录
+    long long races = 0;                       // 战绩条数（搜索时填充）
+};
+
+// 一场战绩（落 saves slot=1 的 data JSONB {"results":[...]}）
+struct RaceResult {
+    std::string raceIdJson;  // race_id 的 JSON 原样（数字或带引号字符串），按它幂等
+    int rank = 0, lapsDone = 0, collisions = 0;
+    double progress = 0;
+    bool hasFinish = false;
+    long long finishTimeMs = 0, createdAt = 0;  // epoch 秒
+};
 
 class Database {
 public:
     ~Database();
     bool Connect(const std::string& connInfo);   // 失败只降级（账本模式），不退出
-    bool Connected() const { return conn_ != nullptr; }
+    bool Connected() const { std::lock_guard<std::mutex> g(mu_); return conn_ != nullptr; }
     bool ApplySchema(const std::string& schemaPath);  // 执行 db/schema.sql（幂等）
     bool LoadObjects(std::vector<Obj>& out);     // 启动时把当前世界快照读进内存
     bool UpsertObject(const Obj& o);             // 建/改后同步快照
     bool DeleteObject(long id);
     std::string LastError() const;
 
+    // ---- 账号模块 ----
+    // 注册：1 成功（out 已填）/ 0 账号重复 / -1 数据库错误
+    int RegisterAccount(const std::string& account, const std::string& nickname,
+                        const std::string& passHash, AccountRecord& out);
+    bool FindAccountByName(const std::string& account, AccountRecord& out);
+    bool FindAccountByUid(long long uid, AccountRecord& out);
+    bool TouchLastLogin(long long uid);
+    bool UpdatePassHash(long long uid, const std::string& passHash);  // 旧哈希登录后重哈希写回
+    bool UpdateProfile(long long uid, const std::string& nickname, int sex);
+    bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // uid/账号/昵称，带战绩数
+    bool ListAccounts(std::vector<AccountRecord>& out);                          // 管理员列表
+    bool SetAccountStatus(long long uid, int status);  // 封禁（status!=0）同事务删该账号全部会话
+    // 会话：只存令牌的 SHA256 hex；查会话同时校验未过期
+    bool CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch);
+    bool FindSessionUid(const std::string& tokenHash, long long& uidOut);
+    bool DeleteSession(const std::string& tokenHash);
+    // 战绩：按 race_id 幂等追加；查询倒序最近 50
+    bool AddRaceResult(long long uid, const RaceResult& r);
+    bool GetRaceResults(long long uid, std::vector<RaceResult>& out);
+    bool Stats(long long& accounts, long long& results);
+
 private:
     PGconn* conn_ = nullptr;
+    mutable std::mutex mu_;
+    // 以下均须持锁调用。Query 成功返回结果集（调用方 PQclear），失败返回 nullptr 并打日志。
+    PGresult* Query(const char* sql, const std::vector<std::string>& vals);
+    bool ExecOk(const char* sql, const std::vector<std::string>& vals);
+    bool FindAccount(const char* where, const std::string& key, AccountRecord& out);
 };
