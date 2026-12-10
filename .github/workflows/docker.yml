@@ -1,22 +1,42 @@
 name: docker
 
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths:
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
+      - "server/**"
+      - "config/**"
+      - "db/**"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
 
 jobs:
-  build:
+  build-and-smoke:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: Build Docker image
-    run: docker build -t xyzt-fds-game-backend:latest .
-  - name: Run container
-  run: docker run -d --name xyzt-fds-game-backend -p 8080:8080 xyzt-fds-game-backend:latest
-- name: Smoke test /api/time
-run: |
-  for i in $(seq 1 30); do
-    curl -fsS http://localhost:8080/api/time && exit 0
-    sleep 2
-  done
-  docker logs xyzt-fds-game-backend
-  exit 1
-  
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t xyzt-fds-game-backend:latest .
+      - name: Image size
+        run: docker images xyzt-fds-game-backend:latest
+      - name: Run container
+        run: |
+          mkdir -p data
+          docker run -d --name xyzt-fds-game-backend \
+            -p 127.0.0.1:8080:8080 \
+            -v "$PWD/data:/app/data" \
+            -v "$PWD/frontend:/app/frontend:ro" \
+            xyzt-fds-game-backend:latest
+      - name: Smoke test /api/time
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/time; then echo; exit 0; fi
+            sleep 1
+          done
+          docker logs xyzt-fds-game-backend
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs xyzt-fds-game-backend || true
