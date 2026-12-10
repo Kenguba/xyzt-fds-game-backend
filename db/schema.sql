@@ -43,8 +43,20 @@ CREATE TABLE IF NOT EXISTS accounts (
     id_card_hash  TEXT,                              -- 身份证，预留可空；只存哈希、脱敏显示，永不存完整号码明文
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(), -- 注册时间
     last_login_at TIMESTAMPTZ,                       -- 最后登录时间，可空（从未登录）
-    status        SMALLINT NOT NULL DEFAULT 0        -- 账号状态：0 正常，1 封禁
+    status        SMALLINT NOT NULL DEFAULT 0,       -- 账号状态：0 正常，1 封禁
+    is_admin      SMALLINT NOT NULL DEFAULT 0        -- 管理员：0 否，1 是
 );
+-- 存量库补列（新装已由上表带上，重复执行无副作用）
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_admin SMALLINT NOT NULL DEFAULT 0;
+
+-- 登录会话：令牌明文只发客户端，库里只存其 SHA256（token_hash）；过期即失效，封禁/登出删行。
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,                     -- SHA256(令牌) 的 hex
+    uid        BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions (uid);
 
 -- 第三方登录绑定（QQ／微信／苹果／谷歌）：一人可绑多家，故独立成表（一对多塞不进 accounts 一行）。
 -- 登录流程：第三方确认身份并返回其用户编号（微信 openid／unionid 等）→ 查本表 (provider, provider_user_id)
