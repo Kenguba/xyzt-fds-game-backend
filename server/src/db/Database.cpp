@@ -119,7 +119,20 @@ bool Database::EnsureConn() {  // 持锁调用
         PQfinish(conn_);
         conn_ = PQconnectdb(connInfo_.c_str());
     }
+    inTx_ = false;
     return conn_ && PQstatus(conn_) == CONNECTION_OK;
+}
+
+bool Database::BeginTx() {
+    if (!ExecOk("BEGIN", {})) return false;
+    inTx_ = true;
+    return true;
+}
+
+int Database::EndTx(int rc) {
+    bool ok = ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {});
+    inTx_ = false;
+    return (rc == 1 && !ok) ? -1 : rc;
 }
 
 PGresult* Database::Query(const char* sql, const std::vector<std::string>& vals) {
@@ -133,10 +146,9 @@ PGresult* Database::Query(const char* sql, const std::vector<std::string>& vals)
         if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) return r;
         std::fprintf(stderr, "[db] query failed: %s", PQerrorMessage(conn_));
         if (r) PQclear(r);
-        // 断线且不在事务中（idle/unknown）：重连后重试一次；事务中不重试防半截提交
-        PGTransactionStatusType ts = PQtransactionStatus(conn_);
-        if (attempt == 0 && PQstatus(conn_) != CONNECTION_OK &&
-            (ts == PQTRANS_IDLE || ts == PQTRANS_UNKNOWN) && EnsureConn())
+        // 仅非事务态断线允许重连重试；事务中断线 libpq 返 PQTRANS_UNKNOWN，绝不重试防半截提交
+        if (attempt == 0 && !inTx_ && PQstatus(conn_) != CONNECTION_OK &&
+            PQtransactionStatus(conn_) != PQTRANS_INTRANS && EnsureConn())
             continue;
         return nullptr;
     }
@@ -236,7 +248,7 @@ int Database::ChangePassword(long long uid, const std::string& passHash,
                              const std::string& keepTokenHash) {
     std::lock_guard<std::mutex> g(mu_);
     std::string id = std::to_string(uid);
-    if (!ExecOk("BEGIN", {})) return -1;
+    if (!BeginTx()) return -1;
     PGresult* r = Query("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0 RETURNING id",
                         {id, passHash});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
@@ -244,8 +256,7 @@ int Database::ChangePassword(long long uid, const std::string& passHash,
     if (rc == 1 && !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 "
                            "AND token_hash<>$2 AND deleted_at IS NULL", {id, keepTokenHash}))
         rc = -1;
-    if (!ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {}) && rc == 1) rc = -1;
-    return rc;
+    return EndTx(rc);
 }
 int Database::UpdateProfile(long long uid, const std::string& nickname, int sex) {
     std::lock_guard<std::mutex> g(mu_);
@@ -292,7 +303,7 @@ bool Database::ListAccounts(std::vector<AccountRecord>& out, long long limit, lo
 int Database::SetAccountStatus(long long uid, int status) {
     std::lock_guard<std::mutex> g(mu_);
     std::string id = std::to_string(uid);
-    if (!ExecOk("BEGIN", {})) return -1;
+    if (!BeginTx()) return -1;
     PGresult* r = Query("UPDATE accounts SET status=$2 WHERE id=$1 AND status IN (0,1) RETURNING id",
                         {id, std::to_string(status)});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
@@ -300,14 +311,13 @@ int Database::SetAccountStatus(long long uid, int status) {
     if (rc == 1 && status != 0 &&
         !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
         rc = -1;
-    if (!ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {}) && rc == 1) rc = -1;
-    return rc;
+    return EndTx(rc);
 }
 
 int Database::RequestAccountDeletion(long long uid, long long& requestedAt) {
     std::lock_guard<std::mutex> g(mu_);
     std::string id = std::to_string(uid);
-    if (!ExecOk("BEGIN", {})) return -1;
+    if (!BeginTx()) return -1;
     PGresult* r = Query(
         "UPDATE accounts SET status=2,delete_requested_at=now(),deleted_at=NULL "
         "WHERE id=$1 AND status=0 AND is_admin=0 "
@@ -318,8 +328,7 @@ int Database::RequestAccountDeletion(long long uid, long long& requestedAt) {
     if (rc == 1 &&
         !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
         rc = -1;
-    if (!ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {}) && rc == 1) rc = -1;
-    return rc;
+    return EndTx(rc);
 }
 
 int Database::CancelAccountDeletion(long long uid) {
@@ -345,21 +354,36 @@ bool Database::FinalizeDueAccountDeletions() {
         "b AS (UPDATE third_party_bindings SET deleted_at=now() WHERE deleted_at IS NULL "
         "AND uid IN (SELECT id FROM due) RETURNING uid), "
         "v AS (UPDATE saves SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND account_id IN (SELECT id FROM due) RETURNING account_id) "
+        "AND account_id IN (SELECT id FROM due) RETURNING account_id), "
+        "p AS (UPDATE pets SET deleted_at=now() WHERE deleted_at IS NULL "
+        "AND owner_uid IN (SELECT id FROM due) RETURNING owner_uid), "
+        "c AS (UPDATE cultivation_state SET deleted_at=now() WHERE deleted_at IS NULL "
+        "AND uid IN (SELECT id FROM due) RETURNING uid) "
         "SELECT count(*) FROM due", {});
 }
 
-bool Database::CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch) {
+int Database::CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch,
+                            const std::string& expectPassHash) {
     std::lock_guard<std::mutex> g(mu_);
     long long now = (long long)std::time(nullptr);
     if (now - lastSessionSweep_ >= 3600) {  // 每小时惰性逻辑删除过期会话，防僵尸行堆积
         lastSessionSweep_ = now;
         ExecOk("UPDATE sessions SET deleted_at=now() WHERE expires_at<=now() AND deleted_at IS NULL", {});
     }
-    // 纯 INSERT：已逻辑删除的令牌绝不复活
-    return ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
-                  "VALUES($1,$2,to_timestamp($3::bigint))",
-                  {tokenHash, std::to_string(uid), std::to_string(expiresEpoch)});
+    // 纯 INSERT：已逻辑删除的令牌绝不复活；带 expectPassHash 时原子防改密并发签发旧密会话
+    if (expectPassHash.empty())
+        return ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
+                      "VALUES($1,$2,to_timestamp($3::bigint))",
+                      {tokenHash, std::to_string(uid), std::to_string(expiresEpoch)}) ? 1 : -1;
+    PGresult* r = Query(
+        "INSERT INTO sessions(token_hash,uid,expires_at) "
+        "SELECT $1,$2::bigint,to_timestamp($3::bigint) "
+        "FROM accounts WHERE id=$2::bigint AND status=0 AND pass_hash=$4 RETURNING token_hash",
+        {tokenHash, std::to_string(uid), std::to_string(expiresEpoch), expectPassHash});
+    if (!r) return -1;
+    int n = PQntuples(r);
+    PQclear(r);
+    return n == 1 ? 1 : 0;
 }
 bool Database::FindSessionUid(const std::string& tokenHash, long long& uidOut) {
     std::lock_guard<std::mutex> g(mu_);

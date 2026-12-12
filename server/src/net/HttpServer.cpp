@@ -23,7 +23,8 @@
 
 static bool SendAll(int fd, std::string_view data) {
     while (!data.empty()) {
-        ssize_t n = ::send(fd, data.data(), data.size(), 0);
+        ssize_t n = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return false;
         data.remove_prefix((size_t)n);
     }
@@ -81,16 +82,23 @@ std::string ClientIpOf(const Request& r) {
     return r.peerIp.empty() ? "unknown" : r.peerIp;
 }
 
-// IP 限流（滑动窗口，纯内存）：bucket 分桶——凭据接口 20 次/分，search 60 次/分。
+// IP 限流（滑动窗口，纯内存）：按 bucket 独立分桶防跨桶驱逐——凭据 20/分，search 60/分。
 static bool RateOk(char bucket, const std::string& ip, long long now, size_t limit) {
     static std::mutex mu;
-    static std::map<std::string, std::deque<long long>> hits;
+    static std::map<char, std::map<std::string, std::deque<long long>>> buckets;
     std::lock_guard<std::mutex> g(mu);
-    if (hits.size() > 10000)  // 防海量 IP 撑爆内存：清过期，仍超限驱逐最老
+    auto& hits = buckets[bucket];
+    if (hits.size() >= 5000 && !hits.count(ip)) {  // 桶内上限 5000：清过期，仍满驱逐桶内最老
         for (auto it = hits.begin(); it != hits.end();)
             it = it->second.empty() || now - it->second.back() > 60 ? hits.erase(it) : std::next(it);
-    while (hits.size() > 10000) hits.erase(hits.begin());
-    auto& q = hits[bucket + ip];
+        while (hits.size() >= 5000) {
+            auto old = hits.begin();
+            for (auto it = hits.begin(); it != hits.end(); ++it)
+                if (it->second.back() < old->second.back()) old = it;
+            hits.erase(old);
+        }
+    }
+    auto& q = hits[ip];
     while (!q.empty() && now - q.front() >= 60) q.pop_front();
     if (q.size() >= limit) return false;
     q.push_back(now);
@@ -142,7 +150,7 @@ static bool Middleware(int fd, const Request& r, Policy policy) {
         }
         if (HasPlaintextPasswordKey(r.body)) {
             HttpReply(fd, 400, "application/json",
-                      "{\"error\":\"plaintext password not accepted, use password_enc\"}");
+                      "{\"error\":\"plaintext password not accepted, use *_enc\"}");
             return false;
         }
     }
@@ -162,10 +170,10 @@ static bool Middleware(int fd, const Request& r, Policy policy) {
     return true;
 }
 
-// 解析请求头块（请求行之后）：头名转小写存入 map，值去首尾空白；重复头后者覆盖。
-static void ParseHeaders(std::string_view head, Request& r) {
+// 解析请求头块：拒 Transfer-Encoding 与重复且不等的 Content-Length（防走私）。
+static bool ParseHeaders(std::string_view head, Request& r) {
     size_t pos = head.find("\r\n");
-    if (pos == std::string_view::npos) return;
+    if (pos == std::string_view::npos) return true;
     pos += 2;
     while (pos < head.size()) {
         size_t eol = head.find("\r\n", pos);
@@ -174,15 +182,22 @@ static void ParseHeaders(std::string_view head, Request& r) {
         if (colon != std::string_view::npos && colon > 0) {
             std::string name(line.substr(0, colon));
             for (auto& c : name) c = (char)std::tolower((unsigned char)c);
+            if (name == "transfer-encoding") return false;
             std::string_view val = line.substr(colon + 1);
             size_t b = val.find_first_not_of(" \t");
             size_t e = val.find_last_not_of(" \t\r");
-            r.headers[std::move(name)] =
-                b == std::string_view::npos ? std::string() : std::string(val.substr(b, e - b + 1));
+            std::string v = b == std::string_view::npos ? std::string()
+                                                        : std::string(val.substr(b, e - b + 1));
+            if (name == "content-length") {
+                auto it = r.headers.find(name);
+                if (it != r.headers.end() && it->second != v) return false;
+            }
+            r.headers[std::move(name)] = std::move(v);
         }
         if (eol == std::string_view::npos) break;
         pos = eol + 2;
     }
+    return true;
 }
 
 void HttpServer::HandleConn(int fd) {
@@ -200,6 +215,8 @@ void HttpServer::HandleConn(int fd) {
     size_t contentLen = 0;
     Request r;
     auto fail = [&](int code, const char* msg) {
+        timeval qtv{0, 200000};  // 408/413/400 短发送超时 200ms，不拖占连接槽
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &qtv, sizeof(qtv));
         HttpReply(fd, code, "application/json", std::string("{\"error\":\"") + msg + "\"}");
         ::close(fd);
     };
@@ -211,6 +228,7 @@ void HttpServer::HandleConn(int fd) {
         timeval tv{(time_t)(remainMs / 1000), (suseconds_t)(remainMs % 1000 * 1000)};
         ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { fail(408, "request timeout"); return; }
         if (n <= 0) { ::close(fd); return; }
         req.append(buf, (size_t)n);
@@ -221,7 +239,7 @@ void HttpServer::HandleConn(int fd) {
                 continue;
             }
             if (headerEnd > 16384) { fail(413, "headers too large"); return; }
-            ParseHeaders(std::string_view(req.data(), headerEnd), r);
+            if (!ParseHeaders(std::string_view(req.data(), headerEnd), r)) { fail(400, "bad headers"); return; }
             // Content-Length 严格纯数字解析：非法 400，超 1MiB 立回 413（不读体、不溢出）
             std::string cl = r.Header("Content-Length");
             for (char c : cl) {
@@ -285,20 +303,22 @@ int HttpServer::Run(int port) {
     while (true) {
         int fd = ::accept(srv, nullptr, nullptr);
         if (fd < 0) continue;
+        auto quickBusy = [](int cfd) {
+            timeval tv{0, 200000};
+            ::setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+            HttpReply(cfd, 503, "application/json", "{\"error\":\"server busy\"}");
+            ::close(cfd);
+        };
         if (activeConns_.fetch_add(1) >= 128) {  // 连接上限 128：超限 503 不建线程
             activeConns_--;
-            timeval tv{2, 0};
-            ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-            HttpReply(fd, 503, "application/json", "{\"error\":\"server busy\"}");
-            ::close(fd);
+            quickBusy(fd);
             continue;
         }
         try {
             std::thread(&HttpServer::HandleConn, this, fd).detach();
         } catch (const std::system_error&) {  // 线程耗尽不崩进程
             activeConns_--;
-            HttpReply(fd, 503, "application/json", "{\"error\":\"server busy\"}");
-            ::close(fd);
+            quickBusy(fd);
         }
     }
 }

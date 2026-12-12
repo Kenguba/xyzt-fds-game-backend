@@ -20,8 +20,8 @@ public:
     bool Get(long id, Obj& out);
     void PutSilent(Obj o);                       // 只入内存不触发回调（重放/加载用）
     Obj Create(Obj o, double now);               // 分配 id + 盖时间章 + 触发回调
-    // 锁内原地改：mutate 拿到当前物体改字段；盖时间章 + 触发回调
-    bool Update(long id, const std::function<void(Obj&)>& mutate, double now, Obj& out);
+    // 锁内原子改：mutate 在副本上修改并校验，返回 false 放弃；1 成功 / 0 无此 id / -1 校验失败
+    int Update(long id, const std::function<bool(Obj&)>& mutate, double now, Obj& out);
     bool Erase(long id, double now, Obj& removed);  // 删并触发回调
     size_t Size();
 

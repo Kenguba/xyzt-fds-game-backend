@@ -4,6 +4,7 @@
 // 单趟扫描、零拷贝：回调拿到 key/value 的 string_view，调用方自己落数；
 // 数字用 strtod 直解。不建 DOM、不做多余分配，这是本后端「解析快」的根。
 #pragma once
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -43,16 +44,37 @@ struct FlatJson {
                 while (i < s.size() && s[i] != '"') { if (s[i] == '\\') ++i; ++i; }
                 if (i >= s.size()) return false;
                 ++i;
-            } else {  // 数字 / true / false / null：读到 , 或 }
+            } else if (s[i] == '{' || s[i] == '[') {  // 嵌套对象/数组：深度扫描原文透传，业务层再校验
+                int depth = 0;
+                while (i < s.size()) {
+                    char c = s[i];
+                    if (c == '"') {
+                        ++i;
+                        while (i < s.size() && s[i] != '"') { if (s[i] == '\\') ++i; ++i; }
+                        if (i >= s.size()) return false;
+                    } else if (c == '{' || c == '[') ++depth;
+                    else if (c == '}' || c == ']') { if (--depth == 0) { ++i; break; } }
+                    ++i;
+                }
+                if (depth != 0) return false;
+            } else {  // 数字 / true / false / null：读到 , 或 }，剥离尾随空白
                 while (i < s.size() && s[i] != ',' && s[i] != '}') ++i;
             }
-            fn(key, s.substr(vs, i - vs), isStr);
+            size_t ve = i;
+            if (!isStr) while (ve > vs && (s[ve - 1] == ' ' || s[ve - 1] == '\t' || s[ve - 1] == '\n' || s[ve - 1] == '\r')) --ve;
+            fn(key, s.substr(vs, ve - vs), isStr);
             skipWs();
             if (i < s.size() && s[i] == ',') { ++i; continue; }
             if (i < s.size() && s[i] == '}') return true;
             return false;
         }
         return false;
+    }
+    // 严格 int64：拒浮点/指数/溢出/尾随字符，坐标与 tick 等整数协议字段专用。
+    static bool StrictInt64(std::string_view raw, int64_t& out) {
+        if (raw.empty()) return false;
+        auto r = std::from_chars(raw.data(), raw.data() + raw.size(), out);
+        return r.ec == std::errc() && r.ptr == raw.data() + raw.size();
     }
     static double Num(std::string_view raw, double dflt) {
         if (raw.empty()) return dflt;

@@ -66,8 +66,9 @@ public:
     int RequestAccountDeletion(long long uid, long long& requestedAt);  // status 0→2，逻辑删会话，requestedAt=PG 时钟
     int CancelAccountDeletion(long long uid);   // 冷静期内登录取消：status 2→0
     bool FinalizeDueAccountDeletions();          // 满 7 天：status 2→3，会话/绑定/存档写 deleted_at，审计保留
-    // 会话：只存令牌的 SHA256 hex；查会话同时校验未过期且未逻辑删除
-    bool CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch);
+    // 会话：只存令牌的 SHA256 hex；expectPassHash 非空时原子校验密码哈希未被并发改密替换（1/0/-1）
+    int CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch,
+                      const std::string& expectPassHash = {});
     bool FindSessionUid(const std::string& tokenHash, long long& uidOut);
     bool DeleteSession(const std::string& tokenHash);
     // 战绩：按 race_id 幂等追加；查询倒序最近 50
@@ -79,8 +80,11 @@ private:
     PGconn* conn_ = nullptr;
     std::string connInfo_;            // 断线 PQreset 重连用
     long long lastSessionSweep_ = 0;  // 过期会话惰性清理节流（每小时）
+    bool inTx_ = false;               // 事务态：断线绝不重连重试（防 PQTRANS_UNKNOWN 自动提交）
     mutable std::mutex mu_;
     bool EnsureConn();  // 持锁调用：连接坏了 PQreset 重连
+    bool BeginTx();
+    int EndTx(int rc);
     // 以下均须持锁调用。Query 成功返回结果集（调用方 PQclear），失败返回 nullptr 并打日志。
     PGresult* Query(const char* sql, const std::vector<std::string>& vals);
     bool ExecOk(const char* sql, const std::vector<std::string>& vals);

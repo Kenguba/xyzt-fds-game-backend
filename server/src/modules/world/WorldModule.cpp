@@ -85,12 +85,11 @@ void RegisterWorldModule(HttpServer& http, World& world, ServerClock& clock) {
     http.Route("POST", "/api/objects/", true, [&world, &clock](int fd, const Request& r) {
         long id = ParseId(r.path);
         if (id < 0) { HttpReply(fd, 400, "application/json", "{\"error\":\"bad id\"}"); return; }
-        Obj copy;
-        if (!world.Get(id, copy)) { HttpReply(fd, 404, "application/json", "{\"error\":\"no such id\"}"); return; }
-        if (!ApplyBody(copy, r.body) || !ValidObj(copy)) return BadObj(fd);  // 副本校验过才落
         Obj out;
-        bool ok = world.Update(id, [&](Obj& o) { o = copy; }, clock.Now(), out);
-        if (!ok) { HttpReply(fd, 404, "application/json", "{\"error\":\"no such id\"}"); return; }
+        int urc = world.Update(id, [&](Obj& copy) { return ApplyBody(copy, r.body) && ValidObj(copy); },
+                               clock.Now(), out);
+        if (urc == 0) { HttpReply(fd, 404, "application/json", "{\"error\":\"no such id\"}"); return; }
+        if (urc < 0) return BadObj(fd);
         HttpReply(fd, 200, "application/json", ObjToJson(out));
     }, Policy::Service);
 

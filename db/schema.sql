@@ -176,3 +176,62 @@ CREATE INDEX IF NOT EXISTS idx_economic_audit_tick_brin
 --   符合 DATABASE.md 第 6 条「索引只建在真要查的维度上」。
 CREATE INDEX IF NOT EXISTS idx_economic_audit_account_tick
     ON economic_audit_log (account_id, tick DESC);
+
+-- 四件并发开发（2026-12-12 ken 令，开发审查纠正后定版）：口径见 文档/四件并发开发.md
+-- cultivation_state/pets 归 DbRole::Save（分片键 uid/owner_uid），buildings 归 DbRole::Meta；
+-- 按 ARCHITECTURE.md 第八节不写跨库硬外键，uid 只作逻辑关联，注销靠同库 CTE / 拆库后 outbox 补偿逻辑删除。
+CREATE TABLE IF NOT EXISTS cultivation_state (
+    uid               BIGINT PRIMARY KEY,
+    realm             INTEGER NOT NULL DEFAULT 0 CHECK (realm BETWEEN 0 AND 100),
+    level             INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 1000),
+    exp               BIGINT NOT NULL DEFAULT 0 CHECK (exp BETWEEN 0 AND 1000000000000000),
+    pool_exp          BIGINT NOT NULL DEFAULT 0 CHECK (pool_exp BETWEEN 0 AND 1000000000000000),
+    last_settled_tick BIGINT NOT NULL DEFAULT 0 CHECK (last_settled_tick >= 0),
+    remainder         BIGINT NOT NULL DEFAULT 0 CHECK (remainder >= 0 AND remainder < 200000),
+    buff_bps          INTEGER NOT NULL DEFAULT 0 CHECK (buff_bps BETWEEN 0 AND 40000),
+    buff_expire_tick  BIGINT NOT NULL DEFAULT 0 CHECK (buff_expire_tick >= 0),
+    formula_version   INTEGER NOT NULL DEFAULT 1,
+    config_version    INTEGER NOT NULL DEFAULT 1,
+    last_from_tick    BIGINT NOT NULL DEFAULT 0,
+    last_delta_exp    BIGINT NOT NULL DEFAULT 0,
+    last_req_id       TEXT NOT NULL DEFAULT '',
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at        TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS pets (
+    id          BIGSERIAL PRIMARY KEY,
+    owner_uid   BIGINT NOT NULL,
+    name        TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 32),
+    species_id  TEXT NOT NULL CHECK (octet_length(species_id) BETWEEN 1 AND 32
+                                     AND species_id ~ '^[a-z0-9_]+$'),
+    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 1000),
+    exp         BIGINT NOT NULL DEFAULT 0 CHECK (exp BETWEEN 0 AND 1000000000000000),
+    status      SMALLINT NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
+    attrs       JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (octet_length(attrs::text) <= 4096),
+    acquired_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_pets_owner_active ON pets (owner_uid, id) WHERE deleted_at IS NULL;
+-- 建筑只存一张主表：构件紧凑编入 parts_blob，chunk 登记/clip 盒为内存索引 BuildingIndex 现算不落库。
+CREATE TABLE IF NOT EXISTS buildings (
+    id              BIGINT PRIMARY KEY,
+    map_id          INTEGER NOT NULL DEFAULT 0,
+    owner_uid       BIGINT NOT NULL,
+    group_id        BIGINT NOT NULL DEFAULT 0,
+    template_id     INTEGER NOT NULL DEFAULT 0,
+    anchor_x_mm     BIGINT NOT NULL,
+    anchor_y_mm     BIGINT NOT NULL,
+    anchor_z_mm     BIGINT NOT NULL,
+    yaw_mdeg        INTEGER NOT NULL CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+    scale_permille  INTEGER NOT NULL CHECK (scale_permille BETWEEN 100 AND 10000),
+    rev             BIGINT NOT NULL DEFAULT 1,
+    aabb_min_x_mm   BIGINT NOT NULL, aabb_min_y_mm BIGINT NOT NULL, aabb_min_z_mm BIGINT NOT NULL,
+    aabb_max_x_mm   BIGINT NOT NULL, aabb_max_y_mm BIGINT NOT NULL, aabb_max_z_mm BIGINT NOT NULL,
+    parts_blob      BYTEA NOT NULL DEFAULT ''::bytea,
+    updated_tick    BIGINT NOT NULL DEFAULT 0,
+    deleted_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_buildings_owner ON buildings (owner_uid) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_buildings_map_active ON buildings (map_id) WHERE deleted_at IS NULL;

@@ -36,16 +36,17 @@ Obj World::Create(Obj o, double now) {
     return o;
 }
 
-bool World::Update(long id, const std::function<void(Obj&)>& mutate, double now, Obj& out) {
+int World::Update(long id, const std::function<bool(Obj&)>& mutate, double now, Obj& out) {
     std::lock_guard<std::mutex> lk(mu_);
     auto it = index_.find(id);
-    if (it == index_.end()) return false;
-    Obj& o = objs_[it->second];
-    mutate(o);
-    o.t = now;
-    out = o;
-    if (onChange) onChange("put", o);
-    return true;
+    if (it == index_.end()) return 0;
+    Obj copy = objs_[it->second];
+    if (!mutate(copy)) return -1;
+    copy.t = now;
+    objs_[it->second] = copy;
+    out = copy;
+    if (onChange) onChange("put", copy);
+    return 1;
 }
 
 bool World::Erase(long id, double now, Obj& removed) {
