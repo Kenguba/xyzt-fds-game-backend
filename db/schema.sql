@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 DROP INDEX IF EXISTS idx_sessions_uid; -- 永不物理删行，只索引活跃会话/冷静期账号
 CREATE INDEX IF NOT EXISTS idx_sessions_uid_active ON sessions (uid) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at) WHERE deleted_at IS NULL; -- 过期会话惰性逻辑删除清理
 CREATE INDEX IF NOT EXISTS idx_accounts_deleting ON accounts (delete_requested_at) WHERE status = 2;
 
 -- 第三方登录绑定（QQ／微信／苹果／谷歌）：一人可绑多家，故独立成表（一对多塞不进 accounts 一行）。

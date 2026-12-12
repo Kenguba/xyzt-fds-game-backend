@@ -2,7 +2,9 @@
 
 #include <libpq-fe.h>
 
+#include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -19,6 +21,7 @@ std::string Database::LastError() const {
 bool Database::Connect(const std::string& connInfo) {
     std::lock_guard<std::mutex> g(mu_);
     if (connInfo.empty()) return false;
+    connInfo_ = connInfo;
     conn_ = PQconnectdb(connInfo.c_str());
     if (!conn_ || PQstatus(conn_) != CONNECTION_OK) {
         std::fprintf(stderr, "[db] connect failed: %s", conn_ ? PQerrorMessage(conn_) : "no conn\n");
@@ -31,7 +34,7 @@ bool Database::Connect(const std::string& connInfo) {
 
 bool Database::ApplySchema(const std::string& schemaPath) {
     std::lock_guard<std::mutex> g(mu_);
-    if (!conn_) return false;
+    if (!EnsureConn()) return false;
     std::ifstream f(schemaPath);
     if (!f) { std::fprintf(stderr, "[db] schema file not found: %s\n", schemaPath.c_str()); return false; }
     std::stringstream ss;
@@ -47,7 +50,7 @@ static std::string D(double v) { char b[40]; std::snprintf(b, sizeof(b), "%.6f",
 
 bool Database::LoadObjects(std::vector<Obj>& out) {
     std::lock_guard<std::mutex> g(mu_);
-    if (!conn_) return false;
+    if (!EnsureConn()) return false;
     PGresult* r = PQexec(conn_,
         "SELECT id,type,x,y,z,rot,scale,state,t FROM world_objects ORDER BY id");
     if (!r || PQresultStatus(r) != PGRES_TUPLES_OK) {
@@ -75,7 +78,7 @@ bool Database::LoadObjects(std::vector<Obj>& out) {
 
 bool Database::UpsertObject(const Obj& o) {
     std::lock_guard<std::mutex> g(mu_);
-    if (!conn_) return false;
+    if (!EnsureConn()) return false;
     std::string id = std::to_string(o.id), x = D(o.x), y = D(o.y), z = D(o.z),
                 rot = D(o.rot), sc = D(o.scale), t = D(o.t);
     const char* vals[9] = {id.c_str(), o.type.c_str(), x.c_str(), y.c_str(), z.c_str(),
@@ -95,7 +98,7 @@ bool Database::UpsertObject(const Obj& o) {
 
 bool Database::DeleteObject(long id) {
     std::lock_guard<std::mutex> g(mu_);
-    if (!conn_) return false;
+    if (!EnsureConn()) return false;
     std::string s = std::to_string(id);
     const char* vals[1] = {s.c_str()};
     PGresult* r = PQexecParams(conn_, "DELETE FROM world_objects WHERE id=$1",
@@ -107,19 +110,37 @@ bool Database::DeleteObject(long id) {
 
 // ---- 账号模块（SQL 只在本层；全部持锁串行，见 Database.h） ----
 
+bool Database::EnsureConn() {  // 持锁调用
+    if (!conn_) return false;
+    if (PQstatus(conn_) == CONNECTION_OK) return true;
+    std::fprintf(stderr, "[db] connection lost, PQreset reconnect\n");
+    PQreset(conn_);
+    if (PQstatus(conn_) != CONNECTION_OK && !connInfo_.empty()) {  // reset 不成换新连接
+        PQfinish(conn_);
+        conn_ = PQconnectdb(connInfo_.c_str());
+    }
+    return conn_ && PQstatus(conn_) == CONNECTION_OK;
+}
+
 PGresult* Database::Query(const char* sql, const std::vector<std::string>& vals) {
     if (!conn_) return nullptr;
     std::vector<const char*> p;
     for (auto& v : vals) p.push_back(v.c_str());
-    PGresult* r = PQexecParams(conn_, sql, (int)p.size(), nullptr,
-                               p.empty() ? nullptr : p.data(), nullptr, nullptr, 0);
-    ExecStatusType st = r ? PQresultStatus(r) : PGRES_FATAL_ERROR;
-    if (st != PGRES_TUPLES_OK && st != PGRES_COMMAND_OK) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        PGresult* r = PQexecParams(conn_, sql, (int)p.size(), nullptr,
+                                   p.empty() ? nullptr : p.data(), nullptr, nullptr, 0);
+        ExecStatusType st = r ? PQresultStatus(r) : PGRES_FATAL_ERROR;
+        if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) return r;
         std::fprintf(stderr, "[db] query failed: %s", PQerrorMessage(conn_));
         if (r) PQclear(r);
+        // 断线且不在事务中（idle/unknown）：重连后重试一次；事务中不重试防半截提交
+        PGTransactionStatusType ts = PQtransactionStatus(conn_);
+        if (attempt == 0 && PQstatus(conn_) != CONNECTION_OK &&
+            (ts == PQTRANS_IDLE || ts == PQTRANS_UNKNOWN) && EnsureConn())
+            continue;
         return nullptr;
     }
-    return r;
+    return nullptr;
 }
 
 bool Database::ExecOk(const char* sql, const std::vector<std::string>& vals) {
@@ -165,10 +186,10 @@ static AccountRecord ReadAccount(PGresult* r, int i) {
 }
 
 int Database::RegisterAccount(const std::string& account, const std::string& nickname,
-                              const std::string& passHash, AccountRecord& out) {
+                              const std::string& passHash, int sex, AccountRecord& out) {
     std::lock_guard<std::mutex> g(mu_);
     std::string sql = std::string(
-        "INSERT INTO accounts(account,nickname,pass_hash) VALUES($1,$2,$3) "
+        "INSERT INTO accounts(account,nickname,pass_hash,sex) VALUES($1,$2,$3,$4) "
         "ON CONFLICT (account) DO NOTHING RETURNING ") +
         // RETURNING 无表别名，列名去前缀 a.
         "id,account,nickname,pass_hash,sex,status,is_admin,real_name,phone,"
@@ -176,7 +197,7 @@ int Database::RegisterAccount(const std::string& account, const std::string& nic
         "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0),"
         "COALESCE(EXTRACT(EPOCH FROM delete_requested_at)::bigint,0),"
         "COALESCE(EXTRACT(EPOCH FROM deleted_at)::bigint,0)";
-    PGresult* r = Query(sql.c_str(), {account, nickname, passHash});
+    PGresult* r = Query(sql.c_str(), {account, nickname, passHash, std::to_string(sex)});
     if (!r) return -1;
     int n = PQntuples(r);
     if (n > 0) out = ReadAccount(r, 0);
@@ -211,6 +232,21 @@ bool Database::UpdatePassHash(long long uid, const std::string& passHash) {
     return ExecOk("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0",
                   {std::to_string(uid), passHash});
 }
+int Database::ChangePassword(long long uid, const std::string& passHash,
+                             const std::string& keepTokenHash) {
+    std::lock_guard<std::mutex> g(mu_);
+    std::string id = std::to_string(uid);
+    if (!ExecOk("BEGIN", {})) return -1;
+    PGresult* r = Query("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0 RETURNING id",
+                        {id, passHash});
+    int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
+    if (r) PQclear(r);
+    if (rc == 1 && !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 "
+                           "AND token_hash<>$2 AND deleted_at IS NULL", {id, keepTokenHash}))
+        rc = -1;
+    if (!ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {}) && rc == 1) rc = -1;
+    return rc;
+}
 int Database::UpdateProfile(long long uid, const std::string& nickname, int sex) {
     std::lock_guard<std::mutex> g(mu_);
     PGresult* r = Query("UPDATE accounts SET nickname=$2,sex=$3 WHERE id=$1 AND status=0 RETURNING id",
@@ -232,7 +268,7 @@ bool Database::SearchAccounts(const std::string& q, std::vector<AccountRecord>& 
         ",CASE WHEN jsonb_typeof(s.data->'results')='array' "
         "THEN jsonb_array_length(s.data->'results') ELSE 0 END FROM accounts a "
         "LEFT JOIN saves s ON s.account_id=a.id AND s.slot=1 AND s.deleted_at IS NULL "
-        "WHERE a.status IN (0,1) AND (a.account ILIKE $1 OR a.nickname ILIKE $1" +
+        "WHERE a.status IN (0,1) AND (a.nickname ILIKE $1" +
         (numeric ? " OR a.id=$2::bigint" : "") + ") ORDER BY a.id LIMIT 50";
     PGresult* r = Query(sql.c_str(), numeric ? std::vector<std::string>{like, q}
                                              : std::vector<std::string>{like});
@@ -242,11 +278,11 @@ bool Database::SearchAccounts(const std::string& q, std::vector<AccountRecord>& 
     return true;
 }
 
-bool Database::ListAccounts(std::vector<AccountRecord>& out) {
+bool Database::ListAccounts(std::vector<AccountRecord>& out, long long limit, long long offset) {
     std::lock_guard<std::mutex> g(mu_);
     std::string sql = std::string("SELECT ") + kAccountCols +
-                      " FROM accounts a ORDER BY a.id LIMIT 1000";
-    PGresult* r = Query(sql.c_str(), {});
+                      " FROM accounts a ORDER BY a.id LIMIT $1::bigint OFFSET $2::bigint";
+    PGresult* r = Query(sql.c_str(), {std::to_string(limit), std::to_string(offset)});
     if (!r) return false;
     for (int i = 0; i < PQntuples(r); ++i) out.push_back(ReadAccount(r, i));
     PQclear(r);
@@ -315,6 +351,11 @@ bool Database::FinalizeDueAccountDeletions() {
 
 bool Database::CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch) {
     std::lock_guard<std::mutex> g(mu_);
+    long long now = (long long)std::time(nullptr);
+    if (now - lastSessionSweep_ >= 3600) {  // 每小时惰性逻辑删除过期会话，防僵尸行堆积
+        lastSessionSweep_ = now;
+        ExecOk("UPDATE sessions SET deleted_at=now() WHERE expires_at<=now() AND deleted_at IS NULL", {});
+    }
     // 纯 INSERT：已逻辑删除的令牌绝不复活
     return ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
                   "VALUES($1,$2,to_timestamp($3::bigint))",
@@ -337,6 +378,7 @@ bool Database::DeleteSession(const std::string& tokenHash) {
 }
 
 int Database::AddRaceResult(long long uid, const RaceResult& r) {
+    if (!std::isfinite(r.progress)) return -1;  // NaN/Inf 进 JSONB 会 500，入口先挡
     std::lock_guard<std::mutex> g(mu_);
     char prog[40];
     std::snprintf(prog, sizeof(prog), "%.6f", r.progress);

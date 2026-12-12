@@ -1,5 +1,6 @@
 #include "modules/account/AccountModule.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -51,39 +52,67 @@ struct Body {
     }
 };
 
-// 取明文密码：只收 password_enc（RSA-OAEP-256 密文）；明文字段已由中间件拦截。
+// 取明文密码：只收 *_enc（RSA-OAEP-256 密文）；明文字段已由中间件拦截。
 // 返回 0 成功 / 400 无密文或密文非法 / 503 私钥未就绪。绝不回退明文（防降级）。
-int ResolvePassword(const Body& b, std::string& plain) {
-    if (!b.Has("password_enc")) return 400;
+int ResolvePassword(const Body& b, std::string& plain, const char* field = "password_enc") {
+    if (!b.Has(field)) return 400;
     if (!crypto::RsaKey::Instance().Available()) return 503;
-    return crypto::RsaKey::Instance().DecryptB64(b.Str("password_enc"), plain) ? 0 : 400;
+    return crypto::RsaKey::Instance().DecryptB64(b.Str(field), plain) ? 0 : 400;
+}
+// 明文密码 RAII 擦除：所有早退路径都不漏（析构 Wipe）。
+struct WipeGuard {
+    std::string& s;
+    ~WipeGuard() { crypto::Wipe(s); }
+};
+// sex 严格解析：缺省 dflt；给了必须是整数 0/1/2（字符串/小数/越界一律非法）。
+bool SexOf(const Body& b, int dflt, int& out) {
+    auto it = b.f.find("sex");
+    if (it == b.f.end()) { out = dflt; return true; }
+    if (it->second.second || it->second.first.size() != 1 ||
+        it->second.first[0] < '0' || it->second.first[0] > '2') return false;
+    out = it->second.first[0] - '0';
+    return true;
+}
+// 登录锁定复合键：IP+账号（攻击者只能锁自己 IP 下的尝试，锁不死他人正常登录）。
+std::string LockKey(const Request& r, const std::string& account) {
+    return ClientIpOf(r) + '\0' + account;
 }
 
-// 登录限流（定版配套）：同账号连续失败 5 次锁定 5 分钟。纯内存计数，
-// 进程重启清零（单实例部署可接受；多实例需挪共享存储）。成功即清零。
+// 登录限流（定版配套）：同 IP+账号连续失败 5 次锁定 5 分钟（复合键，防锁死他人）。
+// 纯内存计数，进程重启清零（单实例可接受）；成功即清零；硬上限 10000 驱逐最老。
 struct LoginLimiter {
     struct Entry { int fails = 0; long long lockUntil = 0, lastFail = 0; };
     std::mutex mu;
     std::map<std::string, Entry> m;
-    long long LockedFor(const std::string& account, long long now) {  // 剩余锁定秒数，0=未锁
+    long long lastSweep = 0;
+    long long LockedFor(const std::string& key, long long now) {  // 剩余锁定秒数，0=未锁
         std::lock_guard<std::mutex> g(mu);
-        auto it = m.find(account);
+        auto it = m.find(key);
         return it != m.end() && it->second.lockUntil > now ? it->second.lockUntil - now : 0;
     }
-    void Fail(const std::string& account, long long now) {
+    void Fail(const std::string& key, long long now) {
         std::lock_guard<std::mutex> g(mu);
-        if (m.size() > 10000)  // 防海量假账号名撑爆内存：清过期条目
+        if (now - lastSweep >= 60) {  // 每分钟清过期，不每次全扫
+            lastSweep = now;
             for (auto it = m.begin(); it != m.end();)
                 it = it->second.lockUntil <= now && now - it->second.lastFail > 900
                          ? m.erase(it) : std::next(it);
-        Entry& e = m[account];
+        }
+        if (!m.count(key))
+            while (m.size() >= 10000) {  // 硬上限：驱逐最老条目，内存有界
+                auto oldest = m.begin();
+                for (auto it = m.begin(); it != m.end(); ++it)
+                    if (it->second.lastFail < oldest->second.lastFail) oldest = it;
+                m.erase(oldest);
+            }
+        Entry& e = m[key];
         if (now - e.lastFail > 900 && e.lockUntil <= now) e.fails = 0;  // 久未失败重新计数
         e.lastFail = now;
         if (++e.fails >= 5) { e.lockUntil = now + 300; e.fails = 0; }
     }
-    void Clear(const std::string& account) {
+    void Clear(const std::string& key) {
         std::lock_guard<std::mutex> g(mu);
-        m.erase(account);
+        m.erase(key);
     }
 };
 LoginLimiter& Limiter() { static LoginLimiter l; return l; }
@@ -182,13 +211,13 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         Body b(r.body);
         std::string account = b.Str("account"), password, nickname = b.Str("nickname");
+        WipeGuard wipe{password};
         if (int rc = ResolvePassword(b, password))
             return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+        int sex = 0;
         if (!b.ok || account.size() < 3 || account.size() > 32 ||
-            password.size() < 6 || password.size() > 256) {
-            crypto::Wipe(password);
-            return Err(fd, 400, "account 3-32 chars, password 6-256 chars");
-        }
+            password.size() < 6 || password.size() > 256 || !SexOf(b, 0, sex))
+            return Err(fd, 400, "account 3-32 chars, password 6-256 chars, sex 0/1/2");
         for (char c : account)
             if ((unsigned char)c <= ' ' || c == '"' || c == '\\')
                 return Err(fd, 400, "invalid account");
@@ -200,58 +229,64 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
                 nickname.pop_back();
             if (!nickname.empty() && (unsigned char)nickname.back() >= 0xC0) nickname.pop_back();
         }
-        std::string hash = crypto::HashPassword(password);  // Argon2id 加盐
-        crypto::Wipe(password);
+        bool busy = false;
+        std::string hash = crypto::HashPassword(password, &busy);  // Argon2id 加盐
+        if (busy) return Err(fd, 503, "server busy, try later");
         if (hash.empty()) return Err(fd, 500, "hash unavailable");
         AccountRecord a;
-        int rc = db.RegisterAccount(account, nickname, hash, a);
+        int rc = db.RegisterAccount(account, nickname, hash, sex, a);
         if (rc == 0) return Err(fd, 409, "account exists");
         if (rc < 0) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
-                       ",\"nickname\":" + Q(a.nickname) + "}");
+                       ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) + "}");
     }, Policy::Credential);
 
     http.Route("POST", "/api/login", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         Body b(r.body);
         std::string account = b.Str("account"), password;
+        WipeGuard wipe{password};
+        std::string lockKey = LockKey(r, account);
         long long now = (long long)std::time(nullptr);
-        if (long long wait = Limiter().LockedFor(account, now))
+        if (long long wait = Limiter().LockedFor(lockKey, now))
             return Reply(fd, 429, "{\"error\":\"too many attempts, try later\",\"retry_after\":" +
                                   std::to_string(wait) + "}");
         if (int rc = ResolvePassword(b, password)) {
-            if (rc == 400) Limiter().Fail(account, now);  // 密文非法也计失败，防解密试探
+            if (rc == 400) Limiter().Fail(lockKey, now);  // 密文非法也计失败，防解密试探
             return Err(fd, rc == 503 ? 503 : 401,
                        rc == 503 ? "encryption unavailable" : "bad account or password");
         }
         AccountRecord a;
         // 账号不存在与密码错同为 401 且同样跑一遍 Argon2id，不泄漏账号是否存在
         bool found = b.ok && db.FindAccountByName(account, a);
-        static const std::string kDummy = crypto::HashPassword("dummy-password-for-timing");
-        bool pwOk = crypto::VerifyPassword(password, found ? a.passHash : kDummy);
+        static std::string kDummy;  // 恒时假哈希；首次忙碌失败下次重试，不永久为空
+        static std::mutex dummyMu;
+        {
+            std::lock_guard<std::mutex> g(dummyMu);
+            if (kDummy.empty()) kDummy = crypto::HashPassword("dummy-password-for-timing");
+        }
+        bool busy = false;
+        bool pwOk = crypto::VerifyPassword(password, found ? a.passHash : kDummy, &busy);
+        if (busy) return Err(fd, 503, "server busy, try later");  // 忙不计锁定
         if (!found || !pwOk) {
-            crypto::Wipe(password);
-            Limiter().Fail(account, now);
+            Limiter().Fail(lockKey, now);
             return Err(fd, 401, "bad account or password");
         }
-        Limiter().Clear(account);
+        Limiter().Clear(lockKey);
         bool deletionCancelled = false;
         if (a.status == 2) {  // 7 天冷静期内登录即取消注销；满期先逻辑注销再拒登
             int crc = db.CancelAccountDeletion(a.uid);
             if (crc < 0) {  // DB 故障绝不误报已注销
-                crypto::Wipe(password);
                 return Err(fd, 500, "db error");
             }
             if (crc == 0) {  // 0 行：或满期，或并发登录已抢先取消——复查再定
                 AccountRecord cur;
                 if (!db.FindAccountByUid(a.uid, cur)) {
-                    crypto::Wipe(password);
-                    return Err(fd, 500, "db error");
+                        return Err(fd, 500, "db error");
                 }
                 if (cur.status != 0) {
                     db.FinalizeDueAccountDeletions();
-                    crypto::Wipe(password);
-                    return Err(fd, 403, "account deleted");
+                        return Err(fd, 403, "account deleted");
                 }
                 a = cur;  // 已被并发登录救回，继续签发会话
             }
@@ -260,7 +295,6 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
             deletionCancelled = true;
         }
         if (a.status != 0) {
-            crypto::Wipe(password);
             return Err(fd, 403, a.status == 3 ? "account deleted" : "account banned");
         }
         // 旧 pbkdf2（或低参数 Argon2id）登录成功自动重哈希写回；失败不挡登录，下次再试
@@ -268,7 +302,6 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
             std::string hash = crypto::HashPassword(password);
             if (!hash.empty()) db.UpdatePassHash(a.uid, hash);
         }
-        crypto::Wipe(password);
         std::string token = crypto::RandomToken();
         long long expires = (long long)std::time(nullptr) + 30LL * 24 * 3600;  // 30 天
         if (token.empty() || !db.CreateSession(crypto::Sha256Hex(token), a.uid, expires))
@@ -297,22 +330,25 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
             return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         if (a.isAdmin) return Err(fd, 403, "admin cannot self-delete");
         long long now = (long long)std::time(nullptr);
-        if (long long wait = Limiter().LockedFor(a.account, now))  // 与登录同一账号级锁定，防令牌被盗爆破
+        std::string lockKey = LockKey(r, a.account);
+        if (long long wait = Limiter().LockedFor(lockKey, now))  // 与登录同一复合键锁定，防令牌被盗爆破
             return Reply(fd, 429, "{\"error\":\"too many attempts, try later\",\"retry_after\":" +
                                   std::to_string(wait) + "}");
         Body b(r.body);
         std::string password;
+        WipeGuard wipe{password};
         if (int rc = ResolvePassword(b, password)) {
-            if (rc == 400) Limiter().Fail(a.account, now);  // 密文非法也计失败
+            if (rc == 400) Limiter().Fail(lockKey, now);  // 密文非法也计失败
             return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
         }
-        bool pwOk = b.ok && crypto::VerifyPassword(password, a.passHash);
-        crypto::Wipe(password);
+        bool busy = false;
+        bool pwOk = b.ok && crypto::VerifyPassword(password, a.passHash, &busy);
+        if (busy) return Err(fd, 503, "server busy, try later");  // 忙不计锁定
         if (!pwOk) {
-            Limiter().Fail(a.account, now);
+            Limiter().Fail(lockKey, now);
             return Err(fd, 401, "bad password");
         }
-        Limiter().Clear(a.account);
+        Limiter().Clear(lockKey);
         long long requestedAt = 0;
         int drc = db.RequestAccountDeletion(a.uid, requestedAt);
         if (drc == 0) return Err(fd, 409, "account state changed");
@@ -322,6 +358,47 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
                        ",\"status\":2,\"cooling_days\":7,\"logical_delete\":true" +
                        ",\"delete_requested_at\":" + std::to_string(now) +
                        ",\"deletion_effective_at\":" + std::to_string(now + 7LL * 24 * 3600) + "}");
+    }, Policy::Credential);
+
+    // 自助改密：Bearer + 旧密码密文 + 新密码密文，过 Credential 中间件；
+    // 验旧失败计锁定；成功换 Argon2id 哈希并撤销其余会话（保留当前令牌）。
+    http.Route("POST", "/api/password", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a))
+            return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
+        long long now = (long long)std::time(nullptr);
+        std::string lockKey = LockKey(r, a.account);
+        if (long long wait = Limiter().LockedFor(lockKey, now))
+            return Reply(fd, 429, "{\"error\":\"too many attempts, try later\",\"retry_after\":" +
+                                  std::to_string(wait) + "}");
+        Body b(r.body);
+        std::string oldPw, newPw;
+        WipeGuard wipeOld{oldPw}, wipeNew{newPw};
+        int rcOld = ResolvePassword(b, oldPw, "old_password_enc");
+        int rcNew = rcOld ? 0 : ResolvePassword(b, newPw, "new_password_enc");
+        if (rcOld || rcNew) {
+            int rc = rcOld ? rcOld : rcNew;
+            if (rc == 400) Limiter().Fail(lockKey, now);  // 密文非法也计失败
+            return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+        }
+        if (!b.ok || newPw.size() < 6 || newPw.size() > 256)
+            return Err(fd, 400, "new password 6-256 chars");
+        bool busy = false;
+        bool pwOk = crypto::VerifyPassword(oldPw, a.passHash, &busy);
+        if (busy) return Err(fd, 503, "server busy, try later");  // 忙不计锁定
+        if (!pwOk) {
+            Limiter().Fail(lockKey, now);
+            return Err(fd, 401, "bad old password");
+        }
+        std::string hash = crypto::HashPassword(newPw, &busy);
+        if (busy) return Err(fd, 503, "server busy, try later");
+        if (hash.empty()) return Err(fd, 500, "hash unavailable");
+        int crc = db.ChangePassword(a.uid, hash, crypto::Sha256Hex(BearerToken(r)));
+        if (crc == 0) return Err(fd, 409, "account state changed");
+        if (crc < 0) return Err(fd, 500, "db error");
+        Limiter().Clear(lockKey);
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) + "}");
     }, Policy::Credential);
 
     http.Route("GET", "/api/me", false, [&db](int fd, const Request& r) {
@@ -343,9 +420,9 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         Body b(r.body);
         if (!b.ok) return Err(fd, 400, "bad json");
         std::string nickname = b.Has("nickname") ? b.Str("nickname") : a.nickname;
-        int sex = b.Has("sex") ? (int)b.Num("sex", -1) : a.sex;
+        int sex = a.sex;
         if (nickname.empty() || nickname.size() > 128 ||
-            nickname.find('\0') != std::string::npos || sex < 0 || sex > 2)
+            nickname.find('\0') != std::string::npos || !SexOf(b, a.sex, sex))
             return Err(fd, 400, "nickname 1-128 bytes, sex 0/1/2");
         int prc = db.UpdateProfile(a.uid, nickname, sex);
         if (prc == 0) return Err(fd, 409, "account state changed");
@@ -372,12 +449,12 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         for (size_t i = 0; i < users.size(); ++i) {
             const AccountRecord& a = users[i];
             if (i) out += ',';
-            out += "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
+            out += "{\"uid\":" + std::to_string(a.uid) +
                    ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) +
-                   ",\"races\":" + std::to_string(a.races) + "}";
+                   ",\"races\":" + std::to_string(a.races) + "}";  // 公开接口不暴露登录名 account
         }
         Reply(fd, 200, out + "]}");
-    }, Policy::Search);
+    }, Policy::Search | Policy::RateLimit);  // 长度校验 + IP 限流叠加
 
     // GET /api/users/<uid>/results
     http.Route("GET", "/api/users/", true, [&db](int fd, const Request& r) {
@@ -395,7 +472,7 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         std::vector<RaceResult> rs;
         if (!db.GetRaceResults(uid, rs)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"user\":{\"uid\":" + std::to_string(a.uid) +
-                       ",\"account\":" + Q(a.account) + ",\"nickname\":" + Q(a.nickname) +
+                       ",\"nickname\":" + Q(a.nickname) +
                        ",\"sex\":" + std::to_string(a.sex) + "},\"results\":" +
                        ResultsJson(rs) + "}");
     });
@@ -405,8 +482,23 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         AccountRecord me;
         if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         if (!me.isAdmin) return Err(fd, 403, "admin only");
+        auto pageNum = [&](const char* k, long long dflt, long long& out) {
+            std::string v = QueryParam(r.query, k);
+            if (v.empty()) { out = dflt; return true; }
+            out = 0;
+            for (char c : v) {
+                if (c < '0' || c > '9') return false;
+                out = out * 10 + (c - '0');
+                if (out > 1000000000LL) return false;
+            }
+            return true;
+        };
+        long long limit = 1000, offset = 0;
+        if (!pageNum("limit", 1000, limit) || !pageNum("offset", 0, offset) ||
+            limit < 1 || limit > 1000)
+            return Err(fd, 400, "limit 1-1000, offset >=0");
         std::vector<AccountRecord> list;
-        if (!db.ListAccounts(list)) return Err(fd, 500, "db error");
+        if (!db.ListAccounts(list, limit, offset)) return Err(fd, 500, "db error");
         std::string out = "{\"accounts\":[";
         for (size_t i = 0; i < list.size(); ++i) {
             const AccountRecord& a = list[i];
@@ -462,6 +554,11 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         x.rank = (int)b.Num("rank", 0);
         x.lapsDone = (int)b.Num("laps_done", 0);
         x.progress = b.Num("progress", 0);
+        if (!std::isfinite(x.progress) || !std::isfinite(b.Num("uid", 0)) ||
+            !std::isfinite(b.Num("rank", 0)) || !std::isfinite(b.Num("laps_done", 0)) ||
+            !std::isfinite(b.Num("finish_time_ms", 0)) || !std::isfinite(b.Num("collisions", 0)) ||
+            !std::isfinite(b.Num("created_at", 0)))
+            return Err(fd, 400, "numeric fields must be finite");
         x.hasFinish = !b.IsNull("finish_time_ms");
         x.finishTimeMs = (long long)b.Num("finish_time_ms", 0);
         x.collisions = (int)b.Num("collisions", 0);

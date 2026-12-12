@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <mutex>
 #include <semaphore>
 #include <string>
@@ -224,20 +225,23 @@ inline void Wipe(std::string& s) {
     s.clear();
 }
 
-// Argon2id 并发上限 4（每路约 64MiB，防并发登录/注册耗尽内存）；超限排队等。
+// Argon2id 并发上限 4（每路约 64MiB，防并发登录/注册耗尽内存）；
+// 排队最多等 1.5 秒，超时 busy=true 由调用方回 503，不无限排队占线程。
 inline std::counting_semaphore<4>& Argon2Gate() {
     static std::counting_semaphore<4> gate(4);
     return gate;
 }
 struct Argon2Guard {
-    Argon2Guard() { Argon2Gate().acquire(); }
-    ~Argon2Guard() { Argon2Gate().release(); }
+    bool ok = Argon2Gate().try_acquire_for(std::chrono::milliseconds(1500));
+    ~Argon2Guard() { if (ok) Argon2Gate().release(); }
 };
 
-// 新哈希一律 Argon2id；失败返回空（调用方 500，绝不降级弱哈希）。
-inline std::string HashPassword(std::string_view password) {
+// 新哈希一律 Argon2id；失败返回空（调用方 500，绝不降级弱哈希）；busy=排队超时。
+inline std::string HashPassword(std::string_view password, bool* busy = nullptr) {
+    if (busy) *busy = false;
     if (!SodiumReady()) return {};
     Argon2Guard guard;
+    if (!guard.ok) { if (busy) *busy = true; return {}; }
     char out[crypto_pwhash_STRBYTES];
     if (crypto_pwhash_str(out, password.data(), password.size(),
                           crypto_pwhash_OPSLIMIT_INTERACTIVE,
@@ -260,10 +264,12 @@ inline bool NeedsRehash(std::string_view stored) {
 
 // 验密：$argon2id$ 走 libsodium；旧 pbkdf2$<迭代>$<salt hex>$<dk hex> 兼容
 // （迭代数以存储值为准，旧库 120000），其余格式一律拒绝。
-inline bool VerifyPassword(std::string_view password, std::string_view stored) {
+inline bool VerifyPassword(std::string_view password, std::string_view stored, bool* busy = nullptr) {
+    if (busy) *busy = false;
     if (IsArgon2id(stored)) {
         if (!SodiumReady()) return false;
         Argon2Guard guard;
+        if (!guard.ok) { if (busy) *busy = true; return false; }
         std::string s(stored);
         return crypto_pwhash_str_verify(s.c_str(), password.data(), password.size()) == 0;
     }
@@ -339,7 +345,7 @@ inline bool B64Decode(std::string_view s, std::vector<uint8_t>& out) {
 // ---- RSA-OAEP-256 前端密码解密 ----
 // 私钥 PEM 路径只认环境变量 XYZTD_RSA_PRIVATE_KEY_FILE（部署时服务器生成、
 // 文件 600、只读挂载，不入仓）；未配置/读不到 → Available()=false，
-// password_enc 与 /api/pubkey 一律 503 fail-closed，明文字段兼容路径不受影响。
+// password_enc 与 /api/pubkey 一律 503 fail-closed；明文 password 字段中间件直接拒绝，无兼容路径。
 // 加载失败不缓存，下次请求重试（挂载晚到不用重启）；成功后常驻内存。
 class RsaKey {
 public:

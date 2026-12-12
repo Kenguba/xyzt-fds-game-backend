@@ -30,21 +30,24 @@
 ## 模块 2：账号鉴权（密码加密定版见 `文档/密码加密.md`）
 
 - `GET /api/pubkey` → `{"alg":"RSA-OAEP-256","spki":"<base64 SPKI DER>"}`；私钥未就绪 503
-- `POST /api/register` body `{account, password_enc, nickname}`（`password_enc` 为 RSA-OAEP-256 密文 base64；明文 `password` 字段中间件直接拒绝 400，只收密文）→ `{uid,account,nickname}`；账号重复 409
+- `POST /api/register` body `{account, password_enc, nickname, sex}`（`sex` 可选 0/1/2，缺省 0，非法 400；`password_enc` 为 RSA-OAEP-256 密文 base64；明文 `password` 顶层字段中间件直接拒绝 400，只收密文）→ `{uid,account,nickname,sex}`；账号重复 409
 - `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname,deletion_cancelled}`；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`；注销冷静期内登录成功即取消注销（`deletion_cancelled:true`）
 - `POST /api/logout`（Bearer）→ `{"ok":true}`；`GET /api/me`（Bearer）→ 账号资料；`POST /api/profile`（Bearer）改 nickname/sex
+- `POST /api/password`（Bearer，body `{old_password_enc, new_password_enc}`，过 Credential 中间件）→ 自助改密：验旧失败 401 且计锁定（同 IP+账号 5 次锁 5 分钟），新密码 6-256；成功换 Argon2id 哈希并撤销其余会话、保留当前令牌 → `{"ok":true,"uid":}`
 - `POST /api/account/delete`（Bearer + body `{password_enc}` 重输密码，过 Credential 中间件）→ 申请自助注销：`status=2`、全部会话逻辑删除踢下线、搜索与公开战绩隐藏；7 天冷静期内重新登录即取消；满 7 天 `status=3`，账号行与 uid 留墓碑、会话/第三方绑定/存档只写 `deleted_at`、经济审计保留，全部逻辑删除、绝不物理删除；管理员不许自助注销
 - `GET /api/ping` → `{"ok":true}`；`GET /api/results/mine`（Bearer）→ 我的战绩
-- `GET /api/search?q=` → 账号搜索（q 解码后上限 64 字节，超限 400）；`GET /api/users/<uid>/results` → 公开战绩
-- `GET /api/admin/accounts`、`POST /api/admin/ban`（Bearer + 管理员）
+- `GET /api/search?q=` → 账号搜索（仅按 nickname 子串或精确 uid 搜，不搜不返回登录名 `account`；q 解码后上限 64 字节超限 400；同 IP 60 次/分限流 429）；`GET /api/users/<uid>/results` → 公开战绩（同样不返回 `account`）
+- `GET /api/admin/accounts?limit=&offset=`（limit 1-1000 缺省 1000、offset 缺省 0、非法 400）、`POST /api/admin/ban`（Bearer + 管理员）
 - 内部接口（服务令牌头 `X-Service-Token`）：`POST /api/internal/results` 写战绩、`GET /api/internal/stats` 计数
 
 ## 中间件（进接口前统一处理，通过才放行）
 
-- 鉴权：世界写接口与内部接口只认服务令牌（环境变量注入，未配置全拒）
-- 限流：注册/登录/自助注销同 IP 60 秒最多 20 次，超限 429；可信转发（带服务令牌）才认 `X-Forwarded-For` 真实 IP
-- 校验：明文 `password` 字段拒绝；search 的 q 上限 64 字节
-- 资源：Argon2id 并发上限 4 路排队；socket 收发超时 10 秒；请求体上限 1MB
+- 策略位掩码可叠加（如 search = 长度校验 + IP 限流同时生效）
+- 鉴权：世界写接口与内部接口只认服务令牌（环境变量注入，未配置全拒）；`GET /api/objects/<id>` 无此接口回 404，写接口 id 须纯正整数、非法 400
+- 限流：注册/登录/自助注销/改密同 IP 60 秒最多 20 次、search 60 次，超限 429；可信转发（带服务令牌）才认 `X-Forwarded-For` 真实 IP；登录失败锁定按 IP+账号复合键（5 次锁 5 分钟），攻击者锁不死他人
+- 校验：明文 `password`/`old_password`/`new_password` 顶层键拒绝（合法值不误杀）；search 的 q 上限 64 字节；世界物体 type 1-64B/state 0-64B/禁控制字符/坐标有限/scale>0，非法 400
+- 资源：并发连接上限 128 超限 503；Argon2id 并发上限 4 路、排队超 1.5 秒回 503 且不计锁定；整请求总超时 15 秒回 408；请求头上限 16KiB、请求体上限 1MB 超限回 413，`Content-Length` 非纯数字回 400
+- 数据库：断线自动 PQreset 重连（非事务重试一次）；过期会话每小时惰性逻辑删除清理
 
 ## 静态页
 

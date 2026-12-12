@@ -4,14 +4,18 @@
 // 不懂任何业务 — 业务模块通过 Register 注册路由（method + 路径）。
 // 每个连接一个线程（当前阶段够用；高并发改造走事件循环，接口不变）。
 #pragma once
+#include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <string>
 #include <vector>
 
-// 中间件策略：路由注册时声明，请求进接口前由中间件统一处理，通过才放行。
-enum class Policy { Public, Service, Credential, Search };
+// 中间件策略（位掩码，可叠加）：路由注册时声明，请求进接口前统一处理，通过才放行。
+// 例：Policy::Search | Policy::RateLimit = 长度校验 + IP 限流同时生效。
+enum Policy : uint32_t { Public = 0, Service = 1, Credential = 2, Search = 4, RateLimit = 8 };
+inline Policy operator|(Policy a, Policy b) { return (Policy)((uint32_t)a | (uint32_t)b); }
 
 struct Request {
     std::string method;
@@ -29,6 +33,8 @@ struct Request {
 };
 
 void HttpReply(int fd, int code, const char* contentType, const std::string& body);
+// 限流/锁定键用的真实客户端 IP：可信转发（有效服务令牌）才认 X-Forwarded-For 首段。
+std::string ClientIpOf(const Request& r);
 
 class HttpServer {
 public:
@@ -42,5 +48,6 @@ private:
     struct RouteEntry { std::string method, path; bool prefix; Handler h; Policy policy; };
     std::vector<RouteEntry> routes_;
     std::string staticDir_;
+    std::atomic<int> activeConns_{0};  // 并发连接上限 128，超限 503（防线程/fd 耗尽）
     void HandleConn(int fd);
 };

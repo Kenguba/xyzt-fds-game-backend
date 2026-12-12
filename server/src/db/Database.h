@@ -50,15 +50,17 @@ public:
     // ---- 账号模块 ----
     // 注册：1 成功（out 已填）/ 0 账号重复 / -1 数据库错误
     int RegisterAccount(const std::string& account, const std::string& nickname,
-                        const std::string& passHash, AccountRecord& out);
+                        const std::string& passHash, int sex, AccountRecord& out);
     bool FindAccountByName(const std::string& account, AccountRecord& out);
     bool FindAccountByUid(long long uid, AccountRecord& out);
     bool TouchLastLogin(long long uid);
     bool UpdatePassHash(long long uid, const std::string& passHash);  // 旧哈希登录后重哈希写回
+    // 自助改密：同事务换哈希 + 逻辑删除其余会话（保留当前令牌）；三态同下
+    int ChangePassword(long long uid, const std::string& passHash, const std::string& keepTokenHash);
     // 以下状态写统一三态：1 成功 / 0 状态不满足 / -1 数据库错误
     int UpdateProfile(long long uid, const std::string& nickname, int sex);
-    bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // uid/账号/昵称，带战绩数
-    bool ListAccounts(std::vector<AccountRecord>& out);                          // 管理员列表
+    bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // 仅昵称/精确 uid，带战绩数（不搜不暴露登录名）
+    bool ListAccounts(std::vector<AccountRecord>& out, long long limit, long long offset);  // 管理员列表（分页）
     int SetAccountStatus(long long uid, int status);  // 封禁同事务逻辑删除全部会话；不许改注销中/已注销账号
     // 自助注销（ken 定版）：7 天冷静期，全部逻辑删除、绝不物理删除。
     int RequestAccountDeletion(long long uid, long long& requestedAt);  // status 0→2，逻辑删会话，requestedAt=PG 时钟
@@ -75,7 +77,10 @@ public:
 
 private:
     PGconn* conn_ = nullptr;
+    std::string connInfo_;            // 断线 PQreset 重连用
+    long long lastSessionSweep_ = 0;  // 过期会话惰性清理节流（每小时）
     mutable std::mutex mu_;
+    bool EnsureConn();  // 持锁调用：连接坏了 PQreset 重连
     // 以下均须持锁调用。Query 成功返回结果集（调用方 PQclear），失败返回 nullptr 并打日志。
     PGresult* Query(const char* sql, const std::vector<std::string>& vals);
     bool ExecOk(const char* sql, const std::vector<std::string>& vals);
