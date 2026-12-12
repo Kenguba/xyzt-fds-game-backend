@@ -41,11 +41,17 @@ public:
     using Handler = std::function<void(int fd, const Request&)>;
     void Route(const std::string& method, const std::string& path, bool prefix, Handler h,
                Policy policy = Policy::Public);
+    // 前缀+后缀路由（如 "/api/users/" + "/results"）：不匹配后缀时自动穿透给同前缀其他模块
+    void RouteSuffix(const std::string& method, const std::string& prefixPath, const std::string& suffix,
+               Handler h, Policy policy = Policy::Public);
     void SetStaticDir(std::string dir) { staticDir_ = std::move(dir); }
+    // 路由匹配辅助（供连接处理与单测共用）
+    const Handler* MatchRouteForTest(const std::string& method, const std::string& path) const;
     int Run(int port);  // 阻塞运行
 
 private:
-    struct RouteEntry { std::string method, path; bool prefix; Handler h; Policy policy; };
+    struct RouteEntry { std::string method, path, suffix; bool prefix; Handler h; Policy policy; };
+    static bool MatchPath(const RouteEntry& e, const std::string& path);
     std::vector<RouteEntry> routes_;
     std::string staticDir_;
     std::atomic<int> activeConns_{0};  // 并发连接上限 128，超限 503（防线程/fd 耗尽）

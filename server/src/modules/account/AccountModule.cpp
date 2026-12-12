@@ -13,6 +13,7 @@
 #include <string>
 
 #include "db/Database.h"
+#include "modules/AuthHelper.h"
 #include "net/HttpServer.h"
 #include "util/Crypto.h"
 #include "util/Json.h"
@@ -125,20 +126,8 @@ bool CheckLocked(int fd, const std::string& key, long long now) {
     return false;
 }
 
-std::string BearerToken(const Request& r) {
-    std::string h = r.Header("Authorization");
-    const std::string p = "Bearer ";
-    return h.rfind(p, 0) == 0 ? h.substr(p.size()) : std::string();
-}
-
-// 鉴权：0 成功（out 已填）/ 401 无效或过期 / 403 封禁、注销冷静期或已逻辑注销
-int Auth(Database& db, const Request& r, AccountRecord& out) {
-    std::string token = BearerToken(r);
-    long long uid = 0;
-    if (token.empty() || !db.FindSessionUid(crypto::Sha256Hex(token), uid)) return 401;
-    if (!db.FindAccountByUid(uid, out)) return 401;
-    return out.status != 0 ? 403 : 0;
-}
+using auth::BearerToken;
+int Auth(Database& db, const Request& r, AccountRecord& out) { return auth::Authenticate(db, r, out); }
 
 std::string ResultsJson(const std::vector<RaceResult>& rs) {
     std::string out = "[";
@@ -451,13 +440,10 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         Reply(fd, 200, out + "]}");
     }, Policy::Search | Policy::RateLimit);  // 长度校验 + IP 限流叠加
 
-    // GET /api/users/<uid>/results
-    http.Route("GET", "/api/users/", true, [&db](int fd, const Request& r) {
+    // GET /api/users/<uid>/results（前缀+后缀路由，不拦截 /api/users/<uid>/pets 等其他子路径）
+    http.RouteSuffix("GET", "/api/users/", "/results", [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         const std::string prefix = "/api/users/", suffix = "/results";
-        if (r.path.size() <= prefix.size() + suffix.size() ||
-            r.path.compare(r.path.size() - suffix.size(), suffix.size(), suffix) != 0)
-            return Err(fd, 404, "not found");
         std::string idStr = r.path.substr(prefix.size(), r.path.size() - prefix.size() - suffix.size());
         char* end = nullptr;
         long long uid = std::strtoll(idStr.c_str(), &end, 10);

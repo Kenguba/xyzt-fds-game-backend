@@ -2,62 +2,73 @@
 
 #include <libpq-fe.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
+#include <mutex>
 #include <sstream>
+#include <unordered_map>
 
 #include "util/Json.h"
 
-Database::~Database() { if (conn_) PQfinish(conn_); }
-
-std::string Database::LastError() const {
-    std::lock_guard<std::mutex> g(mu_);
-    return conn_ ? PQerrorMessage(conn_) : "not connected";
+bool Database::Connect(const std::string& connInfo) {
+    DbEndpoints eps;
+    eps.fallback = connInfo;
+    return Connect(eps);
 }
 
-bool Database::Connect(const std::string& connInfo) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (connInfo.empty()) return false;
-    connInfo_ = connInfo;
-    conn_ = PQconnectdb(connInfo.c_str());
-    if (!conn_ || PQstatus(conn_) != CONNECTION_OK) {
-        std::fprintf(stderr, "[db] connect failed: %s", conn_ ? PQerrorMessage(conn_) : "no conn\n");
-        if (conn_) { PQfinish(conn_); conn_ = nullptr; }
-        return false;
-    }
-    std::fprintf(stderr, "[db] connected: %s\n", PQdb(conn_));
-    return true;
+bool Database::Connect(const DbEndpoints& eps) {
+    return router_.Connect(eps);
+}
+
+std::string Database::LastError() const {
+    if (auto* s = router_.Route(DbRole::Account)) return s->LastError();
+    if (!router_.UniqueSlots().empty()) return router_.UniqueSlots().front()->LastError();
+    return "not connected";
 }
 
 bool Database::ApplySchema(const std::string& schemaPath) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (!EnsureConn()) return false;
     std::ifstream f(schemaPath);
     if (!f) { std::fprintf(stderr, "[db] schema file not found: %s\n", schemaPath.c_str()); return false; }
     std::stringstream ss;
     ss << f.rdbuf();
-    PGresult* r = PQexec(conn_, ss.str().c_str());
-    bool ok = r && (PQresultStatus(r) == PGRES_COMMAND_OK || PQresultStatus(r) == PGRES_TUPLES_OK);
-    if (!ok) std::fprintf(stderr, "[db] apply schema failed: %s", PQerrorMessage(conn_));
-    if (r) PQclear(r);
-    return ok;
+    std::string sql = ss.str();
+    bool allOk = !router_.UniqueSlots().empty();
+    for (const auto& slot : router_.UniqueSlots()) {
+        std::lock_guard<std::mutex> g(slot->Mutex());
+        if (!slot->ExecRaw(sql.c_str())) allOk = false;
+    }
+    return allOk;
 }
 
 static std::string D(double v) { char b[40]; std::snprintf(b, sizeof(b), "%.6f", v); return b; }
 
-bool Database::LoadObjects(std::vector<Obj>& out) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (!EnsureConn()) return false;
-    PGresult* r = PQexec(conn_,
-        "SELECT id,type,x,y,z,rot,scale,state,t FROM world_objects ORDER BY id");
-    if (!r || PQresultStatus(r) != PGRES_TUPLES_OK) {
-        std::fprintf(stderr, "[db] load objects failed: %s", PQerrorMessage(conn_));
-        if (r) PQclear(r);
-        return false;
+static std::string Col(PGresult* r, int row, int col) {
+    return PQgetisnull(r, row, col) ? std::string() : PQgetvalue(r, row, col);
+}
+static long long ColLL(PGresult* r, int row, int col) {
+    return PQgetisnull(r, row, col) ? 0 : std::atoll(PQgetvalue(r, row, col));
+}
+static std::string BigintArrayLiteral(const std::vector<long long>& ids) {
+    std::string out = "{";
+    for (size_t i = 0; i < ids.size(); ++i) {
+        if (i > 0) out += ',';
+        out += std::to_string(ids[i]);
     }
+    out += '}';
+    return out;
+}
+
+bool Database::LoadObjects(std::vector<Obj>& out) {
+    auto* slot = router_.Route(DbRole::Meta);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    PGresult* r = slot->Query(
+        "SELECT id,type,x,y,z,rot,scale,state,t FROM world_objects ORDER BY id", {});
+    if (!r) return false;
     int n = PQntuples(r);
     for (int i = 0; i < n; ++i) {
         Obj o;
@@ -77,99 +88,86 @@ bool Database::LoadObjects(std::vector<Obj>& out) {
 }
 
 bool Database::UpsertObject(const Obj& o) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (!EnsureConn()) return false;
-    std::string id = std::to_string(o.id), x = D(o.x), y = D(o.y), z = D(o.z),
-                rot = D(o.rot), sc = D(o.scale), t = D(o.t);
-    const char* vals[9] = {id.c_str(), o.type.c_str(), x.c_str(), y.c_str(), z.c_str(),
-                           rot.c_str(), sc.c_str(), o.state.c_str(), t.c_str()};
-    PGresult* r = PQexecParams(conn_,
+    auto* slot = router_.Route(DbRole::Meta);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk(
         "INSERT INTO world_objects(id,type,x,y,z,rot,scale,state,t) "
         "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) "
         "ON CONFLICT (id) DO UPDATE SET type=EXCLUDED.type,x=EXCLUDED.x,y=EXCLUDED.y,"
         "z=EXCLUDED.z,rot=EXCLUDED.rot,scale=EXCLUDED.scale,state=EXCLUDED.state,"
         "t=EXCLUDED.t,updated_at=now()",
-        9, nullptr, vals, nullptr, nullptr, 0);
-    bool ok = r && PQresultStatus(r) == PGRES_COMMAND_OK;
-    if (!ok) std::fprintf(stderr, "[db] upsert failed: %s", PQerrorMessage(conn_));
-    if (r) PQclear(r);
-    return ok;
+        {std::to_string(o.id), o.type, D(o.x), D(o.y), D(o.z),
+         D(o.rot), D(o.scale), o.state, D(o.t)});
 }
 
 bool Database::DeleteObject(long id) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (!EnsureConn()) return false;
-    std::string s = std::to_string(id);
-    const char* vals[1] = {s.c_str()};
-    PGresult* r = PQexecParams(conn_, "DELETE FROM world_objects WHERE id=$1",
-                               1, nullptr, vals, nullptr, nullptr, 0);
-    bool ok = r && PQresultStatus(r) == PGRES_COMMAND_OK;
-    if (r) PQclear(r);
-    return ok;
+    auto* slot = router_.Route(DbRole::Meta);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk("DELETE FROM world_objects WHERE id=$1", {std::to_string(id)});
 }
 
-// ---- 账号模块（SQL 只在本层；全部持锁串行，见 Database.h） ----
+uint64_t Database::InitTickHighWaterMark(uint64_t ticksPerSec) {
+    if (ticksPerSec == 0) ticksPerSec = 20;
+    const uint64_t nowMs = static_cast<uint64_t>(std::time(nullptr)) * 1000ULL;
+    const uint64_t tickMs = std::max<uint64_t>(1, 1000ULL / ticksPerSec);
+    uint64_t hwm = nowMs / tickMs;
 
-bool Database::EnsureConn() {  // 持锁调用
-    if (!conn_) return false;
-    if (PQstatus(conn_) == CONNECTION_OK) return true;
-    std::fprintf(stderr, "[db] connection lost, PQreset reconnect\n");
-    PQreset(conn_);
-    if (PQstatus(conn_) != CONNECTION_OK && !connInfo_.empty()) {  // reset 不成换新连接
-        PQfinish(conn_);
-        conn_ = PQconnectdb(connInfo_.c_str());
+    if (auto* meta = router_.Route(DbRole::Meta)) {
+        std::lock_guard<std::mutex> g(meta->Mutex());
+        meta->ExecOk(
+            "INSERT INTO tick_rate_epochs(epoch_id,start_tick,tick_duration_ms,started_at_ms,note) "
+            "VALUES(1,0,$1::int,$2::bigint,'default 20Hz') ON CONFLICT (epoch_id) DO NOTHING",
+            {std::to_string(tickMs), std::to_string(nowMs)});
+        if (PGresult* r = meta->Query(
+                "SELECT start_tick,tick_duration_ms,started_at_ms FROM tick_rate_epochs "
+                "ORDER BY epoch_id DESC LIMIT 1", {})) {
+            if (PQntuples(r) > 0) {
+                long long startTick = ColLL(r, 0, 0);
+                long long durMs = std::max<long long>(1, ColLL(r, 0, 1));
+                long long startedMs = ColLL(r, 0, 2);
+                long long diffMs = static_cast<long long>(nowMs) - startedMs;
+                if (diffMs > 0) {
+                    uint64_t wallTick = static_cast<uint64_t>(startTick) +
+                                        static_cast<uint64_t>(diffMs / durMs);
+                    if (wallTick > hwm) hwm = wallTick;
+                }
+            }
+            PQclear(r);
+        }
+        if (PGresult* r = meta->Query("SELECT value FROM meta WHERE key='last_tick_hwm'", {})) {
+            if (PQntuples(r) > 0) {
+                int64_t v = 0;
+                if (FlatJson::StrictInt64(Col(r, 0, 0), v) && v > 0)
+                    hwm = std::max(hwm, static_cast<uint64_t>(v));
+            }
+            PQclear(r);
+        }
     }
-    inTx_ = false;
-    return conn_ && PQstatus(conn_) == CONNECTION_OK;
-}
-
-bool Database::BeginTx() {
-    if (!ExecOk("BEGIN", {})) return false;
-    inTx_ = true;
-    return true;
-}
-
-int Database::EndTx(int rc) {
-    bool ok = ExecOk(rc == 1 ? "COMMIT" : "ROLLBACK", {});
-    inTx_ = false;
-    return (rc == 1 && !ok) ? -1 : rc;
-}
-
-PGresult* Database::Query(const char* sql, const std::vector<std::string>& vals) {
-    if (!conn_) return nullptr;
-    std::vector<const char*> p;
-    for (auto& v : vals) p.push_back(v.c_str());
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        PGresult* r = PQexecParams(conn_, sql, (int)p.size(), nullptr,
-                                   p.empty() ? nullptr : p.data(), nullptr, nullptr, 0);
-        ExecStatusType st = r ? PQresultStatus(r) : PGRES_FATAL_ERROR;
-        if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) return r;
-        std::fprintf(stderr, "[db] query failed: %s", PQerrorMessage(conn_));
-        if (r) PQclear(r);
-        // 仅非事务态断线允许重连重试；事务中断线 libpq 返 PQTRANS_UNKNOWN，绝不重试防半截提交
-        if (attempt == 0 && !inTx_ && PQstatus(conn_) != CONNECTION_OK &&
-            PQtransactionStatus(conn_) != PQTRANS_INTRANS && EnsureConn())
-            continue;
-        return nullptr;
+    if (auto* save = router_.Route(DbRole::Save)) {
+        std::lock_guard<std::mutex> g(save->Mutex());
+        if (PGresult* r = save->Query(
+                "SELECT COALESCE(MAX(last_settled_tick),0) FROM cultivation_state", {})) {
+            if (PQntuples(r) > 0) {
+                long long v = ColLL(r, 0, 0);
+                if (v > 0) hwm = std::max(hwm, static_cast<uint64_t>(v));
+            }
+            PQclear(r);
+        }
     }
-    return nullptr;
+    if (auto* meta = router_.Route(DbRole::Meta)) {
+        std::lock_guard<std::mutex> g(meta->Mutex());
+        meta->ExecOk(
+            "INSERT INTO meta(key,value) VALUES('last_tick_hwm',$1) "
+            "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value",
+            {std::to_string(hwm)});
+    }
+    return hwm;
 }
 
-bool Database::ExecOk(const char* sql, const std::vector<std::string>& vals) {
-    PGresult* r = Query(sql, vals);
-    if (r) PQclear(r);
-    return r != nullptr;
-}
+// ---- 账号模块（Account 域；存档/战绩经 Save 域，零跨库 JOIN） ----
 
-static std::string Col(PGresult* r, int row, int col) {
-    return PQgetisnull(r, row, col) ? std::string() : PQgetvalue(r, row, col);
-}
-static long long ColLL(PGresult* r, int row, int col) {
-    return PQgetisnull(r, row, col) ? 0 : std::atoll(PQgetvalue(r, row, col));
-}
-
-// 账号列序（各查询共用）：uid,account,nickname,pass_hash,sex,status,is_admin,
-// real_name,phone,id_card_set,created_epoch,last_login_epoch[,races]
 static const char* kAccountCols =
     "a.id,a.account,a.nickname,a.pass_hash,a.sex,a.status,a.is_admin,"
     "a.real_name,a.phone,(a.id_card_hash IS NOT NULL),"
@@ -177,6 +175,7 @@ static const char* kAccountCols =
     "COALESCE(EXTRACT(EPOCH FROM a.last_login_at)::bigint,0),"
     "COALESCE(EXTRACT(EPOCH FROM a.delete_requested_at)::bigint,0),"
     "COALESCE(EXTRACT(EPOCH FROM a.deleted_at)::bigint,0)";
+
 static AccountRecord ReadAccount(PGresult* r, int i) {
     AccountRecord a;
     a.uid = ColLL(r, i, 0);
@@ -199,17 +198,18 @@ static AccountRecord ReadAccount(PGresult* r, int i) {
 
 int Database::RegisterAccount(const std::string& account, const std::string& nickname,
                               const std::string& passHash, int sex, AccountRecord& out) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string sql = std::string(
         "INSERT INTO accounts(account,nickname,pass_hash,sex) VALUES($1,$2,$3,$4) "
         "ON CONFLICT (account) DO NOTHING RETURNING ") +
-        // RETURNING 无表别名，列名去前缀 a.
         "id,account,nickname,pass_hash,sex,status,is_admin,real_name,phone,"
         "(id_card_hash IS NOT NULL),EXTRACT(EPOCH FROM created_at)::bigint,"
         "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0),"
         "COALESCE(EXTRACT(EPOCH FROM delete_requested_at)::bigint,0),"
         "COALESCE(EXTRACT(EPOCH FROM deleted_at)::bigint,0)";
-    PGresult* r = Query(sql.c_str(), {account, nickname, passHash, std::to_string(sex)});
+    PGresult* r = slot->Query(sql.c_str(), {account, nickname, passHash, std::to_string(sex)});
     if (!r) return -1;
     int n = PQntuples(r);
     if (n > 0) out = ReadAccount(r, 0);
@@ -218,8 +218,11 @@ int Database::RegisterAccount(const std::string& account, const std::string& nic
 }
 
 bool Database::FindAccount(const char* where, const std::string& key, AccountRecord& out) {
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string sql = std::string("SELECT ") + kAccountCols + " FROM accounts a WHERE " + where;
-    PGresult* r = Query(sql.c_str(), {key});
+    PGresult* r = slot->Query(sql.c_str(), {key});
     if (!r) return false;
     bool found = PQntuples(r) > 0;
     if (found) out = ReadAccount(r, 0);
@@ -227,41 +230,47 @@ bool Database::FindAccount(const char* where, const std::string& key, AccountRec
     return found;
 }
 bool Database::FindAccountByName(const std::string& account, AccountRecord& out) {
-    std::lock_guard<std::mutex> g(mu_);
     return FindAccount("a.account=$1", account, out);
 }
 bool Database::FindAccountByUid(long long uid, AccountRecord& out) {
-    std::lock_guard<std::mutex> g(mu_);
     return FindAccount("a.id=$1", std::to_string(uid), out);
 }
 bool Database::TouchLastLogin(long long uid) {
-    std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE accounts SET last_login_at=now() WHERE id=$1 AND status=0",
-                  {std::to_string(uid)});
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk("UPDATE accounts SET last_login_at=now() WHERE id=$1 AND status=0",
+                        {std::to_string(uid)});
 }
 bool Database::UpdatePassHash(long long uid, const std::string& passHash) {
-    std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0",
-                  {std::to_string(uid), passHash});
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0",
+                        {std::to_string(uid), passHash});
 }
 int Database::ChangePassword(long long uid, const std::string& passHash,
                              const std::string& keepTokenHash) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string id = std::to_string(uid);
-    if (!BeginTx()) return -1;
-    PGresult* r = Query("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0 RETURNING id",
-                        {id, passHash});
+    if (!slot->BeginTx()) return -1;
+    PGresult* r = slot->Query("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0 RETURNING id",
+                              {id, passHash});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
     if (r) PQclear(r);
-    if (rc == 1 && !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 "
-                           "AND token_hash<>$2 AND deleted_at IS NULL", {id, keepTokenHash}))
+    if (rc == 1 && !slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 "
+                                 "AND token_hash<>$2 AND deleted_at IS NULL", {id, keepTokenHash}))
         rc = -1;
-    return EndTx(rc);
+    return slot->EndTx(rc);
 }
 int Database::UpdateProfile(long long uid, const std::string& nickname, int sex) {
-    std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query("UPDATE accounts SET nickname=$2,sex=$3 WHERE id=$1 AND status=0 RETURNING id",
-                        {std::to_string(uid), nickname, std::to_string(sex)});
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    PGresult* r = slot->Query("UPDATE accounts SET nickname=$2,sex=$3 WHERE id=$1 AND status=0 RETURNING id",
+                              {std::to_string(uid), nickname, std::to_string(sex)});
     if (!r) return -1;
     int n = PQntuples(r);
     PQclear(r);
@@ -269,31 +278,64 @@ int Database::UpdateProfile(long long uid, const std::string& nickname, int sex)
 }
 
 bool Database::SearchAccounts(const std::string& q, std::vector<AccountRecord>& out) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* accSlot = router_.Route(DbRole::Account);
+    if (!accSlot) return false;
     std::string like = "%";
     for (char c : q) { if (c == '%' || c == '_' || c == '\\') like += '\\'; like += c; }
     like += '%';
-    bool numeric = !q.empty() && q.size() <= 18;  // 防 bigint 溢出
+    bool numeric = !q.empty() && q.size() <= 18;
     for (char c : q) if (c < '0' || c > '9') numeric = false;
-    std::string sql = std::string("SELECT ") + kAccountCols +
-        ",CASE WHEN jsonb_typeof(s.data->'results')='array' "
-        "THEN jsonb_array_length(s.data->'results') ELSE 0 END FROM accounts a "
-        "LEFT JOIN saves s ON s.account_id=a.id AND s.slot=1 AND s.deleted_at IS NULL "
-        "WHERE a.status IN (0,1) AND (a.nickname ILIKE $1" +
-        (numeric ? " OR a.id=$2::bigint" : "") + ") ORDER BY a.id LIMIT 50";
-    PGresult* r = Query(sql.c_str(), numeric ? std::vector<std::string>{like, q}
-                                             : std::vector<std::string>{like});
-    if (!r) return false;
-    for (int i = 0; i < PQntuples(r); ++i) out.push_back(ReadAccount(r, i));
-    PQclear(r);
+
+    const size_t startIdx = out.size();
+    std::vector<long long> uids;
+    {
+        std::lock_guard<std::mutex> g(accSlot->Mutex());
+        std::string sql = std::string("SELECT ") + kAccountCols +
+            " FROM accounts a WHERE a.status IN (0,1) AND (a.nickname ILIKE $1" +
+            (numeric ? " OR a.id=$2::bigint" : "") + ") ORDER BY a.id LIMIT 50";
+        PGresult* r = accSlot->Query(sql.c_str(), numeric ? std::vector<std::string>{like, q}
+                                                          : std::vector<std::string>{like});
+        if (!r) return false;
+        int n = PQntuples(r);
+        uids.reserve(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            out.push_back(ReadAccount(r, i));
+            uids.push_back(out.back().uid);
+        }
+        PQclear(r);
+    }
+    if (uids.empty()) return true;
+
+    // 第二趟（DbRole::Save）：按 uid 批量回填战绩条数，消除跨库 LEFT JOIN
+    auto* saveSlot = router_.Route(DbRole::Save);
+    if (!saveSlot) return true;
+    std::unordered_map<long long, long long> raceCounts;
+    {
+        std::lock_guard<std::mutex> g(saveSlot->Mutex());
+        PGresult* r = saveSlot->Query(
+            "SELECT account_id, CASE WHEN jsonb_typeof(data->'results')='array' "
+            "THEN jsonb_array_length(data->'results') ELSE 0 END "
+            "FROM saves WHERE account_id = ANY($1::bigint[]) AND slot=1 AND deleted_at IS NULL",
+            {BigintArrayLiteral(uids)});
+        if (!r) return false;
+        for (int i = 0; i < PQntuples(r); ++i)
+            raceCounts[ColLL(r, i, 0)] = ColLL(r, i, 1);
+        PQclear(r);
+    }
+    for (size_t i = startIdx; i < out.size(); ++i) {
+        auto it = raceCounts.find(out[i].uid);
+        if (it != raceCounts.end()) out[i].races = it->second;
+    }
     return true;
 }
 
 bool Database::ListAccounts(std::vector<AccountRecord>& out, long long limit, long long offset) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string sql = std::string("SELECT ") + kAccountCols +
                       " FROM accounts a ORDER BY a.id LIMIT $1::bigint OFFSET $2::bigint";
-    PGresult* r = Query(sql.c_str(), {std::to_string(limit), std::to_string(offset)});
+    PGresult* r = slot->Query(sql.c_str(), {std::to_string(limit), std::to_string(offset)});
     if (!r) return false;
     for (int i = 0; i < PQntuples(r); ++i) out.push_back(ReadAccount(r, i));
     PQclear(r);
@@ -301,39 +343,45 @@ bool Database::ListAccounts(std::vector<AccountRecord>& out, long long limit, lo
 }
 
 int Database::SetAccountStatus(long long uid, int status) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string id = std::to_string(uid);
-    if (!BeginTx()) return -1;
-    PGresult* r = Query("UPDATE accounts SET status=$2 WHERE id=$1 AND status IN (0,1) RETURNING id",
-                        {id, std::to_string(status)});
+    if (!slot->BeginTx()) return -1;
+    PGresult* r = slot->Query("UPDATE accounts SET status=$2 WHERE id=$1 AND status IN (0,1) RETURNING id",
+                              {id, std::to_string(status)});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
     if (r) PQclear(r);
     if (rc == 1 && status != 0 &&
-        !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
+        !slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
         rc = -1;
-    return EndTx(rc);
+    return slot->EndTx(rc);
 }
 
 int Database::RequestAccountDeletion(long long uid, long long& requestedAt) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     std::string id = std::to_string(uid);
-    if (!BeginTx()) return -1;
-    PGresult* r = Query(
+    if (!slot->BeginTx()) return -1;
+    PGresult* r = slot->Query(
         "UPDATE accounts SET status=2,delete_requested_at=now(),deleted_at=NULL "
         "WHERE id=$1 AND status=0 AND is_admin=0 "
         "RETURNING EXTRACT(EPOCH FROM delete_requested_at)::bigint", {id});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
-    if (rc == 1) requestedAt = ColLL(r, 0, 0);  // 单一时钟源
+    if (rc == 1) requestedAt = ColLL(r, 0, 0);
     if (r) PQclear(r);
     if (rc == 1 &&
-        !ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
+        !slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id}))
         rc = -1;
-    return EndTx(rc);
+    return slot->EndTx(rc);
 }
 
 int Database::CancelAccountDeletion(long long uid) {
-    std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query(
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    PGresult* r = slot->Query(
         "UPDATE accounts SET status=0,delete_requested_at=NULL "
         "WHERE id=$1 AND status=2 AND delete_requested_at>now()-interval '7 days' RETURNING id",
         {std::to_string(uid)});
@@ -344,38 +392,73 @@ int Database::CancelAccountDeletion(long long uid) {
 }
 
 bool Database::FinalizeDueAccountDeletions() {
-    std::lock_guard<std::mutex> g(mu_);
-    // 一条语句原子完成：账号留 uid 墓碑，关联行只写 deleted_at，economic_audit_log 不动。
-    return ExecOk(
-        "WITH due AS (UPDATE accounts SET status=3,deleted_at=now() "
-        "WHERE status=2 AND delete_requested_at<=now()-interval '7 days' RETURNING id), "
-        "s AS (UPDATE sessions SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND uid IN (SELECT id FROM due) RETURNING uid), "
-        "b AS (UPDATE third_party_bindings SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND uid IN (SELECT id FROM due) RETURNING uid), "
-        "v AS (UPDATE saves SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND account_id IN (SELECT id FROM due) RETURNING account_id), "
-        "p AS (UPDATE pets SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND owner_uid IN (SELECT id FROM due) RETURNING owner_uid), "
-        "c AS (UPDATE cultivation_state SET deleted_at=now() WHERE deleted_at IS NULL "
-        "AND uid IN (SELECT id FROM due) RETURNING uid) "
-        "SELECT count(*) FROM due", {});
+    auto* accSlot = router_.Route(DbRole::Account);
+    auto* saveSlot = router_.Route(DbRole::Save);
+    if (!accSlot) return false;
+
+    // 阶段 1（Account 库单语句原子 CTE）：满 7 天账号写墓碑 + 逻辑删会话/绑定 + 记 outbox
+    std::vector<long long> pendingUids;
+    {
+        std::lock_guard<std::mutex> g(accSlot->Mutex());
+        if (!accSlot->ExecOk(
+                "WITH due AS (UPDATE accounts SET status=3,deleted_at=now() "
+                "WHERE status=2 AND delete_requested_at<=now()-interval '7 days' RETURNING id), "
+                "s AS (UPDATE sessions SET deleted_at=now() WHERE deleted_at IS NULL "
+                "AND uid IN (SELECT id FROM due) RETURNING uid), "
+                "b AS (UPDATE third_party_bindings SET deleted_at=now() WHERE deleted_at IS NULL "
+                "AND uid IN (SELECT id FROM due) RETURNING uid), "
+                "o AS (INSERT INTO account_deletion_outbox(uid) SELECT id FROM due "
+                "ON CONFLICT (uid) DO NOTHING RETURNING uid) "
+                "SELECT count(*) FROM due", {}))
+            return false;
+
+        PGresult* r = accSlot->Query(
+            "SELECT uid FROM account_deletion_outbox WHERE saves_synced_at IS NULL "
+            "ORDER BY created_at LIMIT 200", {});
+        if (!r) return false;
+        for (int i = 0; i < PQntuples(r); ++i)
+            pendingUids.push_back(ColLL(r, i, 0));
+        PQclear(r);
+    }
+    if (pendingUids.empty() || !saveSlot) return true;
+
+    // 阶段 2（Save 库幂等补偿）：逻辑删 saves / pets / cultivation_state；economic_audit_log 绝不动
+    const std::string uidArr = BigintArrayLiteral(pendingUids);
+    {
+        std::lock_guard<std::mutex> g(saveSlot->Mutex());
+        if (!saveSlot->ExecOk(
+                "WITH v AS (UPDATE saves SET deleted_at=now() WHERE deleted_at IS NULL "
+                "AND account_id = ANY($1::bigint[]) RETURNING account_id), "
+                "p AS (UPDATE pets SET deleted_at=now() WHERE deleted_at IS NULL "
+                "AND owner_uid = ANY($1::bigint[]) RETURNING owner_uid), "
+                "c AS (UPDATE cultivation_state SET deleted_at=now() WHERE deleted_at IS NULL "
+                "AND uid = ANY($1::bigint[]) RETURNING uid) "
+                "SELECT 1", {uidArr}))
+            return false;
+    }
+
+    // 阶段 3（Account 库确认 outbox 已同步）
+    std::lock_guard<std::mutex> g(accSlot->Mutex());
+    return accSlot->ExecOk(
+        "UPDATE account_deletion_outbox SET saves_synced_at=now() "
+        "WHERE uid = ANY($1::bigint[]) AND saves_synced_at IS NULL", {uidArr});
 }
 
 int Database::CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch,
                             const std::string& expectPassHash) {
-    std::lock_guard<std::mutex> g(mu_);
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
     long long now = (long long)std::time(nullptr);
-    if (now - lastSessionSweep_ >= 3600) {  // 每小时惰性逻辑删除过期会话，防僵尸行堆积
-        lastSessionSweep_ = now;
-        ExecOk("UPDATE sessions SET deleted_at=now() WHERE expires_at<=now() AND deleted_at IS NULL", {});
+    long long prev = lastSessionSweep_.load(std::memory_order_relaxed);
+    if (now - prev >= 3600 && lastSessionSweep_.compare_exchange_strong(prev, now)) {
+        slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE expires_at<=now() AND deleted_at IS NULL", {});
     }
-    // 纯 INSERT：已逻辑删除的令牌绝不复活；带 expectPassHash 时原子防改密并发签发旧密会话
     if (expectPassHash.empty())
-        return ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
-                      "VALUES($1,$2,to_timestamp($3::bigint))",
-                      {tokenHash, std::to_string(uid), std::to_string(expiresEpoch)}) ? 1 : -1;
-    PGresult* r = Query(
+        return slot->ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
+                            "VALUES($1,$2,to_timestamp($3::bigint))",
+                            {tokenHash, std::to_string(uid), std::to_string(expiresEpoch)}) ? 1 : -1;
+    PGresult* r = slot->Query(
         "INSERT INTO sessions(token_hash,uid,expires_at) "
         "SELECT $1,$2::bigint,to_timestamp($3::bigint) "
         "FROM accounts WHERE id=$2::bigint AND status=0 AND pass_hash=$4 RETURNING token_hash",
@@ -385,25 +468,47 @@ int Database::CreateSession(const std::string& tokenHash, long long uid, long lo
     PQclear(r);
     return n == 1 ? 1 : 0;
 }
+
 bool Database::FindSessionUid(const std::string& tokenHash, long long& uidOut) {
-    std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query("SELECT uid FROM sessions WHERE token_hash=$1 AND expires_at>now() AND deleted_at IS NULL",
-                        {tokenHash});
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    PGresult* r = slot->Query(
+        "SELECT uid FROM sessions WHERE token_hash=$1 AND expires_at>now() AND deleted_at IS NULL",
+        {tokenHash});
     if (!r) return false;
     bool found = PQntuples(r) > 0;
     if (found) uidOut = ColLL(r, 0, 0);
     PQclear(r);
     return found;
 }
+
 bool Database::DeleteSession(const std::string& tokenHash) {
-    std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE sessions SET deleted_at=now() WHERE token_hash=$1 AND deleted_at IS NULL",
-                  {tokenHash});
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE token_hash=$1 AND deleted_at IS NULL",
+                        {tokenHash});
 }
 
 int Database::AddRaceResult(long long uid, const RaceResult& r) {
-    if (!std::isfinite(r.progress)) return -1;  // NaN/Inf 进 JSONB 会 500，入口先挡
-    std::lock_guard<std::mutex> g(mu_);
+    if (!std::isfinite(r.progress)) return -1;
+    auto* accSlot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    auto* saveSlot = router_.Route(DbRole::Save, static_cast<uint64_t>(uid));
+    if (!accSlot || !saveSlot) return -1;
+
+    // 第一趟（Account 库）：校验账号存在且未进入注销流程（status IN (0,1)）
+    {
+        std::lock_guard<std::mutex> g(accSlot->Mutex());
+        PGresult* chk = accSlot->Query(
+            "SELECT 1 FROM accounts WHERE id=$1::bigint AND status IN (0,1)",
+            {std::to_string(uid)});
+        if (!chk) return -1;
+        bool ok = PQntuples(chk) == 1;
+        PQclear(chk);
+        if (!ok) return 0;
+    }
+
     char prog[40];
     std::snprintf(prog, sizeof(prog), "%.6f", r.progress);
     std::string elem = "{\"race_id\":" + r.raceIdJson +
@@ -413,11 +518,12 @@ int Database::AddRaceResult(long long uid, const RaceResult& r) {
         ",\"finish_time_ms\":" + (r.hasFinish ? std::to_string(r.finishTimeMs) : "null") +
         ",\"collisions\":" + std::to_string(r.collisions) +
         ",\"created_at\":" + std::to_string(r.createdAt) + "}";
-    // 同 race_id 已存在则原样保留（幂等）；RETURNING 验真落库，0 行绝不假报成功。
-    PGresult* res = Query(
+
+    // 第二趟（Save 库）：按 race_id 幂等写入 saves slot=1，无跨库子查询
+    std::lock_guard<std::mutex> g(saveSlot->Mutex());
+    PGresult* res = saveSlot->Query(
         "INSERT INTO saves(account_id,slot,data) "
-        "SELECT $1::bigint,1,jsonb_build_object('results',jsonb_build_array($2::jsonb)) "
-        "WHERE EXISTS(SELECT 1 FROM accounts WHERE id=$1::bigint AND status IN (0,1)) "
+        "VALUES($1::bigint,1,jsonb_build_object('results',jsonb_build_array($2::jsonb))) "
         "ON CONFLICT (account_id,slot) DO UPDATE SET updated_at=now(),data="
         "CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements("
         "COALESCE(saves.data->'results','[]'::jsonb)) e WHERE e->'race_id'=$2::jsonb->'race_id') "
@@ -433,13 +539,14 @@ int Database::AddRaceResult(long long uid, const RaceResult& r) {
 }
 
 bool Database::GetRaceResults(long long uid, std::vector<RaceResult>& out) {
-    std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query(
+    auto* saveSlot = router_.Route(DbRole::Save, static_cast<uint64_t>(uid));
+    if (!saveSlot) return false;
+    std::lock_guard<std::mutex> g(saveSlot->Mutex());
+    PGresult* r = saveSlot->Query(
         "SELECT e->'race_id',COALESCE((e->>'rank')::int,0),COALESCE((e->>'laps_done')::int,0),"
         "COALESCE((e->>'progress')::double precision,0),e->>'finish_time_ms',"
         "COALESCE((e->>'collisions')::int,0),COALESCE((e->>'created_at')::bigint,0) "
-        "FROM saves s JOIN accounts a ON a.id=s.account_id AND a.status IN (0,1),"
-        "jsonb_array_elements(s.data->'results') e "
+        "FROM saves s, jsonb_array_elements(s.data->'results') e "
         "WHERE s.account_id=$1 AND s.slot=1 AND s.deleted_at IS NULL "
         "AND jsonb_typeof(s.data->'results')='array' "
         "ORDER BY COALESCE((e->>'created_at')::bigint,0) DESC LIMIT 50",
@@ -462,15 +569,24 @@ bool Database::GetRaceResults(long long uid, std::vector<RaceResult>& out) {
 }
 
 bool Database::Stats(long long& accounts, long long& results) {
-    std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query(
-        "SELECT (SELECT count(*) FROM accounts WHERE status IN (0,1)),"
-        "COALESCE((SELECT sum(jsonb_array_length(s.data->'results')) FROM saves s "
-        "JOIN accounts a ON a.id=s.account_id AND a.status IN (0,1) "
-        "WHERE s.slot=1 AND s.deleted_at IS NULL AND jsonb_typeof(s.data->'results')='array'),0)", {});
-    if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return false; }
-    accounts = ColLL(r, 0, 0);
-    results = ColLL(r, 0, 1);
-    PQclear(r);
+    auto* accSlot = router_.Route(DbRole::Account);
+    auto* saveSlot = router_.Route(DbRole::Save);
+    if (!accSlot || !saveSlot) return false;
+    {
+        std::lock_guard<std::mutex> g(accSlot->Mutex());
+        PGresult* r = accSlot->Query("SELECT count(*) FROM accounts WHERE status IN (0,1)", {});
+        if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return false; }
+        accounts = ColLL(r, 0, 0);
+        PQclear(r);
+    }
+    {
+        std::lock_guard<std::mutex> g(saveSlot->Mutex());
+        PGresult* r = saveSlot->Query(
+            "SELECT COALESCE(sum(jsonb_array_length(data->'results')),0) FROM saves "
+            "WHERE slot=1 AND deleted_at IS NULL AND jsonb_typeof(data->'results')='array'", {});
+        if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return false; }
+        results = ColLL(r, 0, 0);
+        PQclear(r);
+    }
     return true;
 }

@@ -26,7 +26,15 @@ bool Config::Load(const std::string& path) {
         else if (key == "schema_file") schemaFile = val;
         else if (key == "season_seconds") seasonSeconds = std::atof(val.c_str());
         else if (key == "pg_conninfo") pgConnInfo = val;
+        else if (key == "pg_conninfo_account") pgConnInfoAccount = val;
+        else if (key == "pg_conninfo_save") pgConnInfoSave = val;
+        else if (key == "pg_conninfo_audit") pgConnInfoAudit = val;
+        else if (key == "pg_conninfo_meta") pgConnInfoMeta = val;
     }
     if (const char* env = std::getenv("XYZTD_PG_CONNINFO")) pgConnInfo = env;
+    if (const char* env = std::getenv("XYZTD_PG_CONNINFO_ACCOUNT")) pgConnInfoAccount = env;
+    if (const char* env = std::getenv("XYZTD_PG_CONNINFO_SAVE")) pgConnInfoSave = env;
+    if (const char* env = std::getenv("XYZTD_PG_CONNINFO_AUDIT")) pgConnInfoAudit = env;
+    if (const char* env = std::getenv("XYZTD_PG_CONNINFO_META")) pgConnInfoMeta = env;
     return true;
 }

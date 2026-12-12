@@ -76,6 +76,40 @@ struct FlatJson {
         auto r = std::from_chars(raw.data(), raw.data() + raw.size(), out);
         return r.ec == std::errc() && r.ptr == raw.data() + raw.size();
     }
+    // 零拷贝流式遍历对象数组 [{...}, {...}]：每项回调 fn(objView)，返回 false 即提前中止。
+    template <typename Fn>
+    static bool ForEachObjectInArray(std::string_view s, Fn&& fn) {
+        size_t i = 0;
+        auto skipWs = [&] { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i; };
+        skipWs();
+        if (i >= s.size() || s[i] != '[') return false;
+        ++i;
+        skipWs();
+        if (i < s.size() && s[i] == ']') { ++i; skipWs(); return i == s.size(); }
+        while (i < s.size()) {
+            skipWs();
+            if (i >= s.size() || s[i] != '{') return false;
+            size_t os = i;
+            int depth = 0;
+            while (i < s.size()) {
+                char c = s[i];
+                if (c == '"') {
+                    ++i;
+                    while (i < s.size() && s[i] != '"') { if (s[i] == '\\') ++i; ++i; }
+                    if (i >= s.size()) return false;
+                } else if (c == '{' || c == '[') ++depth;
+                else if (c == '}' || c == ']') { if (--depth == 0) { ++i; break; } }
+                ++i;
+            }
+            if (depth != 0) return false;
+            if (!fn(s.substr(os, i - os))) return false;
+            skipWs();
+            if (i < s.size() && s[i] == ',') { ++i; continue; }
+            if (i < s.size() && s[i] == ']') { ++i; skipWs(); return i == s.size(); }
+            return false;
+        }
+        return false;
+    }
     static double Num(std::string_view raw, double dflt) {
         if (raw.empty()) return dflt;
         char buf[40];

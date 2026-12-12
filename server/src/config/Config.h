@@ -12,7 +12,12 @@ struct Config {
     std::string ledgerFile = "data/ledger.log";
     std::string schemaFile = "../db/schema.sql";
     double seasonSeconds = 60.0;
-    std::string pgConnInfo;  // libpq 连接串；为空 = 不连数据库（仅账本模式）
+    std::string pgConnInfo;  // libpq 默认连接串；为空 = 不连数据库（仅账本模式）
+    // 分库 4A 角色独立连接串（留空自动回退 pgConnInfo，默认单库零额外连接）
+    std::string pgConnInfoAccount;
+    std::string pgConnInfoSave;
+    std::string pgConnInfoAudit;
+    std::string pgConnInfoMeta;
 
     // 从文件加载；文件不存在时用默认值。返回是否读到了文件。
     bool Load(const std::string& path);

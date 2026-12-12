@@ -7,6 +7,7 @@
 //   4. 接线持久化：每次变更 → 追加账本 + 同步数据库快照
 //   5. 注册模块路由，启动 HTTP
 #include <cstdio>
+#include <ctime>
 
 #include "config/Config.h"
 #include "core/Ledger.h"
@@ -28,7 +29,9 @@ int main(int argc, char** argv) {
     Ledger ledger(cfg.ledgerFile);
     Database db;
 
-    bool hasDb = db.Connect(cfg.pgConnInfo);
+    DbEndpoints dbEps{cfg.pgConnInfo, cfg.pgConnInfoAccount, cfg.pgConnInfoSave,
+                      cfg.pgConnInfoAudit, cfg.pgConnInfoMeta};
+    bool hasDb = db.Connect(dbEps);
     if (hasDb) {
         db.ApplySchema(cfg.schemaFile);
         std::vector<Obj> objs;
@@ -45,6 +48,9 @@ int main(int argc, char** argv) {
     double maxT = 0;
     for (auto& o : world.Snapshot()) if (o.t > maxT) maxT = o.t;
     clock.SetBase(maxT);
+    const uint64_t tickBase = hasDb ? db.InitTickHighWaterMark(20)
+                                    : static_cast<uint64_t>(std::time(nullptr)) * 20ULL;
+    clock.InitTickBase(tickBase, 20);
 
     world.onChange = [&](const char* op, const Obj& o) {
         ledger.Append(op, o);

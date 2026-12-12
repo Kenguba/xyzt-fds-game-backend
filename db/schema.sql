@@ -56,7 +56,7 @@ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 -- 登录会话：令牌明文只发客户端，库里只存其 SHA256（token_hash）；过期即失效，封禁/登出/注销只写 deleted_at 逻辑删除。
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,                     -- SHA256(令牌) 的 hex
-    uid        BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    uid        BIGINT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
     deleted_at TIMESTAMPTZ
@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_accounts_deleting ON accounts (delete_requested_a
 -- 唯一性只约束未删除行（部分唯一索引）：注销满期后同一第三方号可绑新账号，故主键用代理 id。
 CREATE TABLE IF NOT EXISTS third_party_bindings (
     id               BIGSERIAL PRIMARY KEY,      -- 代理主键
-    uid              BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, -- 硬外键 → 身份序列号
+    uid              BIGINT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT, -- 同库硬外键（禁级联物理删）
     provider         TEXT NOT NULL,              -- qq / wechat / apple / google
     provider_user_id TEXT NOT NULL,              -- 第三方给的用户编号（openid／unionid 等）
     bound_at         TIMESTAMPTZ NOT NULL DEFAULT now(), -- 绑定时间
@@ -102,9 +102,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_tpb_uid_provider_active
     ON third_party_bindings (uid, provider) WHERE deleted_at IS NULL;
 
 -- 存档注销满期只写 deleted_at 逻辑删除，行与 JSONB 保留；业务查询一律过滤 deleted_at IS NULL。
+-- 分库 4A（ARCHITECTURE.md §八）：saves 归 DbRole::Save，account_id 为逻辑关联，不建跨库硬外键。
 CREATE TABLE IF NOT EXISTS saves (
     id          BIGSERIAL PRIMARY KEY,
-    account_id  BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    account_id  BIGINT NOT NULL,
     slot        INT NOT NULL DEFAULT 0,
     data        JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -113,6 +114,30 @@ CREATE TABLE IF NOT EXISTS saves (
 );
 ALTER TABLE saves ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_saves_data ON saves USING gin (data);
+
+-- 分库 4A 存量幂等迁移：摘除 saves 跨库硬外键；将 sessions/third_party_bindings 外键从 CASCADE 收敛为 RESTRICT。
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='saves'::regclass AND conname='saves_account_id_fkey') THEN
+        ALTER TABLE saves DROP CONSTRAINT saves_account_id_fkey;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='sessions'::regclass AND conname='sessions_uid_fkey' AND confdeltype='c') THEN
+        ALTER TABLE sessions DROP CONSTRAINT sessions_uid_fkey;
+        ALTER TABLE sessions ADD CONSTRAINT sessions_uid_fkey FOREIGN KEY (uid) REFERENCES accounts(id) ON DELETE RESTRICT;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='third_party_bindings'::regclass AND conname='third_party_bindings_uid_fkey' AND confdeltype='c') THEN
+        ALTER TABLE third_party_bindings DROP CONSTRAINT third_party_bindings_uid_fkey;
+        ALTER TABLE third_party_bindings ADD CONSTRAINT third_party_bindings_uid_fkey FOREIGN KEY (uid) REFERENCES accounts(id) ON DELETE RESTRICT;
+    END IF;
+END $$;
+
+-- 注销满期跨库补偿发件箱（归 DbRole::Account）：满 7 天同事务写墓碑并落本表，Save 库幂等逻辑删后回写 saves_synced_at。
+CREATE TABLE IF NOT EXISTS account_deletion_outbox (
+    uid             BIGINT PRIMARY KEY,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    saves_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_deletion_outbox_pending
+    ON account_deletion_outbox (created_at) WHERE saves_synced_at IS NULL;
 
 -- 杂项键值（服务器级设置、计数器等）
 CREATE TABLE IF NOT EXISTS meta (

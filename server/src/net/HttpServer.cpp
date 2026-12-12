@@ -59,7 +59,29 @@ static std::string ReadFile(const std::string& path) {
 
 void HttpServer::Route(const std::string& method, const std::string& path, bool prefix, Handler h,
                        Policy policy) {
-    routes_.push_back({method, path, prefix, std::move(h), policy});
+    routes_.push_back({method, path, {}, prefix, std::move(h), policy});
+}
+
+void HttpServer::RouteSuffix(const std::string& method, const std::string& prefixPath,
+                       const std::string& suffix, Handler h, Policy policy) {
+    routes_.push_back({method, prefixPath, suffix, true, std::move(h), policy});
+}
+
+bool HttpServer::MatchPath(const RouteEntry& e, const std::string& path) {
+    if (!e.suffix.empty()) {
+        return path.size() > e.path.size() + e.suffix.size() &&
+               path.rfind(e.path, 0) == 0 &&
+               path.compare(path.size() - e.suffix.size(), e.suffix.size(), e.suffix) == 0;
+    }
+    return e.prefix ? (path.rfind(e.path, 0) == 0) : (path == e.path);
+}
+
+const HttpServer::Handler* HttpServer::MatchRouteForTest(const std::string& method,
+                                                         const std::string& path) const {
+    for (const auto& e : routes_) {
+        if (MatchPath(e, path) && (e.method.empty() || e.method == method)) return &e.h;
+    }
+    return nullptr;
 }
 
 // ---- 中间件：鉴权 / 限流 / 校验统一在进接口前处理，通过才放行 ----
@@ -272,8 +294,7 @@ void HttpServer::HandleConn(int fd) {
     }
 
     for (auto& e : routes_) {
-        bool pathOk = e.prefix ? (r.path.rfind(e.path, 0) == 0) : (r.path == e.path);
-        if (pathOk && (e.method.empty() || e.method == r.method)) {
+        if (MatchPath(e, r.path) && (e.method.empty() || e.method == r.method)) {
             if (Middleware(fd, r, e.policy)) e.h(fd, r);
             ::close(fd);
             return;
