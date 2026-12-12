@@ -10,8 +10,12 @@
 #include <string>
 #include <vector>
 
+// 中间件策略：路由注册时声明，请求进接口前由中间件统一处理，通过才放行。
+enum class Policy { Public, Service, Credential, Search };
+
 struct Request {
     std::string method;
+    std::string peerIp;   // TCP 对端 IP（中间件限流键；可信转发时取 X-Forwarded-For）
     std::string path;   // 不含 query string
     std::string query;  // '?' 之后原文（未解码），无则为空
     std::string body;
@@ -29,12 +33,13 @@ void HttpReply(int fd, int code, const char* contentType, const std::string& bod
 class HttpServer {
 public:
     using Handler = std::function<void(int fd, const Request&)>;
-    void Route(const std::string& method, const std::string& path, bool prefix, Handler h);
+    void Route(const std::string& method, const std::string& path, bool prefix, Handler h,
+               Policy policy = Policy::Public);
     void SetStaticDir(std::string dir) { staticDir_ = std::move(dir); }
     int Run(int port);  // 阻塞运行
 
 private:
-    struct RouteEntry { std::string method, path; bool prefix; Handler h; };
+    struct RouteEntry { std::string method, path; bool prefix; Handler h; Policy policy; };
     std::vector<RouteEntry> routes_;
     std::string staticDir_;
     void HandleConn(int fd);

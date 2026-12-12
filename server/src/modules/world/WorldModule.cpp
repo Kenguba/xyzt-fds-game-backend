@@ -40,7 +40,7 @@ void RegisterWorldModule(HttpServer& http, World& world, ServerClock& clock) {
         });
         Obj created = world.Create(o, clock.Now());
         HttpReply(fd, 200, "application/json", ObjToJson(created));
-    });
+    }, Policy::Service);  // 写接口走中间件服务令牌鉴权
 
     // 改 / 删：/api/objects/<id>
     http.Route("", "/api/objects/", true, [&world, &clock](int fd, const Request& r) {
@@ -67,5 +67,5 @@ void RegisterWorldModule(HttpServer& http, World& world, ServerClock& clock) {
         } else {
             HttpReply(fd, 404, "application/json", "{\"error\":\"not found\"}");
         }
-    });
+    }, Policy::Service);  // 改/删走中间件服务令牌鉴权
 }

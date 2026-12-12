@@ -48,16 +48,12 @@ struct Body {
     }
 };
 
-// 取明文密码：password_enc（RSA-OAEP-256 密文，前端只发这个）优先；
-// 明文 password 字段保留兼容内部/回滚。返回 0 成功 / 400 密文非法 / 503 私钥未就绪。
-// password_enc 一旦出现就必须解密成功，绝不回退明文（防降级）。
+// 取明文密码：只收 password_enc（RSA-OAEP-256 密文）；明文字段已由中间件拦截。
+// 返回 0 成功 / 400 无密文或密文非法 / 503 私钥未就绪。绝不回退明文（防降级）。
 int ResolvePassword(const Body& b, std::string& plain) {
-    if (b.Has("password_enc")) {
-        if (!crypto::RsaKey::Instance().Available()) return 503;
-        return crypto::RsaKey::Instance().DecryptB64(b.Str("password_enc"), plain) ? 0 : 400;
-    }
-    plain = b.Str("password");
-    return 0;
+    if (!b.Has("password_enc")) return 400;
+    if (!crypto::RsaKey::Instance().Available()) return 503;
+    return crypto::RsaKey::Instance().DecryptB64(b.Str("password_enc"), plain) ? 0 : 400;
 }
 
 // 登录限流（定版配套）：同账号连续失败 5 次锁定 5 分钟。纯内存计数，
@@ -102,12 +98,6 @@ int Auth(Database& db, const Request& r, AccountRecord& out) {
     if (token.empty() || !db.FindSessionUid(crypto::Sha256Hex(token), uid)) return 401;
     if (!db.FindAccountByUid(uid, out)) return 401;
     return out.status != 0 ? 403 : 0;
-}
-
-bool ServiceOk(const Request& r) {
-    const char* env = std::getenv("XYZTD_SERVICE_TOKEN");
-    if (!env || !*env) return false;  // 未配置服务令牌 → fail-closed
-    return crypto::ConstTimeEqual(r.Header("X-Service-Token"), env);
 }
 
 std::string ResultsJson(const std::vector<RaceResult>& rs) {
@@ -203,7 +193,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (rc < 0) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
                        ",\"nickname\":" + Q(a.nickname) + "}");
-    });
+    }, Policy::Credential);
 
     http.Route("POST", "/api/login", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
@@ -243,7 +233,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         db.TouchLastLogin(a.uid);
         Reply(fd, 200, "{\"token\":" + Q(token) + ",\"uid\":" + std::to_string(a.uid) +
                        ",\"nickname\":" + Q(a.nickname) + "}");
-    });
+    }, Policy::Credential);
 
     http.Route("POST", "/api/logout", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
@@ -304,7 +294,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
                    ",\"races\":" + std::to_string(a.races) + "}";
         }
         Reply(fd, 200, out + "]}");
-    });
+    }, Policy::Search);
 
     // GET /api/users/<uid>/results
     http.Route("GET", "/api/users/", true, [&db](int fd, const Request& r) {
@@ -367,7 +357,6 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
     });
 
     http.Route("POST", "/api/internal/results", false, [&db](int fd, const Request& r) {
-        if (!ServiceOk(r)) return Err(fd, 401, "bad service token");
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         Body b(r.body);
         long long uid = (long long)b.Num("uid", 0);
@@ -390,14 +379,13 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (x.createdAt <= 0) x.createdAt = (long long)std::time(nullptr);
         if (!db.AddRaceResult(uid, x)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"ok\":true}");
-    });
+    }, Policy::Service);
 
     http.Route("GET", "/api/internal/stats", false, [&db](int fd, const Request& r) {
-        if (!ServiceOk(r)) return Err(fd, 401, "bad service token");
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         long long accounts = 0, results = 0;
         if (!db.Stats(accounts, results)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"accounts\":" + std::to_string(accounts) +
                        ",\"results\":" + std::to_string(results) + "}");
-    });
+    }, Policy::Service);
 }

@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <semaphore>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -223,9 +224,20 @@ inline void Wipe(std::string& s) {
     s.clear();
 }
 
+// Argon2id 并发上限 4（每路约 64MiB，防并发登录/注册耗尽内存）；超限排队等。
+inline std::counting_semaphore<4>& Argon2Gate() {
+    static std::counting_semaphore<4> gate(4);
+    return gate;
+}
+struct Argon2Guard {
+    Argon2Guard() { Argon2Gate().acquire(); }
+    ~Argon2Guard() { Argon2Gate().release(); }
+};
+
 // 新哈希一律 Argon2id；失败返回空（调用方 500，绝不降级弱哈希）。
 inline std::string HashPassword(std::string_view password) {
     if (!SodiumReady()) return {};
+    Argon2Guard guard;
     char out[crypto_pwhash_STRBYTES];
     if (crypto_pwhash_str(out, password.data(), password.size(),
                           crypto_pwhash_OPSLIMIT_INTERACTIVE,
@@ -251,6 +263,7 @@ inline bool NeedsRehash(std::string_view stored) {
 inline bool VerifyPassword(std::string_view password, std::string_view stored) {
     if (IsArgon2id(stored)) {
         if (!SodiumReady()) return false;
+        Argon2Guard guard;
         std::string s(stored);
         return crypto_pwhash_str_verify(s.c_str(), password.data(), password.size()) == 0;
     }
