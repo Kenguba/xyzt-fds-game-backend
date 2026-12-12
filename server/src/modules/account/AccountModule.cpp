@@ -5,7 +5,9 @@
 #include <ctime>
 #include <iterator>
 #include <map>
+#include <chrono>
 #include <mutex>
+#include <thread>
 #include <string>
 
 #include "db/Database.h"
@@ -91,7 +93,7 @@ std::string BearerToken(const Request& r) {
     return h.rfind(p, 0) == 0 ? h.substr(p.size()) : std::string();
 }
 
-// 鉴权：0 成功（out 已填）/ 401 无效或过期 / 403 已封禁
+// 鉴权：0 成功（out 已填）/ 401 无效或过期 / 403 封禁、注销冷静期或已逻辑注销
 int Auth(Database& db, const Request& r, AccountRecord& out) {
     std::string token = BearerToken(r);
     long long uid = 0;
@@ -151,6 +153,13 @@ std::string QueryParam(const std::string& query, const char* key) {
 }  // namespace
 
 void RegisterAccountModule(HttpServer& http, Database& db) {
+    // 注销满期处理：启动先扫一次，之后每分钟扫；只逻辑删除，不物理删行。
+    std::thread([&db] {
+        for (;;) {
+            if (db.Connected()) db.FinalizeDueAccountDeletions();
+            std::this_thread::sleep_for(std::chrono::seconds(60));
+        }
+    }).detach();
     http.Route("GET", "/api/ping", false, [](int fd, const Request&) {
         Reply(fd, 200, "{\"ok\":true}");
     });
@@ -219,7 +228,22 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
             return Err(fd, 401, "bad account or password");
         }
         Limiter().Clear(account);
-        if (a.status != 0) { crypto::Wipe(password); return Err(fd, 403, "account banned"); }
+        bool deletionCancelled = false;
+        if (a.status == 2) {  // 7 天冷静期内登录即取消注销；满期先逻辑注销再拒登
+            if (db.CancelAccountDeletion(a.uid)) {
+                a.status = 0;
+                a.deleteRequestedAt = 0;
+                deletionCancelled = true;
+            } else {
+                db.FinalizeDueAccountDeletions();
+                crypto::Wipe(password);
+                return Err(fd, 403, "account deleted");
+            }
+        }
+        if (a.status != 0) {
+            crypto::Wipe(password);
+            return Err(fd, 403, a.status == 3 ? "account deleted" : "account banned");
+        }
         // 旧 pbkdf2（或低参数 Argon2id）登录成功自动重哈希写回；失败不挡登录，下次再试
         if (crypto::NeedsRehash(a.passHash)) {
             std::string hash = crypto::HashPassword(password);
@@ -232,21 +256,49 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
             return Err(fd, 500, "db error");
         db.TouchLastLogin(a.uid);
         Reply(fd, 200, "{\"token\":" + Q(token) + ",\"uid\":" + std::to_string(a.uid) +
-                       ",\"nickname\":" + Q(a.nickname) + "}");
+                       ",\"nickname\":" + Q(a.nickname) +
+                       ",\"deletion_cancelled\":" + (deletionCancelled ? "true" : "false") + "}");
     }, Policy::Credential);
 
     http.Route("POST", "/api/logout", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord a;
-        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         db.DeleteSession(crypto::Sha256Hex(BearerToken(r)));
         Reply(fd, 200, "{\"ok\":true}");
     });
 
+
+    // 自助注销：Bearer 令牌 + 重输密码（RSA 密文），过 Credential 中间件限流/拒明文。
+    // ken 定版：7 天冷静期，期内登录取消；满期全部逻辑删除，绝不物理删除。
+    http.Route("POST", "/api/account/delete", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord a;
+        if (int rc = Auth(db, r, a))
+            return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
+        if (a.isAdmin) return Err(fd, 403, "admin cannot self-delete");
+        Body b(r.body);
+        std::string password;
+        if (int rc = ResolvePassword(b, password))
+            return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+        bool pwOk = b.ok && crypto::VerifyPassword(password, a.passHash);
+        crypto::Wipe(password);
+        if (!pwOk) {
+            Limiter().Fail(a.account, (long long)std::time(nullptr));
+            return Err(fd, 401, "bad password");
+        }
+        if (!db.RequestAccountDeletion(a.uid)) return Err(fd, 500, "db error");
+        long long now = (long long)std::time(nullptr);
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) +
+                       ",\"status\":2,\"cooling_days\":7,\"logical_delete\":true" +
+                       ",\"delete_requested_at\":" + std::to_string(now) +
+                       ",\"deletion_effective_at\":" + std::to_string(now + 7LL * 24 * 3600) + "}");
+    }, Policy::Credential);
+
     http.Route("GET", "/api/me", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord a;
-        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         Reply(fd, 200, "{\"uid\":" + std::to_string(a.uid) + ",\"account\":" + Q(a.account) +
                        ",\"nickname\":" + Q(a.nickname) + ",\"sex\":" + std::to_string(a.sex) +
                        ",\"real_name\":" + QOrNull(a.realName) + ",\"phone\":" + QOrNull(a.phone) +
@@ -258,7 +310,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
     http.Route("POST", "/api/profile", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord a;
-        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         Body b(r.body);
         if (!b.ok) return Err(fd, 400, "bad json");
         std::string nickname = b.Has("nickname") ? b.Str("nickname") : a.nickname;
@@ -274,7 +326,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
     http.Route("GET", "/api/results/mine", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord a;
-        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, a)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         std::vector<RaceResult> rs;
         if (!db.GetRaceResults(a.uid, rs)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"results\":" + ResultsJson(rs) + "}");
@@ -308,7 +360,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         long long uid = std::strtoll(idStr.c_str(), &end, 10);
         if (!end || *end != '\0' || uid <= 0) return Err(fd, 404, "no such user");
         AccountRecord a;
-        if (!db.FindAccountByUid(uid, a)) return Err(fd, 404, "no such user");
+        if (!db.FindAccountByUid(uid, a) || a.status >= 2) return Err(fd, 404, "no such user");
         std::vector<RaceResult> rs;
         if (!db.GetRaceResults(uid, rs)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"user\":{\"uid\":" + std::to_string(a.uid) +
@@ -320,7 +372,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
     http.Route("GET", "/api/admin/accounts", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord me;
-        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         if (!me.isAdmin) return Err(fd, 403, "admin only");
         std::vector<AccountRecord> list;
         if (!db.ListAccounts(list)) return Err(fd, 500, "db error");
@@ -334,7 +386,11 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
                    ",\"is_admin\":" + std::to_string(a.isAdmin) +
                    ",\"created_at\":" + std::to_string(a.createdAt) +
                    ",\"last_login_at\":" +
-                   (a.lastLoginAt ? std::to_string(a.lastLoginAt) : "null") + "}";
+                   (a.lastLoginAt ? std::to_string(a.lastLoginAt) : "null") +
+                   ",\"delete_requested_at\":" +
+                   (a.deleteRequestedAt ? std::to_string(a.deleteRequestedAt) : "null") +
+                   ",\"deleted_at\":" +
+                   (a.deletedAt ? std::to_string(a.deletedAt) : "null") + "}";
         }
         Reply(fd, 200, out + "]}");
     });
@@ -342,7 +398,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
     http.Route("POST", "/api/admin/ban", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db unavailable");
         AccountRecord me;
-        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account banned" : "unauthorized");
+        if (int rc = Auth(db, r, me)) return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         if (!me.isAdmin) return Err(fd, 403, "admin only");
         Body b(r.body);
         long long uid = (long long)b.Num("uid", 0);
@@ -351,6 +407,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
             return Err(fd, 400, "uid and status 0/1 required");
         AccountRecord target;
         if (!db.FindAccountByUid(uid, target)) return Err(fd, 404, "no such user");
+        if (target.status >= 2) return Err(fd, 409, "account deleting or deleted");
         if (status != 0 && target.isAdmin) return Err(fd, 403, "cannot ban admin");
         if (!db.SetAccountStatus(uid, status)) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"ok\":true}");
@@ -363,7 +420,7 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (!b.ok || uid <= 0 || !b.Has("race_id") || b.IsNull("race_id"))
             return Err(fd, 400, "uid and race_id required");
         AccountRecord a;
-        if (!db.FindAccountByUid(uid, a)) return Err(fd, 404, "no such user");
+        if (!db.FindAccountByUid(uid, a) || a.status >= 2) return Err(fd, 404, "no such user");
         RaceResult x;
         auto it = b.f.find("race_id");
         x.raceIdJson = it->second.second ? Q(b.Str("race_id"))

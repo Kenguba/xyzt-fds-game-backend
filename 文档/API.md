@@ -31,8 +31,9 @@
 
 - `GET /api/pubkey` → `{"alg":"RSA-OAEP-256","spki":"<base64 SPKI DER>"}`；私钥未就绪 503
 - `POST /api/register` body `{account, password_enc, nickname}`（`password_enc` 为 RSA-OAEP-256 密文 base64；明文 `password` 字段中间件直接拒绝 400，只收密文）→ `{uid,account,nickname}`；账号重复 409
-- `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname}`；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`
+- `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname,deletion_cancelled}`；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`；注销冷静期内登录成功即取消注销（`deletion_cancelled:true`）
 - `POST /api/logout`（Bearer）→ `{"ok":true}`；`GET /api/me`（Bearer）→ 账号资料；`POST /api/profile`（Bearer）改 nickname/sex
+- `POST /api/account/delete`（Bearer + body `{password_enc}` 重输密码，过 Credential 中间件）→ 申请自助注销：`status=2`、全部会话逻辑删除踢下线、搜索与公开战绩隐藏；7 天冷静期内重新登录即取消；满 7 天 `status=3`，账号行与 uid 留墓碑、会话/第三方绑定/存档只写 `deleted_at`、经济审计保留，全部逻辑删除、绝不物理删除；管理员不许自助注销
 - `GET /api/ping` → `{"ok":true}`；`GET /api/results/mine`（Bearer）→ 我的战绩
 - `GET /api/search?q=` → 账号搜索（q 解码后上限 64 字节，超限 400）；`GET /api/users/<uid>/results` → 公开战绩
 - `GET /api/admin/accounts`、`POST /api/admin/ban`（Bearer + 管理员）
@@ -41,7 +42,7 @@
 ## 中间件（进接口前统一处理，通过才放行）
 
 - 鉴权：世界写接口与内部接口只认服务令牌（环境变量注入，未配置全拒）
-- 限流：注册/登录同 IP 60 秒最多 20 次，超限 429；可信转发（带服务令牌）才认 `X-Forwarded-For` 真实 IP
+- 限流：注册/登录/自助注销同 IP 60 秒最多 20 次，超限 429；可信转发（带服务令牌）才认 `X-Forwarded-For` 真实 IP
 - 校验：明文 `password` 字段拒绝；search 的 q 上限 64 字节
 - 资源：Argon2id 并发上限 4 路排队；socket 收发超时 10 秒；请求体上限 1MB
 

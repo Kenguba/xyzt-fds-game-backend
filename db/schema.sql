@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS world_objects (
 -- 账号（模块 2 账号系统，2026-12-10 ken 定，行业案例口径）：一人一个账号、一人一份数据。
 -- id 即身份序列号 uid：注册时生成、唯一、永久不变；所有数据（存档、账本、审计）绑 uid 不绑昵称，
 -- 改昵称、改密码、换登录方式都不影响它（同微信号／QQ 号／游戏 UID 的逻辑）。
--- 关系：saves.account_id 硬外键 → accounts.id（账号删、存档级联删）；
+-- 关系：saves.account_id 硬外键 → accounts.id（只作完整性约束；注销一律逻辑删除，不靠级联物理删）；
 --       economic_audit_log.account_id 逻辑关联 accounts.id，故意不加外键（审计是铁证，账号注销账也不能没）；
 --       third_party_bindings.uid 硬外键 → accounts.id（见下表）。
 -- 存量说明：旧结构登录列名 name 已改名为 account；本脚本幂等只建新装结构，
@@ -43,19 +43,25 @@ CREATE TABLE IF NOT EXISTS accounts (
     id_card_hash  TEXT,                              -- 身份证，预留可空；只存哈希、脱敏显示，永不存完整号码明文
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(), -- 注册时间
     last_login_at TIMESTAMPTZ,                       -- 最后登录时间，可空（从未登录）
-    status        SMALLINT NOT NULL DEFAULT 0,       -- 账号状态：0 正常，1 封禁
-    is_admin      SMALLINT NOT NULL DEFAULT 0        -- 管理员：0 否，1 是
+    status        SMALLINT NOT NULL DEFAULT 0,       -- 账号状态：0 正常，1 封禁，2 注销冷静期，3 已注销（逻辑删除墓碑）
+    is_admin      SMALLINT NOT NULL DEFAULT 0,       -- 管理员：0 否，1 是
+    delete_requested_at TIMESTAMPTZ,                  -- 申请注销时间；7 天冷静期内登录可取消
+    deleted_at    TIMESTAMPTZ                        -- 满 7 天逻辑注销时间；行与 uid 永久保留，不物理删除
 );
 -- 存量库补列（新装已由上表带上，重复执行无副作用）
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_admin SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS delete_requested_at TIMESTAMPTZ;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
--- 登录会话：令牌明文只发客户端，库里只存其 SHA256（token_hash）；过期即失效，封禁/登出删行。
+-- 登录会话：令牌明文只发客户端，库里只存其 SHA256（token_hash）；过期即失效，封禁/登出/注销只写 deleted_at 逻辑删除。
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,                     -- SHA256(令牌) 的 hex
     uid        BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at TIMESTAMPTZ NOT NULL
+    expires_at TIMESTAMPTZ NOT NULL,
+    deleted_at TIMESTAMPTZ
 );
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions (uid);
 
 -- 第三方登录绑定（QQ／微信／苹果／谷歌）：一人可绑多家，故独立成表（一对多塞不进 accounts 一行）。
@@ -67,19 +73,25 @@ CREATE TABLE IF NOT EXISTS third_party_bindings (
     provider         TEXT NOT NULL,              -- qq / wechat / apple / google
     provider_user_id TEXT NOT NULL,              -- 第三方给的用户编号（openid／unionid 等）
     bound_at         TIMESTAMPTZ NOT NULL DEFAULT now(), -- 绑定时间
+    deleted_at       TIMESTAMPTZ,                -- 注销满期逻辑删除时间；行保留
     PRIMARY KEY (provider, provider_user_id),    -- 同一家同一编号只能绑一个账号，防抢绑
     UNIQUE (uid, provider)                       -- 一人一家只绑一个
 );
 
 -- 存档：结构化字段走列，灵活的存档内容走 JSONB（一列顶 MongoDB 的活，见 tech 文档 PG 篇）
+ALTER TABLE third_party_bindings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+-- 存档注销满期只写 deleted_at 逻辑删除，行与 JSONB 保留；业务查询一律过滤 deleted_at IS NULL。
 CREATE TABLE IF NOT EXISTS saves (
     id          BIGSERIAL PRIMARY KEY,
     account_id  BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     slot        INT NOT NULL DEFAULT 0,
     data        JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at  TIMESTAMPTZ,
     UNIQUE (account_id, slot)
 );
+ALTER TABLE saves ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_saves_data ON saves USING gin (data);
 
 -- 杂项键值（服务器级设置、计数器等）

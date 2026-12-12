@@ -23,6 +23,7 @@ struct AccountRecord {
     int sex = 0, status = 0, isAdmin = 0;
     bool idCardSet = false;
     long long createdAt = 0, lastLoginAt = 0;  // lastLoginAt=0 表示从未登录
+    long long deleteRequestedAt = 0, deletedAt = 0;  // 注销冷静期/逻辑注销时间，0=无
     long long races = 0;                       // 战绩条数（搜索时填充）
 };
 
@@ -57,8 +58,12 @@ public:
     bool UpdateProfile(long long uid, const std::string& nickname, int sex);
     bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // uid/账号/昵称，带战绩数
     bool ListAccounts(std::vector<AccountRecord>& out);                          // 管理员列表
-    bool SetAccountStatus(long long uid, int status);  // 封禁（status!=0）同事务删该账号全部会话
-    // 会话：只存令牌的 SHA256 hex；查会话同时校验未过期
+    bool SetAccountStatus(long long uid, int status);  // 封禁同事务逻辑删除全部会话；不许改注销中/已注销账号
+    // 自助注销（ken 定版）：7 天冷静期，全部逻辑删除、绝不物理删除。
+    bool RequestAccountDeletion(long long uid);  // status 0→2 并逻辑删除全部会话
+    bool CancelAccountDeletion(long long uid);   // 冷静期内登录取消：status 2→0
+    bool FinalizeDueAccountDeletions();          // 满 7 天：status 2→3，会话/绑定/存档写 deleted_at，审计保留
+    // 会话：只存令牌的 SHA256 hex；查会话同时校验未过期且未逻辑删除
     bool CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch);
     bool FindSessionUid(const std::string& tokenHash, long long& uidOut);
     bool DeleteSession(const std::string& tokenHash);

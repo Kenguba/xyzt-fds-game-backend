@@ -141,7 +141,9 @@ static const char* kAccountCols =
     "a.id,a.account,a.nickname,a.pass_hash,a.sex,a.status,a.is_admin,"
     "a.real_name,a.phone,(a.id_card_hash IS NOT NULL),"
     "EXTRACT(EPOCH FROM a.created_at)::bigint,"
-    "COALESCE(EXTRACT(EPOCH FROM a.last_login_at)::bigint,0)";
+    "COALESCE(EXTRACT(EPOCH FROM a.last_login_at)::bigint,0),"
+    "COALESCE(EXTRACT(EPOCH FROM a.delete_requested_at)::bigint,0),"
+    "COALESCE(EXTRACT(EPOCH FROM a.deleted_at)::bigint,0)";
 static AccountRecord ReadAccount(PGresult* r, int i) {
     AccountRecord a;
     a.uid = ColLL(r, i, 0);
@@ -156,7 +158,9 @@ static AccountRecord ReadAccount(PGresult* r, int i) {
     a.idCardSet = Col(r, i, 9) == "t";
     a.createdAt = ColLL(r, i, 10);
     a.lastLoginAt = ColLL(r, i, 11);
-    if (PQnfields(r) > 12) a.races = ColLL(r, i, 12);
+    a.deleteRequestedAt = ColLL(r, i, 12);
+    a.deletedAt = ColLL(r, i, 13);
+    if (PQnfields(r) > 14) a.races = ColLL(r, i, 14);
     return a;
 }
 
@@ -169,7 +173,9 @@ int Database::RegisterAccount(const std::string& account, const std::string& nic
         // RETURNING 无表别名，列名去前缀 a.
         "id,account,nickname,pass_hash,sex,status,is_admin,real_name,phone,"
         "(id_card_hash IS NOT NULL),EXTRACT(EPOCH FROM created_at)::bigint,"
-        "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0)";
+        "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0),"
+        "COALESCE(EXTRACT(EPOCH FROM delete_requested_at)::bigint,0),"
+        "COALESCE(EXTRACT(EPOCH FROM deleted_at)::bigint,0)";
     PGresult* r = Query(sql.c_str(), {account, nickname, passHash});
     if (!r) return -1;
     int n = PQntuples(r);
@@ -197,16 +203,17 @@ bool Database::FindAccountByUid(long long uid, AccountRecord& out) {
 }
 bool Database::TouchLastLogin(long long uid) {
     std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE accounts SET last_login_at=now() WHERE id=$1", {std::to_string(uid)});
+    return ExecOk("UPDATE accounts SET last_login_at=now() WHERE id=$1 AND status=0",
+                  {std::to_string(uid)});
 }
 bool Database::UpdatePassHash(long long uid, const std::string& passHash) {
     std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE accounts SET pass_hash=$2 WHERE id=$1",
+    return ExecOk("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status IN (0,2)",
                   {std::to_string(uid), passHash});
 }
 bool Database::UpdateProfile(long long uid, const std::string& nickname, int sex) {
     std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("UPDATE accounts SET nickname=$2,sex=$3 WHERE id=$1",
+    return ExecOk("UPDATE accounts SET nickname=$2,sex=$3 WHERE id=$1 AND status=0",
                   {std::to_string(uid), nickname, std::to_string(sex)});
 }
 
@@ -220,9 +227,9 @@ bool Database::SearchAccounts(const std::string& q, std::vector<AccountRecord>& 
     std::string sql = std::string("SELECT ") + kAccountCols +
         ",CASE WHEN jsonb_typeof(s.data->'results')='array' "
         "THEN jsonb_array_length(s.data->'results') ELSE 0 END FROM accounts a "
-        "LEFT JOIN saves s ON s.account_id=a.id AND s.slot=1 "
-        "WHERE a.account ILIKE $1 OR a.nickname ILIKE $1" +
-        (numeric ? " OR a.id=$2::bigint" : "") + " ORDER BY a.id LIMIT 50";
+        "LEFT JOIN saves s ON s.account_id=a.id AND s.slot=1 AND s.deleted_at IS NULL "
+        "WHERE a.status IN (0,1) AND (a.account ILIKE $1 OR a.nickname ILIKE $1" +
+        (numeric ? " OR a.id=$2::bigint" : "") + ") ORDER BY a.id LIMIT 50";
     PGresult* r = Query(sql.c_str(), numeric ? std::vector<std::string>{like, q}
                                              : std::vector<std::string>{like});
     if (!r) return false;
@@ -246,22 +253,67 @@ bool Database::SetAccountStatus(long long uid, int status) {
     std::lock_guard<std::mutex> g(mu_);
     std::string id = std::to_string(uid);
     if (!ExecOk("BEGIN", {})) return false;
-    bool ok = ExecOk("UPDATE accounts SET status=$2 WHERE id=$1", {id, std::to_string(status)});
-    if (ok && status != 0) ok = ExecOk("DELETE FROM sessions WHERE uid=$1", {id});
+    PGresult* r = Query("UPDATE accounts SET status=$2 WHERE id=$1 AND status IN (0,1) RETURNING id",
+                        {id, std::to_string(status)});
+    bool ok = r && PQntuples(r) == 1;
+    if (r) PQclear(r);
+    if (ok && status != 0)
+        ok = ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id});
     ExecOk(ok ? "COMMIT" : "ROLLBACK", {});
     return ok;
+}
+
+bool Database::RequestAccountDeletion(long long uid) {
+    std::lock_guard<std::mutex> g(mu_);
+    std::string id = std::to_string(uid);
+    if (!ExecOk("BEGIN", {})) return false;
+    PGresult* r = Query(
+        "UPDATE accounts SET status=2,delete_requested_at=now(),deleted_at=NULL "
+        "WHERE id=$1 AND status=0 AND is_admin=0 RETURNING id", {id});
+    bool ok = r && PQntuples(r) == 1;
+    if (r) PQclear(r);
+    if (ok)
+        ok = ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 AND deleted_at IS NULL", {id});
+    ExecOk(ok ? "COMMIT" : "ROLLBACK", {});
+    return ok;
+}
+
+bool Database::CancelAccountDeletion(long long uid) {
+    std::lock_guard<std::mutex> g(mu_);
+    PGresult* r = Query(
+        "UPDATE accounts SET status=0,delete_requested_at=NULL "
+        "WHERE id=$1 AND status=2 AND delete_requested_at>now()-interval '7 days' RETURNING id",
+        {std::to_string(uid)});
+    bool ok = r && PQntuples(r) == 1;
+    if (r) PQclear(r);
+    return ok;
+}
+
+bool Database::FinalizeDueAccountDeletions() {
+    std::lock_guard<std::mutex> g(mu_);
+    // 一条语句原子完成：账号留 uid 墓碑，关联行只写 deleted_at，economic_audit_log 不动。
+    return ExecOk(
+        "WITH due AS (UPDATE accounts SET status=3,deleted_at=now() "
+        "WHERE status=2 AND delete_requested_at<=now()-interval '7 days' RETURNING id), "
+        "s AS (UPDATE sessions SET deleted_at=now() WHERE deleted_at IS NULL "
+        "AND uid IN (SELECT id FROM due) RETURNING uid), "
+        "b AS (UPDATE third_party_bindings SET deleted_at=now() WHERE deleted_at IS NULL "
+        "AND uid IN (SELECT id FROM due) RETURNING uid), "
+        "v AS (UPDATE saves SET deleted_at=now() WHERE deleted_at IS NULL "
+        "AND account_id IN (SELECT id FROM due) RETURNING account_id) "
+        "SELECT count(*) FROM due", {});
 }
 
 bool Database::CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch) {
     std::lock_guard<std::mutex> g(mu_);
     return ExecOk("INSERT INTO sessions(token_hash,uid,expires_at) "
                   "VALUES($1,$2,to_timestamp($3::bigint)) "
-                  "ON CONFLICT (token_hash) DO UPDATE SET uid=EXCLUDED.uid,expires_at=EXCLUDED.expires_at",
+                  "ON CONFLICT (token_hash) DO UPDATE SET uid=EXCLUDED.uid,expires_at=EXCLUDED.expires_at,deleted_at=NULL",
                   {tokenHash, std::to_string(uid), std::to_string(expiresEpoch)});
 }
 bool Database::FindSessionUid(const std::string& tokenHash, long long& uidOut) {
     std::lock_guard<std::mutex> g(mu_);
-    PGresult* r = Query("SELECT uid FROM sessions WHERE token_hash=$1 AND expires_at>now()",
+    PGresult* r = Query("SELECT uid FROM sessions WHERE token_hash=$1 AND expires_at>now() AND deleted_at IS NULL",
                         {tokenHash});
     if (!r) return false;
     bool found = PQntuples(r) > 0;
@@ -271,7 +323,8 @@ bool Database::FindSessionUid(const std::string& tokenHash, long long& uidOut) {
 }
 bool Database::DeleteSession(const std::string& tokenHash) {
     std::lock_guard<std::mutex> g(mu_);
-    return ExecOk("DELETE FROM sessions WHERE token_hash=$1", {tokenHash});
+    return ExecOk("UPDATE sessions SET deleted_at=now() WHERE token_hash=$1 AND deleted_at IS NULL",
+                  {tokenHash});
 }
 
 bool Database::AddRaceResult(long long uid, const RaceResult& r) {
@@ -288,13 +341,15 @@ bool Database::AddRaceResult(long long uid, const RaceResult& r) {
     // 同 race_id 已存在则原样保留（幂等）；否则追加到 results 数组尾
     return ExecOk(
         "INSERT INTO saves(account_id,slot,data) "
-        "VALUES($1,1,jsonb_build_object('results',jsonb_build_array($2::jsonb))) "
+        "SELECT $1::bigint,1,jsonb_build_object('results',jsonb_build_array($2::jsonb)) "
+        "WHERE EXISTS(SELECT 1 FROM accounts WHERE id=$1::bigint AND status IN (0,1)) "
         "ON CONFLICT (account_id,slot) DO UPDATE SET updated_at=now(),data="
         "CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements("
         "COALESCE(saves.data->'results','[]'::jsonb)) e WHERE e->'race_id'=$2::jsonb->'race_id') "
         "THEN saves.data "
         "ELSE jsonb_set(saves.data,'{results}',"
-        "COALESCE(saves.data->'results','[]'::jsonb)||$2::jsonb) END",
+        "COALESCE(saves.data->'results','[]'::jsonb)||$2::jsonb) END "
+        "WHERE saves.deleted_at IS NULL",
         {std::to_string(uid), elem});
 }
 
@@ -305,7 +360,8 @@ bool Database::GetRaceResults(long long uid, std::vector<RaceResult>& out) {
         "COALESCE((e->>'progress')::double precision,0),e->>'finish_time_ms',"
         "COALESCE((e->>'collisions')::int,0),COALESCE((e->>'created_at')::bigint,0) "
         "FROM saves s,jsonb_array_elements(s.data->'results') e "
-        "WHERE s.account_id=$1 AND s.slot=1 AND jsonb_typeof(s.data->'results')='array' "
+        "WHERE s.account_id=$1 AND s.slot=1 AND s.deleted_at IS NULL "
+        "AND jsonb_typeof(s.data->'results')='array' "
         "ORDER BY COALESCE((e->>'created_at')::bigint,0) DESC LIMIT 50",
         {std::to_string(uid)});
     if (!r) return false;
@@ -328,9 +384,9 @@ bool Database::GetRaceResults(long long uid, std::vector<RaceResult>& out) {
 bool Database::Stats(long long& accounts, long long& results) {
     std::lock_guard<std::mutex> g(mu_);
     PGresult* r = Query(
-        "SELECT (SELECT count(*) FROM accounts),"
+        "SELECT (SELECT count(*) FROM accounts WHERE status IN (0,1)),"
         "COALESCE((SELECT sum(jsonb_array_length(data->'results')) FROM saves "
-        "WHERE slot=1 AND jsonb_typeof(data->'results')='array'),0)", {});
+        "WHERE slot=1 AND deleted_at IS NULL AND jsonb_typeof(data->'results')='array'),0)", {});
     if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return false; }
     accounts = ColLL(r, 0, 0);
     results = ColLL(r, 0, 1);
