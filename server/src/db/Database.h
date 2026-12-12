@@ -55,20 +55,21 @@ public:
     bool FindAccountByUid(long long uid, AccountRecord& out);
     bool TouchLastLogin(long long uid);
     bool UpdatePassHash(long long uid, const std::string& passHash);  // 旧哈希登录后重哈希写回
-    bool UpdateProfile(long long uid, const std::string& nickname, int sex);
+    // 以下状态写统一三态：1 成功 / 0 状态不满足 / -1 数据库错误
+    int UpdateProfile(long long uid, const std::string& nickname, int sex);
     bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // uid/账号/昵称，带战绩数
     bool ListAccounts(std::vector<AccountRecord>& out);                          // 管理员列表
-    bool SetAccountStatus(long long uid, int status);  // 封禁同事务逻辑删除全部会话；不许改注销中/已注销账号
+    int SetAccountStatus(long long uid, int status);  // 封禁同事务逻辑删除全部会话；不许改注销中/已注销账号
     // 自助注销（ken 定版）：7 天冷静期，全部逻辑删除、绝不物理删除。
-    bool RequestAccountDeletion(long long uid);  // status 0→2 并逻辑删除全部会话
-    bool CancelAccountDeletion(long long uid);   // 冷静期内登录取消：status 2→0
+    int RequestAccountDeletion(long long uid, long long& requestedAt);  // status 0→2，逻辑删会话，requestedAt=PG 时钟
+    int CancelAccountDeletion(long long uid);   // 冷静期内登录取消：status 2→0
     bool FinalizeDueAccountDeletions();          // 满 7 天：status 2→3，会话/绑定/存档写 deleted_at，审计保留
     // 会话：只存令牌的 SHA256 hex；查会话同时校验未过期且未逻辑删除
     bool CreateSession(const std::string& tokenHash, long long uid, long long expiresEpoch);
     bool FindSessionUid(const std::string& tokenHash, long long& uidOut);
     bool DeleteSession(const std::string& tokenHash);
     // 战绩：按 race_id 幂等追加；查询倒序最近 50
-    bool AddRaceResult(long long uid, const RaceResult& r);
+    int AddRaceResult(long long uid, const RaceResult& r);  // 0=未落库（注销中/存档已逻辑删）
     bool GetRaceResults(long long uid, std::vector<RaceResult>& out);
     bool Stats(long long& accounts, long long& results);
 

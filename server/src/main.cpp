@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     HttpServer http;
     http.SetStaticDir(cfg.wwwDir);
     RegisterWorldModule(http, world, clock);
-    RegisterAccountModule(http, db);
+    std::jthread deletionSweeper = RegisterAccountModule(http, db);  // 栈逆序：先停线程再析构 db
     std::fprintf(stderr, "[boot] xyzt-fds-game-backend up, port %d, www=%s, ledger=%s, db=%s\n",
                  cfg.port, cfg.wwwDir.c_str(), cfg.ledgerFile.c_str(), hasDb ? "on" : "off");
     return http.Run(cfg.port);

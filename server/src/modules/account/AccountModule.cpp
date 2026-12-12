@@ -6,6 +6,7 @@
 #include <iterator>
 #include <map>
 #include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <string>
@@ -152,14 +153,20 @@ std::string QueryParam(const std::string& query, const char* key) {
 
 }  // namespace
 
-void RegisterAccountModule(HttpServer& http, Database& db) {
+std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
     // 注销满期处理：启动先扫一次，之后每分钟扫；只逻辑删除，不物理删行。
-    std::thread([&db] {
-        for (;;) {
+    // jthread：main 栈逆序先停线程再析构 db。
+    std::jthread sweeper([&db](std::stop_token stop) {
+        std::mutex mu;
+        std::condition_variable_any cv;
+        std::unique_lock<std::mutex> lock(mu);
+        while (!stop.stop_requested()) {
+            lock.unlock();
             if (db.Connected()) db.FinalizeDueAccountDeletions();
-            std::this_thread::sleep_for(std::chrono::seconds(60));
+            lock.lock();
+            cv.wait_for(lock, stop, std::chrono::seconds(60), [] { return false; });
         }
-    }).detach();
+    });
     http.Route("GET", "/api/ping", false, [](int fd, const Request&) {
         Reply(fd, 200, "{\"ok\":true}");
     });
@@ -230,15 +237,27 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         Limiter().Clear(account);
         bool deletionCancelled = false;
         if (a.status == 2) {  // 7 天冷静期内登录即取消注销；满期先逻辑注销再拒登
-            if (db.CancelAccountDeletion(a.uid)) {
-                a.status = 0;
-                a.deleteRequestedAt = 0;
-                deletionCancelled = true;
-            } else {
-                db.FinalizeDueAccountDeletions();
+            int crc = db.CancelAccountDeletion(a.uid);
+            if (crc < 0) {  // DB 故障绝不误报已注销
                 crypto::Wipe(password);
-                return Err(fd, 403, "account deleted");
+                return Err(fd, 500, "db error");
             }
+            if (crc == 0) {  // 0 行：或满期，或并发登录已抢先取消——复查再定
+                AccountRecord cur;
+                if (!db.FindAccountByUid(a.uid, cur)) {
+                    crypto::Wipe(password);
+                    return Err(fd, 500, "db error");
+                }
+                if (cur.status != 0) {
+                    db.FinalizeDueAccountDeletions();
+                    crypto::Wipe(password);
+                    return Err(fd, 403, "account deleted");
+                }
+                a = cur;  // 已被并发登录救回，继续签发会话
+            }
+            a.status = 0;
+            a.deleteRequestedAt = 0;
+            deletionCancelled = true;
         }
         if (a.status != 0) {
             crypto::Wipe(password);
@@ -277,18 +296,28 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (int rc = Auth(db, r, a))
             return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
         if (a.isAdmin) return Err(fd, 403, "admin cannot self-delete");
+        long long now = (long long)std::time(nullptr);
+        if (long long wait = Limiter().LockedFor(a.account, now))  // 与登录同一账号级锁定，防令牌被盗爆破
+            return Reply(fd, 429, "{\"error\":\"too many attempts, try later\",\"retry_after\":" +
+                                  std::to_string(wait) + "}");
         Body b(r.body);
         std::string password;
-        if (int rc = ResolvePassword(b, password))
+        if (int rc = ResolvePassword(b, password)) {
+            if (rc == 400) Limiter().Fail(a.account, now);  // 密文非法也计失败
             return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+        }
         bool pwOk = b.ok && crypto::VerifyPassword(password, a.passHash);
         crypto::Wipe(password);
         if (!pwOk) {
-            Limiter().Fail(a.account, (long long)std::time(nullptr));
+            Limiter().Fail(a.account, now);
             return Err(fd, 401, "bad password");
         }
-        if (!db.RequestAccountDeletion(a.uid)) return Err(fd, 500, "db error");
-        long long now = (long long)std::time(nullptr);
+        Limiter().Clear(a.account);
+        long long requestedAt = 0;
+        int drc = db.RequestAccountDeletion(a.uid, requestedAt);
+        if (drc == 0) return Err(fd, 409, "account state changed");
+        if (drc < 0) return Err(fd, 500, "db error");
+        now = requestedAt;  // 响应时间戳用 PG 时钟，与库内一致
         Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) +
                        ",\"status\":2,\"cooling_days\":7,\"logical_delete\":true" +
                        ",\"delete_requested_at\":" + std::to_string(now) +
@@ -318,7 +347,9 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (nickname.empty() || nickname.size() > 128 ||
             nickname.find('\0') != std::string::npos || sex < 0 || sex > 2)
             return Err(fd, 400, "nickname 1-128 bytes, sex 0/1/2");
-        if (!db.UpdateProfile(a.uid, nickname, sex)) return Err(fd, 500, "db error");
+        int prc = db.UpdateProfile(a.uid, nickname, sex);
+        if (prc == 0) return Err(fd, 409, "account state changed");
+        if (prc < 0) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) +
                        ",\"nickname\":" + Q(nickname) + ",\"sex\":" + std::to_string(sex) + "}");
     });
@@ -409,7 +440,9 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         if (!db.FindAccountByUid(uid, target)) return Err(fd, 404, "no such user");
         if (target.status >= 2) return Err(fd, 409, "account deleting or deleted");
         if (status != 0 && target.isAdmin) return Err(fd, 403, "cannot ban admin");
-        if (!db.SetAccountStatus(uid, status)) return Err(fd, 500, "db error");
+        int brc = db.SetAccountStatus(uid, status);
+        if (brc == 0) return Err(fd, 409, "account state changed");
+        if (brc < 0) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"ok\":true}");
     });
 
@@ -434,7 +467,9 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         x.collisions = (int)b.Num("collisions", 0);
         x.createdAt = (long long)b.Num("created_at", 0);
         if (x.createdAt <= 0) x.createdAt = (long long)std::time(nullptr);
-        if (!db.AddRaceResult(uid, x)) return Err(fd, 500, "db error");
+        int rrc = db.AddRaceResult(uid, x);
+        if (rrc == 0) return Err(fd, 409, "account deleting or deleted");
+        if (rrc < 0) return Err(fd, 500, "db error");
         Reply(fd, 200, "{\"ok\":true}");
     }, Policy::Service);
 
@@ -445,4 +480,5 @@ void RegisterAccountModule(HttpServer& http, Database& db) {
         Reply(fd, 200, "{\"accounts\":" + std::to_string(accounts) +
                        ",\"results\":" + std::to_string(results) + "}");
     }, Policy::Service);
+    return sweeper;
 }

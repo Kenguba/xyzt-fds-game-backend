@@ -4,8 +4,10 @@
 // 战绩/搜索/管理员/内部写入。只翻译 HTTP ↔ Database，不写 SQL。
 // DB 未连时账号接口一律 503（fail-closed），不降级放行。
 #pragma once
+#include <thread>
 
 class HttpServer;
 class Database;
 
-void RegisterAccountModule(HttpServer& http, Database& db);
+// 返回注销满期线程（jthread）：调用方持有，保证先于 Database 析构结束。
+std::jthread RegisterAccountModule(HttpServer& http, Database& db);

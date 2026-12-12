@@ -62,24 +62,43 @@ CREATE TABLE IF NOT EXISTS sessions (
     deleted_at TIMESTAMPTZ
 );
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
-CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions (uid);
+DROP INDEX IF EXISTS idx_sessions_uid; -- 永不物理删行，只索引活跃会话/冷静期账号
+CREATE INDEX IF NOT EXISTS idx_sessions_uid_active ON sessions (uid) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_accounts_deleting ON accounts (delete_requested_at) WHERE status = 2;
 
 -- 第三方登录绑定（QQ／微信／苹果／谷歌）：一人可绑多家，故独立成表（一对多塞不进 accounts 一行）。
 -- 登录流程：第三方确认身份并返回其用户编号（微信 openid／unionid 等）→ 查本表 (provider, provider_user_id)
 -- → 得 uid 即以该 uid 登录；查不到则新建 accounts 账号并加一条绑定。
 -- 以后加新登录方式只往本表加行、加 provider 取值，accounts 与全部业务数据不动。
+-- 唯一性只约束未删除行（部分唯一索引）：注销满期后同一第三方号可绑新账号，故主键用代理 id。
 CREATE TABLE IF NOT EXISTS third_party_bindings (
+    id               BIGSERIAL PRIMARY KEY,      -- 代理主键
     uid              BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, -- 硬外键 → 身份序列号
     provider         TEXT NOT NULL,              -- qq / wechat / apple / google
     provider_user_id TEXT NOT NULL,              -- 第三方给的用户编号（openid／unionid 等）
     bound_at         TIMESTAMPTZ NOT NULL DEFAULT now(), -- 绑定时间
-    deleted_at       TIMESTAMPTZ,                -- 注销满期逻辑删除时间；行保留
-    PRIMARY KEY (provider, provider_user_id),    -- 同一家同一编号只能绑一个账号，防抢绑
-    UNIQUE (uid, provider)                       -- 一人一家只绑一个
+    deleted_at       TIMESTAMPTZ                 -- 注销满期逻辑删除时间；行保留
 );
 
 -- 存档：结构化字段走列，灵活的存档内容走 JSONB（一列顶 MongoDB 的活，见 tech 文档 PG 篇）
 ALTER TABLE third_party_bindings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+-- 存量迁移（幂等）：补代理主键，旧全表唯一约束换部分唯一索引，防逻辑删除锁死第三方号。
+ALTER TABLE third_party_bindings ADD COLUMN IF NOT EXISTS id BIGSERIAL;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='third_party_bindings'::regclass
+        AND contype='p' AND pg_get_constraintdef(oid)<>'PRIMARY KEY (id)') THEN
+        ALTER TABLE third_party_bindings DROP CONSTRAINT third_party_bindings_pkey; END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='third_party_bindings'::regclass
+        AND contype='u') THEN
+        ALTER TABLE third_party_bindings DROP CONSTRAINT third_party_bindings_uid_provider_key; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='third_party_bindings'::regclass
+        AND contype='p') THEN
+        ALTER TABLE third_party_bindings ADD PRIMARY KEY (id); END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tpb_provider_user_active
+    ON third_party_bindings (provider, provider_user_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tpb_uid_provider_active
+    ON third_party_bindings (uid, provider) WHERE deleted_at IS NULL;
 
 -- 存档注销满期只写 deleted_at 逻辑删除，行与 JSONB 保留；业务查询一律过滤 deleted_at IS NULL。
 CREATE TABLE IF NOT EXISTS saves (
