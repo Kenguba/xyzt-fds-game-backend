@@ -53,3 +53,10 @@
 ## 静态页
 
 - `GET /` 与 `/index.html` → frontend/index.html 演示前端
+
+## 模块 6：最省存储与一位置一模型（Chunk 批准 + AOI 拉块 + 槽位差异写入）
+
+- 统一坐标系：`world_mm = chunk_coord * 64000 + local_mm`（整数毫米）；64m Chunk 内按 4m 小格分为 16×16 槽位，`local_slot(u16) = (layer:3 << 13) | ((floor+8):5 << 8) | (gx:4 << 4) | gz:4`（`layer`: 0 建筑 / 1 家具物件 / 2 植被 / 3 街具；`floor`: `-8..+23` 含地下与地上多层）。
+- `POST /api/chunks/approve`（Bearer + RateLimit）：body `{map_id?,face_id?,cx0,cz0,width,depth,op_id?}` 申请/批准连续 Chunk 矩形区间（压缩为单行区间记录，扣减 `chunk_quotas`，未批准块零存储；重叠 409、超额 403、库不可用 503）。
+- `GET /api/chunks/aoi?map_id=1&face_id=0&cx=0&cz=0&radius=1&seed_mode=0`（RateLimit，`radius` 1=3×3 共 9 块 / 2=5×5 共 25 块）：返回 `format_ver:3, formula_ver:1, etag` 及每个有差异块的 `SLT3` 列式 Zstd 二进制 base64（未改块不返回、零存储）；支持 `If-None-Match` 命中回 `304`。
+- `POST /api/slots/mutate`（Bearer + RateLimit）：body `{op:"put"|"replace"|"delete"|"move", op_id?, expected_rev?, map_id?, face_id?, cx, cz, layer?, floor?, gx, gz, template_id, yaw_u8?, scale_u8?, flags_u8?, span_x?, span_z?, span_y?, dst_cx?, dst_cz?, dst_floor?, dst_gx?, dst_gz?}`；强制一位置一模型（`template_id > 0`），支持多格/跨块锚点+占用引用原子事务、`expected_rev` CAS 冲突回 `409`（含当前 `rev` 与 `current_template_id`）、`op_id` 幂等去重；库不可用严格回 `503` 绝不假装已存。

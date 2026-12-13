@@ -291,3 +291,55 @@ CREATE TABLE IF NOT EXISTS model_assets(
  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  PRIMARY KEY(template_id,lod)
 );
+
+-- 统一最省存储 + 一位置一模型（DbRole::Meta）：未批准/未改动块零存储，同位置唯一约束防重叠
+CREATE TABLE IF NOT EXISTS chunk_quotas (
+    uid         BIGINT PRIMARY KEY,
+    max_chunks  INTEGER NOT NULL DEFAULT 4 CHECK (max_chunks >= 0),
+    used_chunks INTEGER NOT NULL DEFAULT 0 CHECK (used_chunks >= 0),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS chunk_approvals (
+    id         BIGSERIAL PRIMARY KEY,
+    map_id     INTEGER NOT NULL DEFAULT 1,
+    face_id    SMALLINT NOT NULL DEFAULT 0 CHECK (face_id BETWEEN 0 AND 3),
+    owner_uid  BIGINT NOT NULL,
+    cx0        INTEGER NOT NULL,
+    cz0        INTEGER NOT NULL,
+    width      INTEGER NOT NULL CHECK (width BETWEEN 1 AND 256),
+    depth      INTEGER NOT NULL CHECK (depth BETWEEN 1 AND 256),
+    op_id      TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_chunk_approvals_op ON chunk_approvals (map_id, owner_uid, op_id) WHERE op_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_chunk_approvals_rect ON chunk_approvals (map_id, face_id, cx0, cz0);
+
+CREATE TABLE IF NOT EXISTS world_slots (
+    map_id            INTEGER NOT NULL DEFAULT 1,
+    chunk_key         BIGINT NOT NULL,
+    local_slot        INTEGER NOT NULL CHECK (local_slot BETWEEN 0 AND 65535),
+    template_id       INTEGER NOT NULL CHECK (template_id BETWEEN 0 AND 65535),
+    yaw_u8            SMALLINT NOT NULL DEFAULT 0 CHECK (yaw_u8 BETWEEN 0 AND 255),
+    scale_u8          SMALLINT NOT NULL DEFAULT 100 CHECK (scale_u8 BETWEEN 1 AND 255),
+    flags_u8          SMALLINT NOT NULL DEFAULT 0 CHECK (flags_u8 BETWEEN 0 AND 255),
+    owner_uid         BIGINT NOT NULL DEFAULT 0,
+    anchor_chunk_key  BIGINT NOT NULL DEFAULT 0,
+    anchor_local_slot INTEGER NOT NULL DEFAULT 0 CHECK (anchor_local_slot BETWEEN 0 AND 65535),
+    rev               BIGINT NOT NULL DEFAULT 1,
+    updated_tick      BIGINT NOT NULL DEFAULT 0,
+    span_x            SMALLINT NOT NULL DEFAULT 1 CHECK (span_x BETWEEN 1 AND 16),
+    span_z            SMALLINT NOT NULL DEFAULT 1 CHECK (span_z BETWEEN 1 AND 16),
+    span_y            SMALLINT NOT NULL DEFAULT 1 CHECK (span_y BETWEEN 1 AND 8),
+    PRIMARY KEY (map_id, chunk_key, local_slot)
+);
+CREATE INDEX IF NOT EXISTS idx_world_slots_anchor ON world_slots (map_id, anchor_chunk_key, anchor_local_slot);
+
+CREATE TABLE IF NOT EXISTS slot_op_dedup (
+    map_id     INTEGER NOT NULL,
+    uid        BIGINT NOT NULL DEFAULT 0,
+    op_id      TEXT NOT NULL,
+    result_rev BIGINT NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (map_id, uid, op_id)
+);

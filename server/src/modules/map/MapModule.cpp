@@ -1,4 +1,4 @@
-// modules/map/MapModule.cpp — 地图 Parcel / DiffBlob v2 / 块通信 HTTP 路由（Batch 3B）
+// modules/map/MapModule.cpp — 地图 Parcel / DiffBlob v2 / 块通信 / 统一一位置一模型存储与 AOI 路由
 #include "modules/map/MapModule.h"
 
 #include <charconv>
@@ -9,13 +9,19 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
+
+#include <libpq-fe.h>
 
 #include "core/ChunkComm.h"
 #include "core/MapDiffV2.h"
+#include "core/SlotStorage.h"
 #include "db/Database.h"
 #include "modules/AuthHelper.h"
 #include "net/HttpServer.h"
 #include "util/Clock.h"
+#include "util/Crypto.h"
+#include "util/Json.h"
 
 namespace {
 using namespace xyzt::core;
@@ -57,10 +63,26 @@ bool JInt(const std::string& b, const char* k, int64_t lo, int64_t hi, int64_t d
   return StrictI64({b.data() + p, e - p}, lo, hi, out);
 }
 
+std::string JStr(const std::string& b, const char* k) {
+  std::string out;
+  FlatJson::Parse(b, [&](std::string_view key, std::string_view val, bool isStr) {
+    if (isStr && key == k) out = FlatJson::Str(val);
+  });
+  return out;
+}
+
+bool EtagMatch(std::string_view inm, std::string_view etag) noexcept {
+  if (inm.size() >= 2 && inm.front() == '"' && inm.back() == '"') inm = inm.substr(1, inm.size() - 2);
+  return !etag.empty() && inm == etag;
+}
+
 struct MapState {
   std::mutex mu;
   std::unordered_map<uint32_t, std::unique_ptr<ChunkStore>> stores;
   ChunkCommRouter comm;
+  SlotWorldIndex slots{kSeed};
+  std::mutex slotMu;  // 审查修：内存变更+落库+回滚串行化
+  bool slotsLoaded = false;
   ChunkStore* Store(uint32_t mid, uint64_t tick, std::string* err) {
     if (auto it = stores.find(mid); it != stores.end()) return it->second.get();
     if (stores.size() >= 64) { if (err) *err = "too many maps"; return nullptr; }
@@ -71,10 +93,71 @@ struct MapState {
     ChunkStore* p = s.get(); stores.emplace(mid, std::move(s)); return p;
   }
 };
+// 审查修：以 DB 为准装载批准/槽位/去重（启动与落库失败回滚共用）；失败返回 false 保持 fail-closed
+bool LoadSlotsFromDb(MapState& st, Database& db) {
+  auto* meta = db.Router().Route(DbRole::Meta);
+  if (!meta) return false;
+  std::vector<ChunkApprovalRect> appr;
+  std::vector<std::tuple<uint32_t, uint64_t, StoredSlot>> slots;
+  std::unordered_map<std::string, uint64_t> dedup;
+  {
+    std::lock_guard<std::mutex> g(meta->Mutex());
+    PGresult* r = meta->Query(
+        "SELECT map_id,face_id,owner_uid,cx0,cz0,width,depth,COALESCE(op_id,'') FROM chunk_approvals", {});
+    if (!r) return false;
+    for (int i = 0; i < PQntuples(r); ++i) {
+      ChunkApprovalRect a;
+      a.map_id = std::stoul(PQgetvalue(r, i, 0)); a.face_id = std::stoi(PQgetvalue(r, i, 1));
+      a.owner_uid = std::stoll(PQgetvalue(r, i, 2)); a.cx0 = std::stoi(PQgetvalue(r, i, 3));
+      a.cz0 = std::stoi(PQgetvalue(r, i, 4)); a.width = std::stoi(PQgetvalue(r, i, 5));
+      a.depth = std::stoi(PQgetvalue(r, i, 6));
+      appr.push_back(a);
+      if (PQgetvalue(r, i, 7)[0])
+        dedup[std::to_string(a.map_id) + ":" + std::to_string(a.owner_uid) + ":appr:" + PQgetvalue(r, i, 7)] = 1;
+    }
+    PQclear(r);
+    r = meta->Query(
+        "SELECT map_id,chunk_key,local_slot,template_id,yaw_u8,scale_u8,flags_u8,owner_uid,"
+        "anchor_chunk_key,anchor_local_slot,rev,updated_tick,span_x,span_z,span_y FROM world_slots", {});
+    if (!r) return false;
+    for (int i = 0; i < PQntuples(r); ++i) {
+      StoredSlot stt;
+      stt.rec.local_slot = std::stoi(PQgetvalue(r, i, 2));
+      stt.rec.template_id = std::stoi(PQgetvalue(r, i, 3));
+      stt.rec.yaw_u8 = std::stoi(PQgetvalue(r, i, 4));
+      stt.rec.scale_u8 = std::stoi(PQgetvalue(r, i, 5));
+      stt.rec.flags_u8 = std::stoi(PQgetvalue(r, i, 6));
+      stt.owner_uid = std::stoll(PQgetvalue(r, i, 7));
+      stt.anchor_chunk_key = std::stoull(PQgetvalue(r, i, 8));
+      stt.anchor_local_slot = std::stoi(PQgetvalue(r, i, 9));
+      stt.rev = std::stoull(PQgetvalue(r, i, 10));
+      stt.updated_tick = std::stoull(PQgetvalue(r, i, 11));
+      stt.span_x = std::stoi(PQgetvalue(r, i, 12));
+      stt.span_z = std::stoi(PQgetvalue(r, i, 13));
+      stt.span_y = std::stoi(PQgetvalue(r, i, 14));
+      stt.rec.rev_u16 = (stt.rec.flags_u8 & kSlotFlagOccupyRef)
+                            ? stt.anchor_local_slot
+                            : static_cast<uint16_t>(stt.rev & 0xFFFFU);
+      slots.emplace_back(std::stoul(PQgetvalue(r, i, 0)),
+                         static_cast<uint64_t>(std::stoll(PQgetvalue(r, i, 1))), stt);
+    }
+    PQclear(r);
+    r = meta->Query("SELECT map_id,uid,op_id,result_rev FROM slot_op_dedup", {});
+    if (!r) return false;
+    for (int i = 0; i < PQntuples(r); ++i)
+      dedup[std::string(PQgetvalue(r, i, 0)) + ":" + PQgetvalue(r, i, 1) + ":" + PQgetvalue(r, i, 2)] =
+          std::stoull(PQgetvalue(r, i, 3));
+    PQclear(r);
+  }
+  st.slots.Restore(std::move(appr), std::move(slots), std::move(dedup));
+  st.slotsLoaded = true;
+  return true;
+}
 }  // namespace
 
 void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
   auto st = std::make_shared<MapState>();
+  if (db.Connected()) LoadSlotsFromDb(*st, db);  // 失败则 slotsLoaded=false，写接口 fail-closed 并重试装载
 
   http.Route("GET", "/api/map/parcel", false, [st](int fd, const Request& r) {
     int64_t mid = 1, fid = 0, px = 0, pz = 0;
@@ -165,6 +248,199 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
                   "{\"status\":\"%s\",\"home_chunk_key\":%" PRIu64 ",\"entity_rev\":%u"
                   ",\"x_mm\":%" PRId64 ",\"y_mm\":%" PRId64 ",\"z_mm\":%" PRId64 "}",
                   CommStatusName(mr.status), mr.home_chunk_key, mr.entity_rev, mr.x_mm, mr.y_mm, mr.z_mm);
+    HttpReply(fd, 200, kJsonCT, buf);
+  }, Policy::RateLimit);
+
+  // ── 统一最省存储与一位置一模型接口 ──────────────────────────────────────────
+  http.Route("POST", "/api/chunks/approve", false, [st, &db](int fd, const Request& r) {
+    if (!db.Connected()) return Err(fd, 503, "db_unavailable");
+    AccountRecord me;
+    if (int rc = auth::Authenticate(db, r, me); rc != 0) return Err(fd, rc, "unauthorized");
+    int64_t mid = 1, fid = 0, cx0 = 0, cz0 = 0, w = 1, d = 1;
+    if (!JInt(r.body, "map_id", 1, 1000000, 1, false, mid) || !JInt(r.body, "face_id", 0, 3, 0, false, fid) ||
+        !JInt(r.body, "cx0", kMinChunkCoord, kMaxChunkCoord, 0, true, cx0) ||
+        !JInt(r.body, "cz0", kMinChunkCoord, kMaxChunkCoord, 0, true, cz0) ||
+        !JInt(r.body, "width", 1, 256, 1, false, w) || !JInt(r.body, "depth", 1, 256, 1, false, d))
+      return Err(fd, 400, "invalid_approve_payload");
+    const std::string opId = JStr(r.body, "op_id");
+    if (opId.size() > 128) return Err(fd, 400, "op_id_too_long");
+    std::lock_guard<std::mutex> slotLk(st->slotMu);
+    if (!st->slotsLoaded && !LoadSlotsFromDb(*st, db)) return Err(fd, 503, "slots_not_loaded");
+    const int32_t quota = me.isAdmin ? 0 : (me.isGuest ? 1 : 16);
+    std::string err; bool replayed = false;
+    int code = st->slots.ApproveRect(static_cast<uint32_t>(mid), static_cast<uint8_t>(fid), me.uid,
+                                     static_cast<int32_t>(cx0), static_cast<int32_t>(cz0),
+                                     static_cast<int32_t>(w), static_cast<int32_t>(d), opId, quota, err, replayed);
+    if (code != 200) return Err(fd, code, err.c_str());
+    if (!replayed) {
+      bool ok = false;
+      if (auto* meta = db.Router().Route(DbRole::Meta)) {
+        std::lock_guard<std::mutex> g(meta->Mutex());
+        if (meta->BeginTx()) {
+          ok = meta->ExecOk(
+              "INSERT INTO chunk_approvals(map_id,face_id,owner_uid,cx0,cz0,width,depth,op_id) "
+              "VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''))",
+              {std::to_string(mid), std::to_string(fid), std::to_string(me.uid),
+               std::to_string(cx0), std::to_string(cz0), std::to_string(w), std::to_string(d), opId}) &&
+              meta->ExecOk(
+              "INSERT INTO chunk_quotas(uid,max_chunks,used_chunks) VALUES($1,$2,$3) "
+              "ON CONFLICT(uid) DO UPDATE SET used_chunks=chunk_quotas.used_chunks+$3, updated_at=now()",
+              {std::to_string(me.uid), std::to_string(quota > 0 ? quota : 1000000), std::to_string(w * d)});
+          if (meta->EndTx(ok ? 0 : -1) != 0) ok = false;
+        }
+      }
+      if (!ok) { LoadSlotsFromDb(*st, db); return Err(fd, 503, "db_write_failed"); }
+    }
+    char buf[192];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"ok\":true,\"map_id\":%" PRId64 ",\"cx0\":%" PRId64 ",\"cz0\":%" PRId64
+                  ",\"width\":%" PRId64 ",\"depth\":%" PRId64 ",\"replayed\":%s}",
+                  mid, cx0, cz0, w, d, replayed ? "true" : "false");
+    HttpReply(fd, 200, kJsonCT, buf);
+  }, Policy::RateLimit);
+
+  http.Route("GET", "/api/chunks/aoi", false, [st, &db](int fd, const Request& r) {
+    int64_t mid = 1, fid = 0, cx = 0, cz = 0, rad = 1, sm = 0;
+    if (!QInt(r.query, "map_id", 1, 1000000, 1, mid) || !QInt(r.query, "face_id", 0, 3, 0, fid) ||
+        !QInt(r.query, "cx", kMinChunkCoord, kMaxChunkCoord, 0, cx) ||
+        !QInt(r.query, "cz", kMinChunkCoord, kMaxChunkCoord, 0, cz) ||
+        !QInt(r.query, "radius", 1, 2, 1, rad) || !QInt(r.query, "seed_mode", 0, 2, 0, sm))
+      return Err(fd, 400, "invalid_aoi_params");
+    if (!st->slotsLoaded) {
+      std::lock_guard<std::mutex> slotLk(st->slotMu);
+      if (!st->slotsLoaded && db.Connected()) LoadSlotsFromDb(*st, db);
+      if (!st->slotsLoaded) return Err(fd, 503, "slots_not_loaded");
+    }
+    std::string arr = "[";
+    size_t n = 0;
+    for (int32_t dz = -static_cast<int32_t>(rad); dz <= static_cast<int32_t>(rad); ++dz) {
+      for (int32_t dx = -static_cast<int32_t>(rad); dx <= static_cast<int32_t>(rad); ++dx) {
+        const int32_t qcx = static_cast<int32_t>(cx) + dx, qcz = static_cast<int32_t>(cz) + dz;
+        uint64_t ck = 0;
+        if (!MakeMapChunkKey(static_cast<uint8_t>(fid), qcx, 0, qcz, ck)) continue;
+        auto diffs = st->slots.GetChunkDiffSlots(static_cast<uint32_t>(mid), ck);
+        if (diffs.empty()) continue;  // 未改过/未批准块零存储，不下发冗余数据
+        std::vector<uint8_t> blob;
+        EncodeSlotBlobV3(diffs, static_cast<uint8_t>(sm), blob, true);
+        if (n++) arr += ',';
+        arr += "{\"chunk_key\":" + std::to_string(ck) + ",\"cx\":" + std::to_string(qcx) +
+               ",\"cz\":" + std::to_string(qcz) + ",\"diff_count\":" + std::to_string(diffs.size()) +
+               ",\"blob_sha256\":\"" + crypto::Sha256Hex({reinterpret_cast<const char*>(blob.data()), blob.size()}) +
+               "\",\"blob_b64\":\"" + crypto::B64Encode(blob.data(), blob.size()) + "\"}";
+      }
+    }
+    arr += "]";
+    const std::string etag = crypto::Sha256Hex(arr);
+    const std::string ex = "ETag: \"" + etag + "\"\r\nCache-Control: public, max-age=5\r\n";
+    if (EtagMatch(r.Header("if-none-match"), etag)) return HttpReplyEx(fd, 304, kJsonCT, "", ex);
+    const std::string body = "{\"format_ver\":3,\"formula_ver\":1,\"seed_mode\":" + std::to_string(sm) +
+                             ",\"radius\":" + std::to_string(rad) + ",\"etag\":\"" + etag +
+                             "\",\"chunks\":" + arr + "}";
+    HttpReplyEx(fd, 200, kJsonCT, body, ex);
+  }, Policy::RateLimit);
+
+  http.Route("POST", "/api/slots/mutate", false, [st, &db, &clock](int fd, const Request& r) {
+    if (!db.Connected()) return Err(fd, 503, "db_unavailable");
+    AccountRecord me;
+    if (int rc = auth::Authenticate(db, r, me); rc != 0) return Err(fd, rc, "unauthorized");
+    const std::string opStr = JStr(r.body, "op");
+    SlotMutateReq req;
+    if (opStr == "put") req.op = SlotMutateOp::Put;
+    else if (opStr == "replace") req.op = SlotMutateOp::Replace;
+    else if (opStr == "delete") req.op = SlotMutateOp::Delete;
+    else if (opStr == "move") req.op = SlotMutateOp::Move;
+    else return Err(fd, 400, "invalid_op");
+
+    int64_t mid = 1, fid = 0, cx = 0, cz = 0, lay = 0, fl = 0, gx = 0, gz = 0, tid = 0, yaw = 0, sc = 100, flg = kSlotFlagGroundSnap;
+    int64_t sx = 1, sz = 1, sy = 1, erev = 0, dcx = 0, dcz = 0, dfl = 0, dgx = 0, dgz = 0;
+    if (!JInt(r.body, "map_id", 1, 1000000, 1, false, mid) || !JInt(r.body, "face_id", 0, 3, 0, false, fid) ||
+        !JInt(r.body, "cx", kMinChunkCoord, kMaxChunkCoord, 0, true, cx) ||
+        !JInt(r.body, "cz", kMinChunkCoord, kMaxChunkCoord, 0, true, cz) ||
+        !JInt(r.body, "layer", 0, 7, 0, false, lay) || !JInt(r.body, "floor", kMinFloorIdx, kMaxFloorIdx, 0, false, fl) ||
+        !JInt(r.body, "gx", 0, 15, 0, true, gx) || !JInt(r.body, "gz", 0, 15, 0, true, gz) ||
+        !JInt(r.body, "template_id", 0, 65535, 0, false, tid) || !JInt(r.body, "yaw_u8", 0, 255, 0, false, yaw) ||
+        !JInt(r.body, "scale_u8", 1, 255, 100, false, sc) || !JInt(r.body, "flags_u8", 0, 255, kSlotFlagGroundSnap, false, flg) ||
+        !JInt(r.body, "span_x", 1, 16, 1, false, sx) || !JInt(r.body, "span_z", 1, 16, 1, false, sz) ||
+        !JInt(r.body, "span_y", 1, 8, 1, false, sy) || !JInt(r.body, "expected_rev", 0, 0x7FFFFFFFLL, 0, false, erev) ||
+        !JInt(r.body, "dst_cx", kMinChunkCoord, kMaxChunkCoord, cx, false, dcx) ||
+        !JInt(r.body, "dst_cz", kMinChunkCoord, kMaxChunkCoord, cz, false, dcz) ||
+        !JInt(r.body, "dst_floor", kMinFloorIdx, kMaxFloorIdx, fl, false, dfl) ||
+        !JInt(r.body, "dst_gx", 0, 15, gx, false, dgx) || !JInt(r.body, "dst_gz", 0, 15, gz, false, dgz))
+      return Err(fd, 400, "invalid_slot_payload");
+
+    req.map_id = static_cast<uint32_t>(mid); req.face_id = static_cast<uint8_t>(fid);
+    req.actor_uid = me.uid; req.is_admin = (me.isAdmin != 0); req.op_id = JStr(r.body, "op_id");
+    req.expected_rev = static_cast<uint64_t>(erev);
+    req.cx = static_cast<int32_t>(cx); req.cz = static_cast<int32_t>(cz);
+    req.layer = static_cast<uint8_t>(lay); req.floor_idx = static_cast<int8_t>(fl);
+    req.gx = static_cast<uint8_t>(gx); req.gz = static_cast<uint8_t>(gz);
+    req.template_id = static_cast<uint16_t>(tid); req.yaw_u8 = static_cast<uint8_t>(yaw);
+    req.scale_u8 = static_cast<uint8_t>(sc); req.flags_u8 = static_cast<uint8_t>(flg);
+    req.span_x = static_cast<uint8_t>(sx); req.span_z = static_cast<uint8_t>(sz); req.span_y = static_cast<uint8_t>(sy);
+    req.dst_cx = static_cast<int32_t>(dcx); req.dst_cz = static_cast<int32_t>(dcz);
+    req.dst_floor_idx = static_cast<int8_t>(dfl); req.dst_gx = static_cast<uint8_t>(dgx); req.dst_gz = static_cast<uint8_t>(dgz);
+    req.tick = clock.NowTick();
+    if (req.op_id.size() > 128) return Err(fd, 400, "op_id_too_long");
+    std::lock_guard<std::mutex> slotLk(st->slotMu);
+    if (!st->slotsLoaded && !LoadSlotsFromDb(*st, db)) return Err(fd, 503, "slots_not_loaded");
+    const SlotMutateRes res = st->slots.Mutate(req);
+    if (res.http_status != 200) {
+      char ebuf[192];
+      std::snprintf(ebuf, sizeof(ebuf),
+                    "{\"error\":\"%s\",\"rev\":%" PRIu64 ",\"current_template_id\":%u}",
+                    res.code.c_str(), res.rev, static_cast<unsigned>(res.current_template_id));
+      return HttpReply(fd, res.http_status, kJsonCT, ebuf);
+    }
+    if (!res.idempotent_replay) {
+      auto* meta = db.Router().Route(DbRole::Meta);
+      bool ok = meta != nullptr;
+      if (ok) {
+        std::lock_guard<std::mutex> g(meta->Mutex());
+        if (!meta->BeginTx()) ok = false;
+        if (ok && res.has_deleted_anchor)
+          ok = meta->ExecOk(
+              "DELETE FROM world_slots WHERE map_id=$1 AND anchor_chunk_key=$2 AND anchor_local_slot=$3",
+              {std::to_string(req.map_id), std::to_string(static_cast<int64_t>(res.deleted_anchor_ck)),
+               std::to_string(res.deleted_anchor_ls)});
+        for (const auto& [wck, wst] : res.written) {
+          if (!ok) break;
+          ok = meta->ExecOk(
+              "INSERT INTO world_slots(map_id,chunk_key,local_slot,template_id,yaw_u8,scale_u8,flags_u8,"
+              "owner_uid,anchor_chunk_key,anchor_local_slot,rev,updated_tick,span_x,span_z,span_y) "
+              "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) "
+              "ON CONFLICT(map_id,chunk_key,local_slot) DO UPDATE SET "
+              "template_id=EXCLUDED.template_id,yaw_u8=EXCLUDED.yaw_u8,scale_u8=EXCLUDED.scale_u8,"
+              "flags_u8=EXCLUDED.flags_u8,owner_uid=EXCLUDED.owner_uid,"
+              "anchor_chunk_key=EXCLUDED.anchor_chunk_key,anchor_local_slot=EXCLUDED.anchor_local_slot,"
+              "rev=EXCLUDED.rev,updated_tick=EXCLUDED.updated_tick,"
+              "span_x=EXCLUDED.span_x,span_z=EXCLUDED.span_z,span_y=EXCLUDED.span_y",
+              {std::to_string(req.map_id), std::to_string(static_cast<int64_t>(wck)),
+               std::to_string(wst.rec.local_slot), std::to_string(wst.rec.template_id),
+               std::to_string(wst.rec.yaw_u8), std::to_string(wst.rec.scale_u8),
+               std::to_string(wst.rec.flags_u8), std::to_string(wst.owner_uid),
+               std::to_string(static_cast<int64_t>(wst.anchor_chunk_key)),
+               std::to_string(wst.anchor_local_slot), std::to_string(wst.rev),
+               std::to_string(wst.updated_tick), std::to_string(wst.span_x),
+               std::to_string(wst.span_z), std::to_string(wst.span_y)});
+        }
+        if (ok && !req.op_id.empty())
+          ok = meta->ExecOk(
+              "INSERT INTO slot_op_dedup(map_id,uid,op_id,result_rev) VALUES($1,$2,$3,$4)",
+              {std::to_string(req.map_id), std::to_string(req.actor_uid), req.op_id,
+               std::to_string(res.rev)});
+        if (meta->EndTx(ok ? 0 : -1) != 0) ok = false;
+      }
+      if (!ok) {  // 审查修：落库失败以 DB 为准回滚内存，绝不假装已存；删原 SLT3 覆盖 ChunkStore 混写
+        LoadSlotsFromDb(*st, db);
+        return Err(fd, 503, "db_write_failed");
+      }
+    }
+    char buf[192];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"ok\":true,\"chunk_key\":%" PRIu64 ",\"local_slot\":%u,\"rev\":%" PRIu64
+                  ",\"replayed\":%s}",
+                  res.chunk_key, static_cast<unsigned>(res.local_slot), res.rev,
+                  res.idempotent_replay ? "true" : "false");
     HttpReply(fd, 200, kJsonCT, buf);
   }, Policy::RateLimit);
 }
