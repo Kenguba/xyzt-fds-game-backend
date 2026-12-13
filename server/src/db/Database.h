@@ -16,7 +16,7 @@
 struct AccountRecord {
     long long uid = 0;
     std::string account, nickname, passHash, realName, phone;
-    int sex = 0, status = 0, isAdmin = 0;
+    int sex = 0, status = 0, isAdmin = 0, isGuest = 0;
     bool idCardSet = false;
     long long createdAt = 0, lastLoginAt = 0;  // lastLoginAt=0 表示从未登录
     long long deleteRequestedAt = 0, deletedAt = 0;  // 注销冷静期/逻辑注销时间，0=无
@@ -54,12 +54,19 @@ public:
     // 注册：1 成功（out 已填）/ 0 账号重复 / -1 数据库错误
     int RegisterAccount(const std::string& account, const std::string& nickname,
                         const std::string& passHash, int sex, AccountRecord& out);
+    int RegisterGuestAccount(const std::string& account, const std::string& nickname,
+                             const std::string& passHash, const std::string& devHash,
+                             const std::string& ipDevHash, AccountRecord& out);
+    bool FindGuestByIpDevice(const std::string& ipDevHash, AccountRecord& out);
+    bool FindGuestByDevice(const std::string& devHash, AccountRecord& out);
+    bool UpdateGuestIpDeviceHash(long long uid, const std::string& ipDevHash);
     bool FindAccountByName(const std::string& account, AccountRecord& out);
     bool FindAccountByUid(long long uid, AccountRecord& out);
     bool TouchLastLogin(long long uid);
     bool UpdatePassHash(long long uid, const std::string& passHash);  // 旧哈希登录后重哈希写回
     // 自助改密：同事务换哈希 + 逻辑删除其余会话（保留当前令牌）；三态同下
-    int ChangePassword(long long uid, const std::string& passHash, const std::string& keepTokenHash);
+    int ChangePassword(long long uid, const std::string& passHash, const std::string& keepTokenHash,
+                       const std::string& newAccount = {});
     // 以下状态写统一三态：1 成功 / 0 状态不满足 / -1 数据库错误
     int UpdateProfile(long long uid, const std::string& nickname, int sex);
     bool SearchAccounts(const std::string& q, std::vector<AccountRecord>& out);  // 两趟：Account 查账号 + Save 批回填战绩数

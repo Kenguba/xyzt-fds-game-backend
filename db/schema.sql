@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS accounts (
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_admin SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS delete_requested_at TIMESTAMPTZ;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_guest SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS guest_device_hash TEXT;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS guest_ip_device_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_guest_device ON accounts (guest_device_hash) WHERE guest_device_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_accounts_guest_ip_device ON accounts (guest_ip_device_hash) WHERE guest_ip_device_hash IS NOT NULL;
 
 -- 登录会话：令牌明文只发客户端，库里只存其 SHA256（token_hash）；过期即失效，封禁/登出/注销只写 deleted_at 逻辑删除。
 CREATE TABLE IF NOT EXISTS sessions (

@@ -31,9 +31,10 @@
 
 - `GET /api/pubkey` → `{"alg":"RSA-OAEP-256","spki":"<base64 SPKI DER>"}`；私钥未就绪 503
 - `POST /api/register` body `{account, password_enc, nickname, sex}`（`sex` 可选 0/1/2，缺省 0，非法 400；`password_enc` 为 RSA-OAEP-256 密文 base64；明文 `password` 顶层字段中间件直接拒绝 400，只收密文）→ `{uid,account,nickname,sex}`；账号重复 409
-- `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname,deletion_cancelled}`；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`；注销冷静期内登录成功即取消注销（`deletion_cancelled:true`）
-- `POST /api/logout`（Bearer）→ `{"ok":true}`；`GET /api/me`（Bearer）→ 账号资料；`POST /api/profile`（Bearer）改 nickname/sex
-- `POST /api/password`（Bearer，body `{old_password_enc, new_password_enc}`，过 Credential 中间件）→ 自助改密：验旧失败 401 且计锁定（同 IP+账号 5 次锁 5 分钟），新密码 6-256；成功换 Argon2id 哈希并撤销其余会话、保留当前令牌 → `{"ok":true,"uid":}`
+- `POST /api/guest` body `{device_id}`（`device_id` 16-128 字符 `[A-Za-z0-9_.-]`；可选 `password_enc` 为 RSA-OAEP-256 加密的默认占位密码 `123456`，严禁明文 `password`；过 Credential 中间件同 IP 20/分限流）→ 按 `SHA256(IP+device_id)` 优先匹配、IP 变化按 `SHA256(device_id)` 找回原游客号，首次建号写入唯一 `guest_<12hex>` 与 `Argon2id("123456")` 哈希（昵称 `游客_<6hex>` 不含 IP/设备标识），返回 `{token,uid,account,nickname,is_guest:true,created,deletion_cancelled}`；后端/库不可用回 `503`
+- `POST /api/login` body `{account, password_enc}` → `{token,uid,nickname,deletion_cancelled}`；游客未改密/未绑定前禁止密码登录（`403 guest password login disabled`）；账号/密码错 401（不区分）；连续失败 5 次锁定 5 分钟，锁定中 429 `{"error":...,"retry_after":秒}`；注销冷静期内登录成功即取消注销（`deletion_cancelled:true`）
+- `POST /api/logout`（Bearer）→ `{"ok":true}`；`GET /api/me`（Bearer）→ 账号资料（含 `is_guest`）；`POST /api/profile`（Bearer）改 nickname/sex
+- `POST /api/password`（Bearer，body `{old_password_enc, new_password_enc, new_account?}`，过 Credential 中间件）→ 自助改密/游客转正：验旧失败 401 且计锁定（同 IP+账号 5 次锁 5 分钟），新密码 6-256（游客转正可选传 `new_account` 绑定正式账号，重名 409）；成功换 Argon2id 哈希、置 `is_guest=0` 清除游客绑定哈希开放密码登录并撤销其余会话、保留当前令牌 → `{"ok":true,"uid":,"is_guest":false}`
 - `POST /api/account/delete`（Bearer + body `{password_enc}` 重输密码，过 Credential 中间件）→ 申请自助注销：`status=2`、全部会话逻辑删除踢下线、搜索与公开战绩隐藏；7 天冷静期内重新登录即取消；满 7 天 `status=3`，账号行与 uid 留墓碑、会话/第三方绑定/存档只写 `deleted_at`、经济审计保留，全部逻辑删除、绝不物理删除；管理员不许自助注销
 - `GET /api/ping` → `{"ok":true}`；`GET /api/results/mine`（Bearer）→ 我的战绩
 - `GET /api/search?q=` → 账号搜索（仅按 nickname 子串或精确 uid 搜，不搜不返回登录名 `account`；q 解码后上限 64 字节超限 400；同 IP 60 次/分限流 429）；`GET /api/users/<uid>/results` → 公开战绩（同样不返回 `account`）

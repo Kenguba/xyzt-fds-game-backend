@@ -74,6 +74,19 @@ bool SexOf(const Body& b, int dflt, int& out) {
     out = it->second.first[0] - '0';
     return true;
 }
+bool ValidAccountName(std::string_view acct) {
+    if (acct.size() < 3 || acct.size() > 32) return false;
+    for (char c : acct) if ((unsigned char)c <= ' ' || c == '"' || c == '\\') return false;
+    return true;
+}
+bool ValidDeviceId(std::string_view d) {
+    if (d.size() < 16 || d.size() > 128) return false;
+    for (char c : d)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+            return false;
+    return true;
+}
 // 登录锁定复合键：IP+账号（攻击者只能锁自己 IP 下的尝试，锁不死他人正常登录）。
 std::string LockKey(const Request& r, const std::string& account) {
     return ClientIpOf(r) + '\0' + account;
@@ -214,12 +227,9 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         if (int rc = ResolvePassword(b, password))
             return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
         int sex = 0;
-        if (!b.ok || account.size() < 3 || account.size() > 32 ||
+        if (!b.ok || !ValidAccountName(account) ||
             password.size() < 6 || password.size() > 256 || !SexOf(b, 0, sex))
             return Err(fd, 400, "account 3-32 chars, password 6-256 chars, sex 0/1/2");
-        for (char c : account)
-            if ((unsigned char)c <= ' ' || c == '"' || c == '\\')
-                return Err(fd, 400, "invalid account");
         if (nickname.empty()) nickname = account;
         if (nickname.find('\0') != std::string::npos) return Err(fd, 400, "invalid nickname");
         if (nickname.size() > 128) {  // 按 UTF-8 边界截断，不切碎多字节字
@@ -263,6 +273,10 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
             Limiter().Fail(lockKey, now);
             return Err(fd, 401, "bad account or password");
         }
+        if (a.isGuest != 0) {
+            Limiter().Fail(lockKey, now);
+            return Err(fd, 403, "guest password login disabled");
+        }
         Limiter().Clear(lockKey);
         bool deletionCancelled = false;
         if (a.status == 2) {  // 7 天冷静期内登录即取消注销；满期先逻辑注销再拒登
@@ -297,6 +311,72 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         db.TouchLastLogin(a.uid);
         Reply(fd, 200, "{\"token\":" + Q(token) + ",\"uid\":" + std::to_string(a.uid) +
                        ",\"nickname\":" + Q(a.nickname) +
+                       ",\"deletion_cancelled\":" + (deletionCancelled ? "true" : "false") + "}");
+    }, Policy::Credential);
+
+    // 游客自动建号/识别登录：IP+设备哈希优先匹配，IP 变化按设备哈希找回；
+    // 默认密码 123456（走 Argon2id 哈希落库，不存明文），禁止走 /api/login 密码登录。
+    http.Route("POST", "/api/guest", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        Body b(r.body);
+        std::string devId = b.Str("device_id"), pw;
+        WipeGuard wipe{pw};
+        if (!b.ok || !ValidDeviceId(devId)) return Err(fd, 400, "invalid device_id");
+        if (b.Has("password_enc")) {
+            if (int rc = ResolvePassword(b, pw))
+                return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
+            if (pw != "123456") return Err(fd, 400, "invalid guest password");
+        } else {
+            pw = "123456";
+        }
+        std::string devHash = crypto::Sha256Hex("xyzt_guest_dev_v1:" + devId);
+        std::string ipDevHash = crypto::Sha256Hex("xyzt_guest_ip_dev_v1:" + ClientIpOf(r) + ":" + devId);
+        AccountRecord a;
+        bool created = false;
+        bool found = db.FindGuestByIpDevice(ipDevHash, a);
+        if (!found && db.FindGuestByDevice(devHash, a)) {
+            found = true;
+            db.UpdateGuestIpDeviceHash(a.uid, ipDevHash);
+        }
+        if (!found) {
+            bool busy = false;
+            std::string hash = crypto::HashPassword(pw, &busy);
+            if (busy) return Err(fd, 503, "server busy, try later");
+            if (hash.empty()) return Err(fd, 500, "hash unavailable");
+            for (int attempt = 0; attempt < 5; ++attempt) {
+                uint8_t rb[6];
+                if (!crypto::RandomBytes(rb, sizeof(rb))) return Err(fd, 500, "rng unavailable");
+                std::string suffix = crypto::Hex(rb, sizeof(rb));
+                int rc = db.RegisterGuestAccount("guest_" + suffix, "游客_" + suffix.substr(0, 6),
+                                                 hash, devHash, ipDevHash, a);
+                if (rc == 1) { created = true; found = true; break; }
+                if (rc < 0) return Err(fd, 500, "db error");
+                if (db.FindGuestByDevice(devHash, a)) { found = true; break; }
+            }
+            if (!found) return Err(fd, 500, "guest allocation failed");
+        }
+        bool deletionCancelled = false;
+        if (a.status == 2) {
+            int crc = db.CancelAccountDeletion(a.uid);
+            if (crc < 0) return Err(fd, 500, "db error");
+            if (crc == 0) {
+                AccountRecord cur;
+                if (!db.FindAccountByUid(a.uid, cur)) return Err(fd, 500, "db error");
+                if (cur.status == 1) return Err(fd, 403, "account banned");
+                if (cur.status != 0) { db.FinalizeDueAccountDeletions(); return Err(fd, 403, "account deleted"); }
+                a = cur;
+            }
+            a.status = 0; deletionCancelled = true;
+        }
+        if (a.status != 0) return Err(fd, 403, a.status == 3 ? "account deleted" : "account banned");
+        std::string token = crypto::RandomToken();
+        long long expires = (long long)std::time(nullptr) + 30LL * 24 * 3600;
+        int src = token.empty() ? -1 : db.CreateSession(crypto::Sha256Hex(token), a.uid, expires, a.passHash);
+        if (src <= 0) return Err(fd, src == 0 ? 401 : 500, src == 0 ? "retry guest login" : "db error");
+        db.TouchLastLogin(a.uid);
+        Reply(fd, 200, "{\"token\":" + Q(token) + ",\"uid\":" + std::to_string(a.uid) +
+                       ",\"account\":" + Q(a.account) + ",\"nickname\":" + Q(a.nickname) +
+                       ",\"is_guest\":true,\"created\":" + (created ? "true" : "false") +
                        ",\"deletion_cancelled\":" + (deletionCancelled ? "true" : "false") + "}");
     }, Policy::Credential);
 
@@ -366,8 +446,16 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
             if (rc == 400) Limiter().Fail(lockKey, now);  // 密文非法也计失败
             return Err(fd, rc, rc == 503 ? "encryption unavailable" : "bad password_enc");
         }
-        if (!b.ok || newPw.size() < 6 || newPw.size() > 256)
+        std::string newAccount = b.Has("new_account") ? b.Str("new_account") : std::string();
+        if (!b.ok || newPw.size() < 6 || newPw.size() > 256 ||
+            (a.isGuest != 0 && newPw == "123456") ||
+            (!newAccount.empty() && (a.isGuest == 0 || !ValidAccountName(newAccount))))
             return Err(fd, 400, "new password 6-256 chars");
+        if (!newAccount.empty()) {
+            AccountRecord dup;
+            if (db.FindAccountByName(newAccount, dup) && dup.uid != a.uid)
+                return Err(fd, 409, "account exists");
+        }
         bool busy = false;
         bool pwOk = crypto::VerifyPassword(oldPw, a.passHash, &busy);
         if (busy) return Err(fd, 503, "server busy, try later");  // 忙不计锁定
@@ -378,11 +466,11 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         std::string hash = crypto::HashPassword(newPw, &busy);
         if (busy) return Err(fd, 503, "server busy, try later");
         if (hash.empty()) return Err(fd, 500, "hash unavailable");
-        int crc = db.ChangePassword(a.uid, hash, crypto::Sha256Hex(BearerToken(r)));
+        int crc = db.ChangePassword(a.uid, hash, crypto::Sha256Hex(BearerToken(r)), newAccount);
         if (crc == 0) return Err(fd, 409, "account state changed");
         if (crc < 0) return Err(fd, 500, "db error");
         Limiter().Clear(lockKey);
-        Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) + "}");
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + std::to_string(a.uid) + ",\"is_guest\":false}");
     }, Policy::Credential);
 
     http.Route("GET", "/api/me", false, [&db](int fd, const Request& r) {
@@ -394,7 +482,7 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
                        ",\"real_name\":" + QOrNull(a.realName) + ",\"phone\":" + QOrNull(a.phone) +
                        ",\"id_card_set\":" + (a.idCardSet ? "true" : "false") +
                        ",\"created_at\":" + std::to_string(a.createdAt) +
-                       ",\"is_admin\":" + std::to_string(a.isAdmin) + "}");
+                       ",\"is_guest\":" + (a.isGuest ? "true" : "false") + ",\"is_admin\":" + std::to_string(a.isAdmin) + "}");
     });
 
     http.Route("POST", "/api/profile", false, [&db](int fd, const Request& r) {

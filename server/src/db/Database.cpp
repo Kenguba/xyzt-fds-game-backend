@@ -169,7 +169,7 @@ uint64_t Database::InitTickHighWaterMark(uint64_t ticksPerSec) {
 // ---- 账号模块（Account 域；存档/战绩经 Save 域，零跨库 JOIN） ----
 
 static const char* kAccountCols =
-    "a.id,a.account,a.nickname,a.pass_hash,a.sex,a.status,a.is_admin,"
+    "a.id,a.account,a.nickname,a.pass_hash,a.sex,a.status,a.is_admin,a.is_guest,"
     "a.real_name,a.phone,(a.id_card_hash IS NOT NULL),"
     "EXTRACT(EPOCH FROM a.created_at)::bigint,"
     "COALESCE(EXTRACT(EPOCH FROM a.last_login_at)::bigint,0),"
@@ -185,14 +185,15 @@ static AccountRecord ReadAccount(PGresult* r, int i) {
     a.sex = (int)ColLL(r, i, 4);
     a.status = (int)ColLL(r, i, 5);
     a.isAdmin = (int)ColLL(r, i, 6);
-    a.realName = Col(r, i, 7);
-    a.phone = Col(r, i, 8);
-    a.idCardSet = Col(r, i, 9) == "t";
-    a.createdAt = ColLL(r, i, 10);
-    a.lastLoginAt = ColLL(r, i, 11);
-    a.deleteRequestedAt = ColLL(r, i, 12);
-    a.deletedAt = ColLL(r, i, 13);
-    if (PQnfields(r) > 14) a.races = ColLL(r, i, 14);
+    a.isGuest = (int)ColLL(r, i, 7);
+    a.realName = Col(r, i, 8);
+    a.phone = Col(r, i, 9);
+    a.idCardSet = Col(r, i, 10) == "t";
+    a.createdAt = ColLL(r, i, 11);
+    a.lastLoginAt = ColLL(r, i, 12);
+    a.deleteRequestedAt = ColLL(r, i, 13);
+    a.deletedAt = ColLL(r, i, 14);
+    if (PQnfields(r) > 15) a.races = ColLL(r, i, 15);
     return a;
 }
 
@@ -204,7 +205,7 @@ int Database::RegisterAccount(const std::string& account, const std::string& nic
     std::string sql = std::string(
         "INSERT INTO accounts(account,nickname,pass_hash,sex) VALUES($1,$2,$3,$4) "
         "ON CONFLICT (account) DO NOTHING RETURNING ") +
-        "id,account,nickname,pass_hash,sex,status,is_admin,real_name,phone,"
+        "id,account,nickname,pass_hash,sex,status,is_admin,is_guest,real_name,phone,"
         "(id_card_hash IS NOT NULL),EXTRACT(EPOCH FROM created_at)::bigint,"
         "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0),"
         "COALESCE(EXTRACT(EPOCH FROM delete_requested_at)::bigint,0),"
@@ -235,6 +236,40 @@ bool Database::FindAccountByName(const std::string& account, AccountRecord& out)
 bool Database::FindAccountByUid(long long uid, AccountRecord& out) {
     return FindAccount("a.id=$1", std::to_string(uid), out);
 }
+int Database::RegisterGuestAccount(const std::string& account, const std::string& nickname,
+                                   const std::string& passHash, const std::string& devHash,
+                                   const std::string& ipDevHash, AccountRecord& out) {
+    auto* slot = router_.Route(DbRole::Account);
+    if (!slot) return -1;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    std::string sql = std::string(
+        "INSERT INTO accounts(account,nickname,pass_hash,sex,is_guest,guest_device_hash,guest_ip_device_hash) "
+        "VALUES($1,$2,$3,0,1,$4,$5) ON CONFLICT DO NOTHING RETURNING ") +
+        "id,account,nickname,pass_hash,sex,status,is_admin,is_guest,real_name,phone,"
+        "(id_card_hash IS NOT NULL),EXTRACT(EPOCH FROM created_at)::bigint,"
+        "COALESCE(EXTRACT(EPOCH FROM last_login_at)::bigint,0),"
+        "COALESCE(EXTRACT(EPOCH FROM delete_requested_at)::bigint,0),"
+        "COALESCE(EXTRACT(EPOCH FROM deleted_at)::bigint,0)";
+    PGresult* r = slot->Query(sql.c_str(), {account, nickname, passHash, devHash, ipDevHash});
+    if (!r) return -1;
+    int n = PQntuples(r);
+    if (n > 0) out = ReadAccount(r, 0);
+    PQclear(r);
+    return n > 0 ? 1 : 0;
+}
+bool Database::FindGuestByIpDevice(const std::string& ipDevHash, AccountRecord& out) {
+    return FindAccount("a.guest_ip_device_hash=$1 AND a.is_guest=1", ipDevHash, out);
+}
+bool Database::FindGuestByDevice(const std::string& devHash, AccountRecord& out) {
+    return FindAccount("a.guest_device_hash=$1 AND a.is_guest=1", devHash, out);
+}
+bool Database::UpdateGuestIpDeviceHash(long long uid, const std::string& ipDevHash) {
+    auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
+    if (!slot) return false;
+    std::lock_guard<std::mutex> g(slot->Mutex());
+    return slot->ExecOk("UPDATE accounts SET guest_ip_device_hash=$2 WHERE id=$1 AND is_guest=1",
+                        {std::to_string(uid), ipDevHash});
+}
 bool Database::TouchLastLogin(long long uid) {
     auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
     if (!slot) return false;
@@ -250,14 +285,19 @@ bool Database::UpdatePassHash(long long uid, const std::string& passHash) {
                         {std::to_string(uid), passHash});
 }
 int Database::ChangePassword(long long uid, const std::string& passHash,
-                             const std::string& keepTokenHash) {
+                             const std::string& keepTokenHash, const std::string& newAccount) {
     auto* slot = router_.Route(DbRole::Account, static_cast<uint64_t>(uid));
     if (!slot) return -1;
     std::lock_guard<std::mutex> g(slot->Mutex());
     std::string id = std::to_string(uid);
     if (!slot->BeginTx()) return -1;
-    PGresult* r = slot->Query("UPDATE accounts SET pass_hash=$2 WHERE id=$1 AND status=0 RETURNING id",
-                              {id, passHash});
+    PGresult* r = newAccount.empty()
+        ? slot->Query("UPDATE accounts SET pass_hash=$2,is_guest=0,guest_device_hash=NULL,"
+                      "guest_ip_device_hash=NULL WHERE id=$1 AND status=0 RETURNING id",
+                      {id, passHash})
+        : slot->Query("UPDATE accounts SET account=$3,pass_hash=$2,is_guest=0,guest_device_hash=NULL,"
+                      "guest_ip_device_hash=NULL WHERE id=$1 AND status=0 AND is_guest=1 RETURNING id",
+                      {id, passHash, newAccount});
     int rc = !r ? -1 : PQntuples(r) == 1 ? 1 : 0;
     if (r) PQclear(r);
     if (rc == 1 && !slot->ExecOk("UPDATE sessions SET deleted_at=now() WHERE uid=$1 "
