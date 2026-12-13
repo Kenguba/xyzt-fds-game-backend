@@ -127,6 +127,72 @@ int InsertPetWithCap(PgConnSlot* save, long long ownerUid, const std::string& na
     return save->EndTx(1);
 }
 
+// 内部发放 Save 事务：按 (owner_uid, grant_op_id) 幂等复用已有宠；未命中则锁校验 64 上限并原子落宠。
+pet::GrantSaveStatus InsertOrFindGrantPet(PgConnSlot* save, long long ownerUid, long long opId,
+                                          const std::string& name, const std::string& speciesId,
+                                          const std::string& attrsJson, PetRecord& out) {
+    std::lock_guard<std::mutex> g(save->Mutex());
+    if (!save->BeginTx()) return pet::GrantSaveStatus::DbError;
+    std::string uidStr = std::to_string(ownerUid);
+    std::string opStr = std::to_string(opId);
+    std::string findSql = std::string("SELECT ") + kPetCols +
+                          " FROM pets WHERE owner_uid=$1 AND grant_op_id=$2 FOR UPDATE";
+    PGresult* cur = save->Query(findSql.c_str(), {uidStr, opStr});
+    if (!cur) { save->EndTx(0); return pet::GrantSaveStatus::DbError; }
+    if (PQntuples(cur) == 1) {
+        out = ReadPet(cur, 0);
+        PQclear(cur);
+        return save->EndTx(1) == 1 ? pet::GrantSaveStatus::Existing : pet::GrantSaveStatus::DbError;
+    }
+    PQclear(cur);
+
+    PGresult* cntRes = save->Query(
+        "SELECT id FROM pets WHERE owner_uid=$1 AND deleted_at IS NULL FOR UPDATE", {uidStr});
+    if (!cntRes) { save->EndTx(0); return pet::GrantSaveStatus::DbError; }
+    int activeCnt = PQntuples(cntRes);
+    PQclear(cntRes);
+    if (activeCnt >= pet::kMaxActivePets) {
+        save->EndTx(0);
+        return pet::GrantSaveStatus::CapReached;
+    }
+
+    std::string insSql = std::string(
+        "INSERT INTO pets(owner_uid,name,species_id,attrs,grant_op_id) VALUES($1,$2,$3,$4::jsonb,$5) "
+        "ON CONFLICT (owner_uid,grant_op_id) WHERE grant_op_id IS NOT NULL DO NOTHING RETURNING ") + kPetCols;
+    PGresult* ins = save->Query(insSql.c_str(), {uidStr, name, speciesId, attrsJson, opStr});
+    if (!ins) { save->EndTx(0); return pet::GrantSaveStatus::DbError; }
+    if (PQntuples(ins) == 1) {
+        out = ReadPet(ins, 0);
+        PQclear(ins);
+        return save->EndTx(1) == 1 ? pet::GrantSaveStatus::Inserted : pet::GrantSaveStatus::DbError;
+    }
+    PQclear(ins);
+
+    // 并发 0 行竞态触发唯一约束冲突：回查胜出记录返回同一 pet_id
+    PGresult* dup = save->Query(findSql.c_str(), {uidStr, opStr});
+    if (!dup || PQntuples(dup) != 1) {
+        if (dup) PQclear(dup);
+        save->EndTx(0);
+        return pet::GrantSaveStatus::DbError;
+    }
+    out = ReadPet(dup, 0);
+    PQclear(dup);
+    return save->EndTx(1) == 1 ? pet::GrantSaveStatus::Existing : pet::GrantSaveStatus::DbError;
+}
+
+// 审计写失败补偿：逻辑删该未入账宠物并释放 grant_op_id，确保不留无账活跃宠且允许同 op_id 重试。
+bool CompensateGrantPet(PgConnSlot* save, long long ownerUid, long long petId, long long opId) {
+    std::lock_guard<std::mutex> g(save->Mutex());
+    PGresult* r = save->Query(
+        "UPDATE pets SET deleted_at=now(),status=0,grant_op_id=NULL,updated_at=now() "
+        "WHERE id=$1 AND owner_uid=$2 AND grant_op_id=$3 AND deleted_at IS NULL RETURNING id",
+        {std::to_string(petId), std::to_string(ownerUid), std::to_string(opId)});
+    if (!r) return false;
+    bool ok = (PQntuples(r) == 1);
+    PQclear(r);
+    return ok;
+}
+
 }  // namespace
 
 void RegisterPetModule(HttpServer& http, Database& db, ServerClock& clock) {
@@ -350,27 +416,41 @@ void RegisterPetModule(HttpServer& http, Database& db, ServerClock& clock) {
         auto* audit = db.Router().Route(DbRole::Audit);
         if (!save || !audit) return Err(fd, 503, "db unavailable");
 
-        // 先在 Save 校验配额并落宠（防止 64 上限拦截时污染不可变审计账），再写 economic_audit_log（domain=3）
-        PetRecord created;
-        int rc = InsertPetWithCap(save, uid, name, speciesId, attrs, created);
-        if (rc == 0) return Err(fd, 400, "active pet limit reached (max 64)");
-        if (rc < 0) return Err(fd, 500, "db error");
+        // 按 (owner_uid, grant_op_id) 幂等落宠；写审计失败则立即补偿逻辑删并清空 grant_op_id，绝不留无账活跃宠
+        auto gr = pet::ExecutePetGrant(
+            [&](PetRecord& out) {
+                return InsertOrFindGrantPet(save, uid, opId, name, speciesId, attrs, out);
+            },
+            [&](const PetRecord& created) {
+                const uint64_t tick = clock.NowTick();
+                std::string auditPayload = "{\"action\":\"pet_grant\",\"pet_id\":" + std::to_string(created.id) +
+                                           ",\"species_id\":" + Q(speciesId) + ",\"name\":" + Q(name) + "}";
+                std::lock_guard<std::mutex> g(audit->Mutex());
+                PGresult* ar = audit->Query(
+                    "INSERT INTO economic_audit_log(tick,op_id,account_id,domain,delta_amount,"
+                    "item_template_id,world_side_effect,payload) "
+                    "VALUES($1,$2,$3,3,$4,$5,FALSE,$6::jsonb) "
+                    "ON CONFLICT (tick,op_id) DO NOTHING RETURNING audit_id",
+                    {std::to_string(tick), std::to_string(opId), std::to_string(uid),
+                     std::to_string(deltaAmount), std::to_string(itemTemplateId), auditPayload});
+                if (!ar) return false;
+                PQclear(ar);
+                return true;
+            },
+            [&](long long petId) { return CompensateGrantPet(save, uid, petId, opId); });
 
-        const uint64_t tick = clock.NowTick();
-        std::string auditPayload = "{\"action\":\"pet_grant\",\"pet_id\":" + std::to_string(created.id) +
-                                   ",\"species_id\":" + Q(speciesId) + ",\"name\":" + Q(name) + "}";
-        {
-            std::lock_guard<std::mutex> g(audit->Mutex());
-            PGresult* ar = audit->Query(
-                "INSERT INTO economic_audit_log(tick,op_id,account_id,domain,delta_amount,"
-                "item_template_id,world_side_effect,payload) "
-                "VALUES($1,$2,$3,3,$4,$5,FALSE,$6::jsonb) "
-                "ON CONFLICT (tick,op_id) DO NOTHING RETURNING audit_id",
-                {std::to_string(tick), std::to_string(opId), std::to_string(uid),
-                 std::to_string(deltaAmount), std::to_string(itemTemplateId), auditPayload});
-            if (!ar) return Err(fd, 500, "audit db error");
-            PQclear(ar);
+        if (gr.outcome == pet::GrantOutcome::CapReached)
+            return Err(fd, 400, "active pet limit reached (max 64)");
+        if (gr.outcome == pet::GrantOutcome::SaveError)
+            return Err(fd, 500, "db error");
+        if (gr.outcome == pet::GrantOutcome::AuditError) {
+            return Reply(fd, 500, std::string("{\"error\":\"audit db error\",\"compensated\":") +
+                                      (gr.compensated ? "true}" : "false}"));
         }
-        Reply(fd, 200, PetJson(created, static_cast<long long>(std::time(nullptr))));
+        std::string body = PetJson(gr.pet, static_cast<long long>(std::time(nullptr)));
+        body.pop_back();
+        body += ",\"idempotent\":";
+        body += (gr.outcome == pet::GrantOutcome::IdempotentReplay ? "true}" : "false}");
+        Reply(fd, 200, body);
     }, Policy::Service);
 }

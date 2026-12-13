@@ -140,4 +140,42 @@ inline GrowthInfo ComputeGrowth(const PetRecord& p, long long nowEpoch) {
     return g;
 }
 
+enum class GrantSaveStatus { Inserted, Existing, CapReached, DbError };
+
+enum class GrantOutcome { Created, IdempotentReplay, CapReached, SaveError, AuditError };
+
+struct GrantResult {
+    GrantOutcome outcome = GrantOutcome::SaveError;
+    PetRecord pet;
+    bool compensated = false;
+};
+
+// 内部发放状态机（零 DB 依赖，生产与单测共用）：
+// 1. Save 侧按 (owner_uid, grant_op_id) 幂等查询或原子落宠；命中已有记录直接返回同 pet_id 不双发、不重写审计。
+// 2. 仅新落宠时写 Audit；若写 Audit 失败，立即在 Save 补偿逻辑删并清空 grant_op_id（不留无账活跃宠，允许同 op_id 安全重试）。
+template <typename SaveFn, typename AuditFn, typename CompensateFn>
+inline GrantResult ExecutePetGrant(SaveFn&& saveOrFind, AuditFn&& writeAudit, CompensateFn&& compensate) {
+    GrantResult res;
+    GrantSaveStatus st = saveOrFind(res.pet);
+    if (st == GrantSaveStatus::Existing) {
+        res.outcome = GrantOutcome::IdempotentReplay;
+        return res;
+    }
+    if (st == GrantSaveStatus::CapReached) {
+        res.outcome = GrantOutcome::CapReached;
+        return res;
+    }
+    if (st != GrantSaveStatus::Inserted) {
+        res.outcome = GrantOutcome::SaveError;
+        return res;
+    }
+    if (!writeAudit(res.pet)) {
+        res.compensated = compensate(res.pet.id);
+        res.outcome = GrantOutcome::AuditError;
+        return res;
+    }
+    res.outcome = GrantOutcome::Created;
+    return res;
+}
+
 }  // namespace pet

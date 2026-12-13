@@ -235,10 +235,13 @@ CREATE TABLE IF NOT EXISTS pets (
     attrs       JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (octet_length(attrs::text) <= 4096),
     acquired_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    grant_op_id BIGINT,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at  TIMESTAMPTZ
 );
+ALTER TABLE pets ADD COLUMN IF NOT EXISTS grant_op_id BIGINT;
 CREATE INDEX IF NOT EXISTS idx_pets_owner_active ON pets (owner_uid, id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pets_grant_op ON pets (owner_uid, grant_op_id) WHERE grant_op_id IS NOT NULL;
 -- 建筑只存一张主表：构件紧凑编入 parts_blob，chunk 登记/clip 盒为内存索引 BuildingIndex 现算不落库。
 CREATE TABLE IF NOT EXISTS buildings (
     id              BIGINT PRIMARY KEY,

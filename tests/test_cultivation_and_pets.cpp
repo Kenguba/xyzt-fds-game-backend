@@ -1,6 +1,7 @@
 #include <cassert>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "db/Database.h"
 #include "modules/account/AccountModule.h"
@@ -132,11 +133,88 @@ static void TestUsersRouteCoexistence() {
     std::cout << "[PASS] TestUsersRouteCoexistence (/api/users/<uid>/pets & /results coexist cleanly)\n";
 }
 
+static void TestPetGrantIdempotencyAndCompensation() {
+    struct FakeRow { pet::PetRecord rec; long long grantOpId = 0; bool deleted = false; };
+    std::vector<FakeRow> rows;
+    long long nextId = 100;
+    int auditWrites = 0;
+    bool failAudit = false;
+
+    auto runGrant = [&](long long uid, long long opId) {
+        return pet::ExecutePetGrant(
+            [&](pet::PetRecord& out) -> pet::GrantSaveStatus {
+                for (auto& r : rows) {
+                    if (r.rec.ownerUid == uid && r.grantOpId == opId) {
+                        out = r.rec;
+                        return pet::GrantSaveStatus::Existing;
+                    }
+                }
+                int active = 0;
+                for (const auto& r : rows)
+                    if (r.rec.ownerUid == uid && !r.deleted) ++active;
+                if (active >= pet::kMaxActivePets) return pet::GrantSaveStatus::CapReached;
+                FakeRow fr;
+                fr.rec.id = ++nextId;
+                fr.rec.ownerUid = uid;
+                fr.rec.name = "小老虎";
+                fr.rec.speciesId = "tiger";
+                fr.grantOpId = opId;
+                rows.push_back(fr);
+                out = fr.rec;
+                return pet::GrantSaveStatus::Inserted;
+            },
+            [&](const pet::PetRecord&) -> bool {
+                if (failAudit) return false;
+                ++auditWrites;
+                return true;
+            },
+            [&](long long petId) -> bool {
+                for (auto& r : rows) {
+                    if (r.rec.id == petId && r.rec.ownerUid == uid && r.grantOpId == opId && !r.deleted) {
+                        r.deleted = true;
+                        r.grantOpId = 0;  // 模拟 grant_op_id = NULL 释放幂等槽
+                        return true;
+                    }
+                }
+                return false;
+            });
+    };
+
+    // 1. 首次发放成功
+    auto r1 = runGrant(100017, 9001);
+    assert(r1.outcome == pet::GrantOutcome::Created && r1.pet.id == 101 && auditWrites == 1);
+
+    // 2. 同 op_id 重放返回同一 pet_id，不双发、不重写审计
+    auto r2 = runGrant(100017, 9001);
+    assert(r2.outcome == pet::GrantOutcome::IdempotentReplay && r2.pet.id == 101 && auditWrites == 1);
+
+    // 3. 用户正常逻辑删该宠（保留 grant_op_id）后旧 op_id 过期重放，不重新发新宠
+    rows[0].deleted = true;
+    auto r3 = runGrant(100017, 9001);
+    assert(r3.outcome == pet::GrantOutcome::IdempotentReplay && r3.pet.id == 101 && auditWrites == 1);
+
+    // 4. 审计写失败 -> 立即补偿逻辑删并清空 grant_op_id，活跃无账宠为 0；恢复后同 op_id 重试成功
+    failAudit = true;
+    auto r4 = runGrant(100017, 9002);
+    assert(r4.outcome == pet::GrantOutcome::AuditError && r4.compensated && auditWrites == 1);
+    int activeAfterFail = 0;
+    for (const auto& r : rows) if (!r.deleted) ++activeAfterFail;
+    assert(activeAfterFail == 0);
+
+    failAudit = false;
+    auto r5 = runGrant(100017, 9002);
+    assert(r5.outcome == pet::GrantOutcome::Created && r5.pet.id == 103 && auditWrites == 2);
+    auto r6 = runGrant(100017, 9002);
+    assert(r6.outcome == pet::GrantOutcome::IdempotentReplay && r6.pet.id == 103 && auditWrites == 2);
+    std::cout << "[PASS] TestPetGrantIdempotencyAndCompensation (replay same pet_id, audit-fail compensate & retry)\n";
+}
+
 int main() {
     TestCultivationFragmentedVsSingleBitExact();
     TestCultivationCapsAndBreakthrough();
     TestPetRulesAndTigerCap();
     TestUsersRouteCoexistence();
-    std::cout << "ALL 4 BATCH-2 UNIT TEST GROUPS PASSED!\n";
+    TestPetGrantIdempotencyAndCompensation();
+    std::cout << "ALL 5 BATCH-2 UNIT TEST GROUPS PASSED!\n";
     return 0;
 }
