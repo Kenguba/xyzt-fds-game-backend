@@ -286,7 +286,7 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
               "INSERT INTO chunk_quotas(uid,max_chunks,used_chunks) VALUES($1,$2,$3) "
               "ON CONFLICT(uid) DO UPDATE SET used_chunks=chunk_quotas.used_chunks+$3, updated_at=now()",
               {std::to_string(me.uid), std::to_string(quota > 0 ? quota : 1000000), std::to_string(w * d)});
-          if (meta->EndTx(ok ? 0 : -1) != 0) ok = false;
+          if (meta->EndTx(ok ? 1 : 0) != (ok ? 1 : 0)) ok = false;
         }
       }
       if (!ok) { LoadSlotsFromDb(*st, db); return Err(fd, 503, "db_write_failed"); }
@@ -428,7 +428,7 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
               "INSERT INTO slot_op_dedup(map_id,uid,op_id,result_rev) VALUES($1,$2,$3,$4)",
               {std::to_string(req.map_id), std::to_string(req.actor_uid), req.op_id,
                std::to_string(res.rev)});
-        if (meta->EndTx(ok ? 0 : -1) != 0) ok = false;
+        if (meta->EndTx(ok ? 1 : 0) != (ok ? 1 : 0)) ok = false;
       }
       if (!ok) {  // 审查修：落库失败以 DB 为准回滚内存，绝不假装已存；删原 SLT3 覆盖 ChunkStore 混写
         LoadSlotsFromDb(*st, db);
