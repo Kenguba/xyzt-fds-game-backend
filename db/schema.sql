@@ -263,3 +263,13 @@ CREATE TABLE IF NOT EXISTS buildings (
 );
 CREATE INDEX IF NOT EXISTS idx_buildings_owner ON buildings (owner_uid) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_buildings_map_active ON buildings (map_id) WHERE deleted_at IS NULL;
+
+-- Batch 3A 复用型模型模板（归 DbRole::Meta，仅 template_id > 0 共享资产使用；template_id=0 自定义建筑直接复用 buildings.parts_blob）
+CREATE TABLE IF NOT EXISTS model_templates (
+    template_id    INTEGER PRIMARY KEY CHECK (template_id > 0),
+    version        INTEGER NOT NULL DEFAULT 1,
+    root_side_mm   BIGINT NOT NULL CHECK (root_side_mm > 0),
+    cube_tree_blob BYTEA NOT NULL,
+    tree_hash      BYTEA NOT NULL,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
