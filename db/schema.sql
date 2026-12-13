@@ -273,3 +273,16 @@ CREATE TABLE IF NOT EXISTS model_templates (
     tree_hash      BYTEA NOT NULL,
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS model_assets(
+ template_id INTEGER NOT NULL CHECK(template_id>0),
+ lod SMALLINT NOT NULL DEFAULT 0 CHECK(lod BETWEEN 0 AND 3),
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),
+ sha256 CHAR(64) NOT NULL CHECK(sha256 ~ '^[0-9a-f]{64}$'),
+ size_bytes BIGINT NOT NULL CHECK(size_bytes>0 AND size_bytes<=16777216),
+ format TEXT NOT NULL CHECK(format IN('glb','gltf','ktx2','png','webp','bin','json')),
+ url_path TEXT NOT NULL,
+ deps_json TEXT NOT NULL DEFAULT '[]',
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ PRIMARY KEY(template_id,lod)
+);

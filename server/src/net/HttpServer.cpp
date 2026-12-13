@@ -31,24 +31,36 @@ static bool SendAll(int fd, std::string_view data) {
     return true;
 }
 
-void HttpReply(int fd, int code, const char* contentType, const std::string& body) {
-    const char* reason = code == 200 ? "OK" : code == 204 ? "No Content" :
-        code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" :
-        code == 403 ? "Forbidden" : code == 404 ? "Not Found" :
-        code == 408 ? "Request Timeout" : code == 409 ? "Conflict" :
-        code == 413 ? "Payload Too Large" : code == 429 ? "Too Many Requests" :
-        code == 500 ? "Internal Server Error" :
-        code == 503 ? "Service Unavailable" : "OK";
-    char head[512];
-    int hn = std::snprintf(head, sizeof(head),
-        "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
-        "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
-        "Access-Control-Allow-Headers: Authorization, Content-Type, X-Service-Token\r\n"
-        "Access-Control-Max-Age: 86400\r\nConnection: close\r\n\r\n",
-        code, reason, contentType, body.size());
-    SendAll(fd, std::string_view(head, (size_t)hn));
-    SendAll(fd, body);
+void HttpReplyEx(int fd,int c,const char* ct,const std::string& b,std::string_view ex){
+  const char* rs=c==200?"OK":c==204?"No Content":c==304?"Not Modified":c==400?"Bad Request":
+    c==401?"Unauthorized":c==403?"Forbidden":c==404?"Not Found":c==408?"Request Timeout":
+    c==409?"Conflict":c==413?"Payload Too Large":c==429?"Too Many Requests":
+    c==500?"Internal Server Error":c==503?"Service Unavailable":"OK";
+  char h[768];
+  int n=std::snprintf(h,sizeof(h),"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
+    "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
+    "Access-Control-Allow-Headers: Authorization, Content-Type, X-Service-Token, If-None-Match\r\n"
+    "Access-Control-Expose-Headers: ETag\r\nAccess-Control-Max-Age: 86400\r\n%.*sConnection: close\r\n\r\n",
+    c,rs,ct,b.size(),(int)ex.size(),ex.data());
+  SendAll(fd,{h,(size_t)n});
+  if(c!=304&&!b.empty())SendAll(fd,b);
+}
+void HttpReply(int fd,int c,const char* ct,const std::string& b){HttpReplyEx(fd,c,ct,b,"");}
+bool HttpStreamFile(int fd,const std::string& p,const char* ct,std::string_view ex,uint64_t maxB){
+  std::ifstream f(p,std::ios::binary|std::ios::ate);
+  if(!f)return false;
+  auto sz=(uint64_t)f.tellg();
+  if(!sz||sz>maxB)return false;
+  f.seekg(0);
+  timeval tv{30,0};::setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
+  char h[768];
+  int n=std::snprintf(h,sizeof(h),"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %llu\r\n"
+    "Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: ETag\r\n%.*sConnection: close\r\n\r\n",
+    ct,(unsigned long long)sz,(int)ex.size(),ex.data());
+  if(!SendAll(fd,{h,(size_t)n}))return true;
+  char buf[65536];
+  while(f){f.read(buf,sizeof(buf));auto g=f.gcount();if(g>0&&!SendAll(fd,{buf,(size_t)g}))return true;}
+  return true;
 }
 
 static std::string ReadFile(const std::string& path) {

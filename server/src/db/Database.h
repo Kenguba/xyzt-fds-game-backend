@@ -24,6 +24,8 @@ struct AccountRecord {
 };
 
 // 一场战绩（落 saves slot=1 的 data JSONB {"results":[...]}）
+struct ModelAssetRecord{int templateId=0,lod=0,version=1;std::string sha256,format,urlPath,depsJson;long long sizeBytes=0;};
+
 struct RaceResult {
     std::string raceIdJson;  // race_id 的 JSON 原样（数字或带引号字符串），按它幂等
     int rank = 0, lapsDone = 0, collisions = 0;
@@ -76,6 +78,9 @@ public:
     // 战绩：Account 验状态 + Save 幂等追加；查询直查 Save 倒序最近 50
     int AddRaceResult(long long uid, const RaceResult& r);  // 0=未落库（注销中/存档已逻辑删）
     bool GetRaceResults(long long uid, std::vector<RaceResult>& out);
+    bool UpsertModelAsset(const ModelAssetRecord& a);
+    bool ListModelAssets(const std::vector<int>& tids,int lod,std::vector<ModelAssetRecord>& out);
+    bool ListParcelTemplateIds(int mid,long long x0,long long x1,long long z0,long long z1,std::vector<int>& out);
     bool Stats(long long& accounts, long long& results);    // 两趟：Account 计数 + Save 战绩求和
 
 private:

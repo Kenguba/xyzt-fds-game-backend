@@ -590,3 +590,37 @@ bool Database::Stats(long long& accounts, long long& results) {
     }
     return true;
 }
+
+bool Database::UpsertModelAsset(const ModelAssetRecord&a){
+ auto*s=router_.Route(DbRole::Meta);if(!s)return false;
+ auto T=[](auto v){return std::to_string(v);};
+ std::lock_guard<std::mutex>g(s->Mutex());
+ return s->ExecOk("INSERT INTO model_assets(template_id,lod,version,sha256,size_bytes,format,url_path,deps_json)"
+  "VALUES($1,$2,$3,$4,$5,$6,$7,$8)ON CONFLICT(template_id,lod)DO UPDATE SET version=EXCLUDED.version,"
+  "sha256=EXCLUDED.sha256,size_bytes=EXCLUDED.size_bytes,format=EXCLUDED.format,url_path=EXCLUDED.url_path,"
+  "deps_json=EXCLUDED.deps_json,updated_at=now()",
+  {T(a.templateId),T(a.lod),T(a.version),a.sha256,T(a.sizeBytes),a.format,a.urlPath,a.depsJson});
+}
+bool Database::ListModelAssets(const std::vector<int>&t,int lod,std::vector<ModelAssetRecord>&o){
+ o.clear();if(t.empty())return true;
+ auto*s=router_.Route(DbRole::Meta);if(!s)return false;
+ std::string a="{";for(size_t i=0;i<t.size()&&i<128;++i){if(i)a+=',';a+=std::to_string(t[i]);}a+='}';
+ std::lock_guard<std::mutex>g(s->Mutex());
+ PGresult*r=s->Query("SELECT template_id,lod,version,sha256,size_bytes,format,url_path,deps_json "
+  "FROM model_assets WHERE lod=$1 AND template_id=ANY($2::int[])ORDER BY template_id ASC LIMIT 128",{std::to_string(lod),a});
+ if(!r)return false;
+ auto G=[&](int i,int c){return PQgetvalue(r,i,c);};
+ for(int i=0;i<PQntuples(r);++i)o.push_back({std::atoi(G(i,0)),std::atoi(G(i,1)),std::atoi(G(i,2)),G(i,3),G(i,5),G(i,6),G(i,7),std::atoll(G(i,4))});
+ PQclear(r);return true;
+}
+bool Database::ListParcelTemplateIds(int m,long long x0,long long x1,long long z0,long long z1,std::vector<int>&o){
+ o.clear();auto*s=router_.Route(DbRole::Meta);if(!s)return false;
+ auto T=[](auto v){return std::to_string(v);};
+ std::lock_guard<std::mutex>g(s->Mutex());
+ PGresult*r=s->Query("SELECT DISTINCT template_id FROM buildings WHERE deleted_at IS NULL AND map_id=$1 "
+  "AND template_id>0 AND anchor_x_mm BETWEEN $2 AND $3 AND anchor_z_mm BETWEEN $4 AND $5 ORDER BY template_id ASC LIMIT 128",
+  {T(m),T(x0),T(x1),T(z0),T(z1)});
+ if(!r)return false;
+ for(int i=0;i<PQntuples(r);++i)o.push_back(std::atoi(PQgetvalue(r,i,0)));
+ PQclear(r);return true;
+}
