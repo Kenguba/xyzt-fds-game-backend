@@ -27,6 +27,7 @@ constexpr size_t kMaxBuildingsPerChunk = 256;
 struct BuildingEntry {
     int64_t id = 0;
     int32_t map_id = 0;
+    uint16_t face_id = 0;       // 0..3，防跨面 overlap 串面
     int64_t owner_uid = 0;
     int64_t group_id = 0;       // > 0 表示地标分段（64 Chunk 上限），0 表示普通建筑（16 Chunk 上限）
     int32_t template_id = 0;    // 0 = 自定义 parts_blob，> 0 = 复用 model_templates
@@ -60,7 +61,8 @@ struct MapChunkIdHash {
 // 计算世界 AABB 覆盖的全部 3D ChunkKey（升序去重）及 2D (cx, cz) 柱面覆盖数
 inline bool ComputeFootprintChunks(const core::AabbMm& box,
                                    int32_t& out_2d_cols,
-                                   std::vector<uint64_t>& out_chunks) {
+                                   std::vector<uint64_t>& out_chunks,
+                                   uint16_t face_id = 0) {
     out_chunks.clear();
     out_2d_cols = 0;
     const int64_t cx0 = core::detail::FloorDiv64000(box.min_x);
@@ -88,7 +90,7 @@ inline bool ComputeFootprintChunks(const core::AabbMm& box,
         for (int64_t y = cy0; y <= cy1; ++y) {
             for (int64_t z = cz0; z <= cz1; ++z) {
                 uint64_t ck = 0;
-                if (!core::MakeChunkKey(0, 0, static_cast<int32_t>(x),
+                if (!core::MakeChunkKey(0, face_id, static_cast<int32_t>(x),
                                         static_cast<int32_t>(y), static_cast<int32_t>(z), ck)) {
                     return false;
                 }
@@ -109,7 +111,7 @@ public:
         entry.world_aabb = core::ComputeTreeWorldAabb(entry.tf, entry.tree);
 
         int32_t cols2d = 0;
-        if (!ComputeFootprintChunks(entry.world_aabb, cols2d, entry.covered_chunks)) {
+        if (!ComputeFootprintChunks(entry.world_aabb, cols2d, entry.covered_chunks, entry.face_id)) {
             err = "building_footprint_out_of_bounds";
             return false;
         }
@@ -120,7 +122,7 @@ public:
         }
 
         uint64_t homeCk = 0, dummyLocal = 0;
-        if (!core::WorldMmToChunkAndLocal(0, 0, entry.tf.anchor_x_mm, entry.tf.anchor_y_mm,
+        if (!core::WorldMmToChunkAndLocal(0, entry.face_id, entry.tf.anchor_x_mm, entry.tf.anchor_y_mm,
                                           entry.tf.anchor_z_mm, homeCk, dummyLocal)) {
             err = "anchor_out_of_bounds";
             return false;
@@ -186,7 +188,8 @@ public:
     core::ContactResult SweepDynamicBox(uint64_t tick, int32_t mapId,
                                         uint64_t dynId, uint8_t dynLayer, uint32_t dynMask,
                                         const core::Vec3Mm& start, const core::Vec3Mm& end,
-                                        const core::Vec3Mm& dynHalf) const {
+                                        const core::Vec3Mm& dynHalf,
+                                        uint16_t faceId = 0) const {
         core::ContactResult best;
         best.tick = tick;
         best.entity_a = dynId;
@@ -201,7 +204,7 @@ public:
         };
         int32_t cols2d = 0;
         std::vector<uint64_t> chunks;
-        if (!ComputeFootprintChunks(swept, cols2d, chunks)) return best;
+        if (!ComputeFootprintChunks(swept, cols2d, chunks, faceId)) return best;
 
         std::lock_guard<std::mutex> lk(mu_);
         std::vector<int64_t> candIds;

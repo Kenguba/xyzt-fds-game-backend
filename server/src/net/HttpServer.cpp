@@ -38,7 +38,7 @@ void HttpReplyEx(int fd,int c,const char* ct,const std::string& b,std::string_vi
     c==500?"Internal Server Error":c==503?"Service Unavailable":"OK";
   char h[768];
   int n=std::snprintf(h,sizeof(h),"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
-    "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
+    "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS\r\n"
     "Access-Control-Allow-Headers: Authorization, Content-Type, X-Service-Token, If-None-Match\r\n"
     "Access-Control-Expose-Headers: ETag\r\nAccess-Control-Max-Age: 86400\r\n%.*sConnection: close\r\n\r\n",
     c,rs,ct,b.size(),(int)ex.size(),ex.data());

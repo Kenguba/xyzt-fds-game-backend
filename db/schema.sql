@@ -343,3 +343,40 @@ CREATE TABLE IF NOT EXISTS slot_op_dedup (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (map_id, uid, op_id)
 );
+
+ALTER TABLE buildings ADD COLUMN IF NOT EXISTS face_id SMALLINT NOT NULL DEFAULT 0 CHECK (face_id BETWEEN 0 AND 3);
+CREATE TABLE IF NOT EXISTS world_entities (
+ map_id INT NOT NULL DEFAULT 1,
+ chunk_key BIGINT NOT NULL CHECK (chunk_key>=0),
+ entity_id BIGINT NOT NULL CHECK (entity_id>0),
+ entity_type SMALLINT NOT NULL CHECK (entity_type BETWEEN 1 AND 5),
+ parent_id BIGINT NOT NULL DEFAULT 0 CHECK (parent_id>=0),
+ local_slot INT NOT NULL DEFAULT 0 CHECK (local_slot>=0),
+ local_x_mm INT NOT NULL DEFAULT 0 CHECK (local_x_mm BETWEEN 0 AND 63999),
+ local_y_mm INT NOT NULL DEFAULT 0 CHECK (local_y_mm BETWEEN -2097152000 AND 2097152000),
+ local_z_mm INT NOT NULL DEFAULT 0 CHECK (local_z_mm BETWEEN 0 AND 63999),
+ template_id INT NOT NULL DEFAULT 0 CHECK (template_id>=0),
+ yaw_u8 SMALLINT NOT NULL DEFAULT 0 CHECK (yaw_u8 BETWEEN 0 AND 255),
+ scale_u8 SMALLINT NOT NULL DEFAULT 100 CHECK (scale_u8 BETWEEN 1 AND 255),
+ state_flags INT NOT NULL DEFAULT 0 CHECK (state_flags>=0),
+ hp_permille SMALLINT NOT NULL DEFAULT 1000 CHECK (hp_permille BETWEEN 0 AND 1000),
+ owner_uid BIGINT NOT NULL DEFAULT 0,
+ epoch BIGINT NOT NULL DEFAULT 1 CHECK (epoch>=1),
+ rev BIGINT NOT NULL DEFAULT 1 CHECK (rev>=1),
+ updated_tick BIGINT NOT NULL DEFAULT 0 CHECK (updated_tick>=0),
+ meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+ PRIMARY KEY (map_id,chunk_key,entity_id,entity_type)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_we_building_slot ON world_entities(map_id,chunk_key,local_slot) WHERE entity_type=1 AND (state_flags&8)=0;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_we_brick_slot ON world_entities(map_id,parent_id,local_slot) WHERE entity_type=3 AND (state_flags&8)=0;
+CREATE INDEX IF NOT EXISTS idx_we_overlap_parent ON world_entities(map_id,parent_id) WHERE entity_type=5;
+CREATE INDEX IF NOT EXISTS idx_we_parent_children ON world_entities(map_id,parent_id,entity_type) WHERE parent_id>0 AND entity_type IN(2,3,4);
+CREATE TABLE IF NOT EXISTS repair_recipes (
+ recipe_id BIGSERIAL PRIMARY KEY,
+ template_id INT NOT NULL CHECK (template_id>0),
+ version INT NOT NULL DEFAULT 1 CHECK (version>0),
+ sha256 CHAR(64) NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+ recipe_json JSONB NOT NULL,
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ UNIQUE(template_id,version)
+);
