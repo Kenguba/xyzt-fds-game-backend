@@ -16,14 +16,13 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
-const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,1,3500);cam.position.set(-40,540,820);
+const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,2,2600);cam.position.set(-40,540,820);
 const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
 const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.49;ctl.minDistance=15;ctl.maxDistance=2200;ctl.target.set(-40,0,-10);
 scene.add(new THREE.HemisphereLight(0xffffff,0x557755,1.15));
 const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200);scene.add(sun);
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,1800),new THREE.MeshStandardMaterial({color:0x6f9e5f}));
 ground.rotation.x=-Math.PI/2;ground.position.set(-40,-.35,-10);scene.add(ground);
-const grid=new THREE.GridHelper(2000,20,0xffffff,0x9db4dd);grid.material.transparent=true;grid.material.opacity=.22;grid.material.depthWrite=false;grid.position.y=.02;grid.renderOrder=1;scene.add(grid);
 ren.setAnimationLoop(()=>{ctl.update();ren.render(scene,cam);});
 async function api(path,opt={},tries=1/0){for(let n=1;;n++){let r;try{r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000)});}catch(e){if(n>=tries)throw e;st.textContent=`网络重试中（第${n}次）…`;await new Promise(r=>setTimeout(r,3000));continue;}
  if(r.status===429){if(n>=tries)return r;st.textContent='后端限流，等待重试…';await new Promise(r=>setTimeout(r,3000));continue;}
@@ -67,13 +66,13 @@ function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1
  // 门廊：小坡顶+两柱
  pushGeo('roof'+ri,ROOF[ri],prism(3.2,0.9,1.8),hx,3.1,hz+bd/2+0.8);
  for(const s of[-1,1])pushGeo('trim',0xffffff,new THREE.CylinderGeometry(0.09,0.09,3.1,6),hx+s*1.35,1.55,hz+bd/2+1.45);
- pushGeo('door',0x5a4030,new THREE.BoxGeometry(1.2,2.3,0.1),hx,1.15,hz+bd/2+0.04);
+ pushGeo('door',0x5a4030,new THREE.BoxGeometry(1.2,2.3,0.18),hx,1.15,hz+bd/2+0.08);
  const cols=Math.max(2,Math.min(4,Math.round(bw/3.4)));
  for(let f=0;f<2;f++)for(let c=0;c<cols;c++){
   const wx=hx-bw/2+(c+0.5)*(bw/cols);if(f==0&&Math.abs(wx-hx)<1.1)continue;
   if(b.template_id==1011&&f==0)continue;
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.08),wx,1.9+f*3.1,hz+bd/2+0.03);
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.08),wx,1.9+f*3.1,hz-bd/2-0.03);}
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.16),wx,1.9+f*3.1,hz+bd/2+0.07);
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.16),wx,1.9+f*3.1,hz-bd/2-0.07);}
  // 绿篱围前院两侧+正面留车道口
  pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x-w/2+0.3,0.42,z);
  pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x+w/2-0.3,0.42,z);
@@ -84,10 +83,10 @@ function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1
   pushGeo('trunk',0x6b4a34,new THREE.CylinderGeometry(0.14,0.2,th,6),tx,th/2,tz);
   pushGeo('leaf',0x5d9153,new THREE.SphereGeometry(1.5+((b.id+t)%2)*0.4,7,5),tx,th+1.2,tz);}
  if(b.template_id==1011){ // enterable 店面：玻璃带+雨棚+门前停车位标线
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(bw*0.86,2.4,0.08),hx,1.3,hz+bd/2+0.03);
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(bw*0.86,2.4,0.16),hx,1.3,hz+bd/2+0.07);
   pushGeo('awn'+(b.id%3),[0xb85450,0x4a7a8c,0x6a8c5a][b.id%3],new THREE.BoxGeometry(bw*0.92,0.12,1.6),hx,2.75,hz+bd/2+0.8);
   for(let i=0;i<3;i++)pushGeo('trim',0xffffff,new THREE.BoxGeometry(0.14,0.18,d*0.3),x+w*0.24+i*Math.max(w*0.1,1.6),0.30,z+d*0.32);}
- const hit=new THREE.Mesh(new THREE.BoxGeometry(w,Math.max(h,wallH+roofH),d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false}));
+ const hit=new THREE.Mesh(new THREE.BoxGeometry(w,Math.max(h,wallH+roofH),d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false,visible:false}));
  hit.position.set(x,Math.max(h,wallH+roofH)/2,z);hit.userData.b=b;scene.add(hit);pick.push(hit);}
 
 // ===== 静态场景层：参数提取自前端现行页源码（R35/R36）=====
@@ -207,7 +206,7 @@ function buildStatic(){
    pushGeo('wheel',0x1a1a1a,new THREE.CylinderGeometry(0.34,0.34,0.24,8),vx+ox*(ns?0.85:1.5),0.34,vz+oz*(ns?1.5:0.85));});
 }
 function finishHouses(){for(const{color,geos}of procGroups.values()){
- const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));scene.add(m);}procGroups.clear();}
+ const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color}));m.frustumCulled=false;scene.add(m);}procGroups.clear();}
 function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse(b);return;}
  const{w,h,d}=dims(b);
  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:0xb8c7e0,transparent:true,opacity:.85,depthWrite:false}));
@@ -228,7 +227,7 @@ await pool(assets,6,async a=>{
    const obj=gltf.scene.clone(true),box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
    const{w,h,d}=dims(b),k=Math.min(w/Math.max(size.x,.01),d/Math.max(size.z,.01));obj.scale.set(k,k,k);
    obj.position.set(b.anchor_x_mm/1000-ctr.x*k,-box.min.y*k,b.anchor_z_mm/1000-ctr.z*k);
-   obj.traverse(o=>o.userData.b=b);scene.add(obj);pick.push(obj);
+   obj.traverse(o=>{o.userData.b=b;const ms=Array.isArray(o.material)?o.material:o.material?[o.material]:[];for(const mt of ms){if(mt.opacity>=.95){mt.transparent=false;mt.depthWrite=true;}for(const k of['map','emissiveMap','roughnessMap','metalnessMap','normalMap'])if(mt[k]){mt[k].anisotropy=Math.min(8,ren.capabilities.getMaxAnisotropy());mt[k].needsUpdate=true;}}});scene.add(obj);pick.push(obj);
    const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);}}
  }catch(e){modelFail++;}
  modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
