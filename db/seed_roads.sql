@@ -47,7 +47,7 @@ x2_mm=EXCLUDED.x2_mm,z2_mm=EXCLUDED.z2_mm,width_mm=EXCLUDED.width_mm,yaw_mdeg=EX
 
 
 -- 横滨Y1/Y2加密路网id=41..52（走廊与新/既有建筑AABB及水体零重叠，42/43为地标塔两侧同街两段，
--- 52为西带中央街，47为北带塔间窄街）+高架id=53..55（53沿x=126m既有街上行匝道，54跨河/港桥，55港区下行匝道）
+-- 52为西带中央街，47为北带塔间窄街）+高架id=53..55（53沿x=126m既有街上行匝道，54跨河/港桥延至x=220m，55沿x=220m港区下行接#33）
 INSERT INTO road_segments(id,kind,x1_mm,z1_mm,x2_mm,z2_mm,width_mm,yaw_mdeg,y1_mm,y2_mm,pier_spacing_mm) VALUES
 (41,'core',-72000,91500,126000,91500,7000,0,0,0,0),
 (42,'core',6000,116250,126000,116250,6000,0,0,0,0),
@@ -62,8 +62,8 @@ INSERT INTO road_segments(id,kind,x1_mm,z1_mm,x2_mm,z2_mm,width_mm,yaw_mdeg,y1_m
 (51,'core',-180000,52000,-140000,52000,7500,0,0,0,0),
 (52,'core',-161000,-40000,-161000,140000,5000,90000,0,0,0),
 (53,'ramp',126000,-44000,126000,26000,9000,90000,0,12000,18000),
-(54,'elevated_bridge',126000,26000,198000,26000,10000,0,12000,12000,24000),
-(55,'ramp',198000,26000,198000,86000,9000,90000,12000,0,18000)
+(54,'elevated_bridge',126000,26000,220000,26000,10000,0,12000,12000,24000),
+(55,'ramp',220000,26000,220000,86000,9000,90000,12000,0,18000)
 ON CONFLICT(id) DO UPDATE SET map_id=0,kind=EXCLUDED.kind,x1_mm=EXCLUDED.x1_mm,z1_mm=EXCLUDED.z1_mm,
  x2_mm=EXCLUDED.x2_mm,z2_mm=EXCLUDED.z2_mm,width_mm=EXCLUDED.width_mm,yaw_mdeg=EXCLUDED.yaw_mdeg,
  y1_mm=EXCLUDED.y1_mm,y2_mm=EXCLUDED.y2_mm,deck_h_mm=1200,pier_spacing_mm=EXCLUDED.pier_spacing_mm,deleted_at=NULL;

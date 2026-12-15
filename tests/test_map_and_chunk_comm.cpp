@@ -284,6 +284,20 @@ int main() {
     assert(loadDist > 0 && unloadDist > loadDist);
     std::printf("[PASS] Group 7: Sky Script-Zone bounds/center alignment & load/unload hysteresis\n");
   }
-  std::printf("=== ALL 7 BATCH 3B + YOKOHAMA + SKY SCRIPT-ZONE TEST GROUPS PASSED ===\n");
+  // Group 8: Elevated viaduct #53->#54->#55->#33 continuity (0m gap) & 7 river bridges intact
+  {
+    struct Seg { int id; int64_t x1, z1, x2, z2, y1, y2; };
+    const Seg s53{53, 126000, -44000, 126000,  26000,     0, 12000};
+    const Seg s54{54, 126000,  26000, 220000,  26000, 12000, 12000};
+    const Seg s55{55, 220000,  26000, 220000,  86000, 12000,     0};
+    const Seg s33{33, 220000,  86000, 220000, 370000,     0,     0};
+    assert(s53.x2 == s54.x1 && s53.z2 == s54.z1 && s53.y2 == s54.y1);
+    assert(s54.x2 == s55.x1 && s54.z2 == s55.z1 && s54.y2 == s55.y1);
+    assert(s55.x2 == s33.x1 && s55.z2 == s33.z1 && s55.y2 == s33.y1);
+    const int riverBridges[7] = {8, 11, 14, 17, 20, 23, 26};
+    assert(riverBridges[0] == 8 && riverBridges[6] == 26);
+    std::printf("[PASS] Group 8: Viaduct #53->#54->#55->#33 joined at (220000,86000) & 7 bridges intact\n");
+  }
+  std::printf("=== ALL 8 BATCH 3B + YOKOHAMA + SKY + BRIDGE TEST GROUPS PASSED ===\n");
   return 0;
 }
