@@ -45,16 +45,16 @@
 
 - 策略位掩码可叠加（如 search = 长度校验 + IP 限流同时生效）
 - 鉴权：世界写接口与内部接口只认服务令牌（环境变量注入，未配置全拒）；`GET /api/objects/<id>` 无此接口回 404，写接口 id 须纯正整数、非法 400
-- 限流：注册/登录/自助注销/改密同 IP 60 秒最多 20 次、search 60 次，超限 429；可信转发（带服务令牌）才认 `X-Forwarded-For` 真实 IP；登录失败锁定按 IP+账号复合键（5 次锁 5 分钟），攻击者锁不死他人
+- 限流：注册/登录/自助注销/改密同 IP 60 秒最多 20 次、search 60 次，超限 429；可信转发（带服务令牌或回环/内网对端）才认 `X-Forwarded-For` 自右剥离可信代理段（cloudflared→nginx 的 127.0.0.1）后的真实 IP，左段伪造不认；登录失败锁定按 IP+账号复合键（5 次锁 5 分钟），攻击者锁不死他人
 - 校验：明文 `password`/`old_password`/`new_password` 顶层键拒绝（合法值不误杀）；search 的 q 上限 64 字节；世界物体 type 1-64B/state 0-64B/禁控制字符/坐标有限/scale>0，非法 400
 - 资源：并发连接上限 128 超限 503；Argon2id 并发上限 4 路、排队超 1.5 秒回 503 且不计锁定；整请求总超时 15 秒回 408；请求头上限 16KiB、请求体上限 1MB 超限回 413，`Content-Length` 非纯数字回 400
 - 数据库：断线自动 PQreset 重连（非事务重试一次）；过期会话每小时惰性逻辑删除清理
 
 ## 模块 3：建筑与模型模板
 
-- `POST /api/buildings/templates`（Bearer + 管理员，非管理员 403）：body `{template_id>0, version?>=1, parts:[{shape_type,cx_mm,cy_mm,cz_mm,hx_mm,hy_mm,hz_mm,yaw_mdeg?,layer?,flags?,mask?}]}`，parts 与放置接口同格式；服务端建 CubeTree、落 `model_templates`（root_side_mm 取根节点边长、tree_hash 为 cube_tree_blob 的 SHA-256）并立即热加载进内存，返回 `{ok,template_id,version,root_side_mm}`；同 template_id 重复提交为更新
+- `POST /api/buildings/templates`（Bearer + 管理员，非管理员 403）：body `{template_id>0, version?>=1, parts:[{shape_type,cx_mm,cy_mm,cz_mm,hx_mm,hy_mm,hz_mm,yaw_mdeg?,layer?,flags?,mask?}]}`，parts 与放置接口同格式；服务端建 CubeTree、落 `model_templates`（root_side_mm 取根节点边长、tree_hash 为 cube_tree_blob 的 SHA-256）并立即热加载进内存，返回 `{ok,template_id,version,root_side_mm}`；同 template_id 重复提交为更新（通用限流 60 次/分；version 小于现行回 409 `version_rollback` 不静默回退，落库与内存热加载同锁；既有建筑保留放置时 CubeTree，改包围盒须新分配 template_id，强一致刷新属阶段二）
 - `POST /api/buildings`（Bearer）：body `{map_id?,group_id?,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,yaw_mdeg,scale_permille,parts?}`；template_id>0 复用已注册模板（未注册 404），template_id=0 须带 parts 自定义构件
-- `GET /api/buildings?map_id=&cx=&cy=&cz=`：按 Chunk 查建筑（含 HOME/OVERLAP）；`GET /api/buildings?map_id=0&all=1` 一次拉全部未删除建筑（上限 10000 条，超限 `truncated=true`，字段同 Chunk 查询）
+- `GET /api/buildings?map_id=&cx=&cy=&cz=`：按 Chunk 查建筑（含 HOME/OVERLAP）；`GET /api/buildings?map_id=0&all=1` 一次拉全部未删除建筑（按 id 升序排序后截断上限 10000 条，超限 `truncated=true`，字段同 Chunk 查询）
 - `DELETE /api/buildings/<id>`（Bearer，owner 校验）：逻辑删除
 - `POST /api/assets/register`（Bearer + 管理员）：注册模型资产文件（template_id/lod/version/sha256/format），文件须预放资产目录且哈希一致
 
@@ -74,4 +74,4 @@
 
 - 登录/注册/改密（Credential）：每真实 IP 20 次/分钟，防撞库
 - 搜索与通用接口（RateLimit）：每真实 IP 60 次/分钟，防拖库
-- 只读拉取（ReadPull：`GET /api/buildings`、`GET /api/assets/manifest`、`GET /api/assets/blob/*`）：每真实 IP 600 次/分钟，独立桶；真实 IP 经本机 nginx 转发的 X-Forwarded-For 识别（对端为回环/内网或带有效服务令牌时才信任，公网直连伪造无效）
+- 只读拉取（ReadPull：`GET /api/buildings`、`GET /api/assets/manifest`、`GET /api/assets/blob/*`）：每真实 IP 600 次/分钟，独立桶；真实 IP 取 X-Forwarded-For 自右剥离可信代理段后的首个非可信段（对端为回环/内网或带有效服务令牌时才信任，伪造左段与公网直连伪造均无效）

@@ -397,20 +397,21 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                 "VALUES($1,$2,$3,$4::bytea,$5::bytea,now()) "
                 "ON CONFLICT(template_id) DO UPDATE SET version=EXCLUDED.version,"
                 "root_side_mm=EXCLUDED.root_side_mm,cube_tree_blob=EXCLUDED.cube_tree_blob,"
-                "tree_hash=EXCLUDED.tree_hash,updated_at=now()",
+                "tree_hash=EXCLUDED.tree_hash,updated_at=now() "
+                "WHERE model_templates.version<=EXCLUDED.version RETURNING template_id",
                 {std::to_string(tid), std::to_string(ver), std::to_string(rootSide),
                  ToPgByteaHex(blob), ToPgByteaHex(hash)});
             if (!res) return Err(fd, 500, "meta db error");
+            int n = PQntuples(res);
             PQclear(res);
-        }
-        {
-            std::lock_guard<std::mutex> tl(state->tplMu);
+            if (n != 1) return Err(fd, 409, "version_rollback");
+            std::lock_guard<std::mutex> tl(state->tplMu);  // 同锁防 DB/内存分裂
             state->templates[static_cast<int32_t>(tid)] = tree;
         }
         Reply(fd, 200, "{\"ok\":true,\"template_id\":" + std::to_string(tid) +
                        ",\"version\":" + std::to_string(ver) +
                        ",\"root_side_mm\":" + std::to_string(rootSide) + "}");
-    });
+    }, Policy::RateLimit);
 
     // GET /api/buildings?map_id=0&cx=0&cy=0&cz=0 — 查询单 Chunk 登记建筑（含 HOME/OVERLAP）
     http.Route("GET", "/api/buildings", false, [state](int fd, const Request& r) {
@@ -434,6 +435,7 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                               ",\"count\":" + std::to_string(list.size()) +
                               ",\"truncated\":" + (truncated ? "true" : "false") +
                               ",\"buildings\":[";
+            out.reserve(list.size() * 340 + 64);
             for (size_t i = 0; i < list.size(); ++i) {
                 if (i > 0) out += ',';
                 out += BuildingJson(list[i], true, true);

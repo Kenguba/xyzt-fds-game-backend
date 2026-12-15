@@ -35,7 +35,7 @@ struct Request {
 void HttpReply(int fd, int code, const char* contentType, const std::string& body);
 void HttpReplyEx(int fd,int c,const char* ct,const std::string& b,std::string_view ex);
 bool HttpStreamFile(int fd,const std::string& p,const char* ct,std::string_view ex,uint64_t maxB=16777216ULL);
-// 限流/锁定键用的真实客户端 IP：可信转发（有效服务令牌）才认 X-Forwarded-For 首段。
+// 限流/锁定键真实 IP：可信转发才认 XFF 自右剥离可信段后的首个非可信段。
 std::string ClientIpOf(const Request& r);
 
 class HttpServer {

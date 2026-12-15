@@ -104,8 +104,7 @@ static bool ServiceOk(const Request& r) {
 }
 
 // 限流键：默认 TCP 对端；带有效服务令牌的可信转发（竞速服务），或对端为
-// 回环/内网（本机 nginx 转发，后端端口不对外直连）时，才认 X-Forwarded-For
-// 首段真实 IP，公网直连伪造该头无效。
+// 回环/内网时才认 XFF：自右剥离可信代理段（隧道/nginx 追加），首个非可信段为真实 IP。
 static bool TrustedPeer(const std::string& ip) {
     if (ip == "127.0.0.1" || ip == "::1") return true;
     unsigned a = 0, b = 0;
@@ -115,10 +114,16 @@ static bool TrustedPeer(const std::string& ip) {
 std::string ClientIpOf(const Request& r) {
     if (ServiceOk(r) || TrustedPeer(r.peerIp)) {
         std::string xff = r.Header("X-Forwarded-For");
-        size_t comma = xff.find(',');
-        std::string first = xff.substr(0, comma);
-        size_t b = first.find_first_not_of(" \t"), e = first.find_last_not_of(" \t");
-        if (b != std::string::npos) return first.substr(b, e - b + 1);
+        while (!xff.empty()) {
+            size_t comma = xff.rfind(',');
+            std::string seg = comma == std::string::npos ? xff : xff.substr(comma + 1);
+            size_t b = seg.find_first_not_of(" \t"), e = seg.find_last_not_of(" \t");
+            std::string ip = b == std::string::npos ? "" : seg.substr(b, e - b + 1);
+            if (ip.rfind("::ffff:", 0) == 0) ip.erase(0, 7);
+            if (!ip.empty() && !TrustedPeer(ip)) return ip;
+            if (comma == std::string::npos) { if (!ip.empty()) return ip; break; }
+            xff.erase(comma);
+        }
     }
     return r.peerIp.empty() ? "unknown" : r.peerIp;
 }

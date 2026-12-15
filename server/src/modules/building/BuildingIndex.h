@@ -187,16 +187,18 @@ public:
     // 一次拉全部（地图页/整图加载）：按 id 升序，上限截断并标明；不带 CubeTree 省拷贝
     std::vector<BuildingEntry> QueryAll(int32_t mapId, size_t limit, bool& truncated) const {
         std::lock_guard<std::mutex> lk(mu_);
+        std::vector<int64_t> ids;
+        for (auto& kv : entries_) if (kv.second.map_id == mapId) ids.push_back(kv.first);
+        std::sort(ids.begin(), ids.end());
+        truncated = ids.size() > limit;
+        if (truncated) ids.resize(limit);
         std::vector<BuildingEntry> out;
-        truncated = false;
-        for (const auto& kv : entries_) {
-            if (kv.second.map_id != mapId) continue;
-            if (out.size() >= limit) { truncated = true; break; }
-            out.push_back(kv.second);
-            out.back().tree = core::CubeTree{};
+        out.reserve(ids.size());
+        for (int64_t id : ids) {
+            const auto& s = entries_.at(id);  // 跳过 tree 免深拷贝
+            out.push_back({s.id, s.map_id, s.face_id, s.owner_uid, s.group_id, s.template_id,
+                           s.tf, s.rev, s.world_aabb, {}, s.home_chunk, s.covered_chunks});
         }
-        std::sort(out.begin(), out.end(),
-                  [](const BuildingEntry& a, const BuildingEntry& b) { return a.id < b.id; });
         return out;
     }
 
