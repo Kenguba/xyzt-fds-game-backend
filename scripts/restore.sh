@@ -26,4 +26,4 @@ cp -f "$WORK/ledger.log" data/ledger.log
 
 COUNT="$(psql -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" -tAc 'SELECT count(*) FROM world_objects;')"
 rm -rf "$WORK"
-echo "恢复完成：world_objects 共 $COUNT 个物体。启动服务后按 文档/MIGRATION.md 第五节验收。"
+echo "恢复完成：world_objects 共 $COUNT 个物体。启动服务后按 文档/游戏开发文档/MIGRATION.md 第五节验收。"

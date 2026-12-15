@@ -8,13 +8,13 @@
 
 ## 架构与规范（先读文档，再动代码）
 
-- [文档/开发文档总览.md](文档/开发文档总览.md) — 本仓文档总入口与分流索引，先读它再按需进专题；全套总入口在前端仓
-- [文档/ARCHITECTURE.md](文档/ARCHITECTURE.md) — 目录架构与分层规范：每层只许干什么、新模块怎么加
-- [文档/API.md](文档/API.md) — 接口合同：前端与游戏只认这份形状
-- [文档/DATABASE.md](文档/DATABASE.md) — 数据库选型（PostgreSQL 主库）与数据分工
-- [文档/MIGRATION.md](文档/MIGRATION.md) — 一键部署、备份、换机迁移规范与验收清单
-- [文档/ENVIRONMENT.md](文档/ENVIRONMENT.md) — 环境与版本清单：装了什么、什么版本，全记在这里
-- [文档/无缝大世界.md](文档/无缝大世界.md) — 无缝大世界世界数据半（已正式立项，排期 P0–P5，本仓 P2/P3），客户端半在前端仓
+- [文档/游戏开发文档/开发文档总览.md](文档/游戏开发文档/开发文档总览.md) — 本仓文档总入口与分流索引，先读它再按需进专题；全套总入口在前端仓
+- [文档/游戏开发文档/ARCHITECTURE.md](文档/游戏开发文档/ARCHITECTURE.md) — 目录架构与分层规范：每层只许干什么、新模块怎么加
+- [文档/游戏开发文档/API.md](文档/游戏开发文档/API.md) — 接口合同：前端与游戏只认这份形状
+- [文档/游戏开发文档/DATABASE.md](文档/游戏开发文档/DATABASE.md) — 数据库选型（PostgreSQL 主库）与数据分工
+- [文档/游戏开发文档/MIGRATION.md](文档/游戏开发文档/MIGRATION.md) — 一键部署、备份、换机迁移规范与验收清单
+- [文档/游戏开发文档/ENVIRONMENT.md](文档/游戏开发文档/ENVIRONMENT.md) — 环境与版本清单：装了什么、什么版本，全记在这里
+- [文档/游戏开发文档/无缝大世界.md](文档/游戏开发文档/无缝大世界.md) — 无缝大世界世界数据半（已正式立项，排期 P0–P5，本仓 P2/P3），客户端半在前端仓
 - [文档/网盘同步.md](文档/网盘同步.md) — 网盘同步冲突口径，做网盘同步时按需加载
 
 ## 快速开始
@@ -38,7 +38,7 @@ make -C server run     # 需要本机已有 PostgreSQL 且 config/server.conf �
 
 ```
 config/    运行配置        db/        建表脚本（结构正本）
-文档/      规范文档        frontend/  演示前端（只认 API）
+文档/游戏开发文档/ 游戏专属文档，文档/外层共用文档        frontend/  演示前端（只认 API）
 scripts/   部署/备份/恢复  server/    C++23 后端（分层见 ARCHITECTURE.md）
 data/      运行数据（账本，不进仓库）
 ```
@@ -52,5 +52,5 @@ data/      运行数据（账本，不进仓库）
 ## 生产部署（2026-12-10）
 - 新加坡机 Docker Compose：`/srv/deploy/xyzt-backend`，后端容器 `xyzt-fds-game-backend`（127.0.0.1:4411→8080）+ PostgreSQL 16 容器 `xyzt-postgres`（内网，不映射宿主机端口），数据宿主机挂载 `pgdata/`、`data/`，前端只读挂载。
 - 账号/战绩已接双人赛道竞速：竞速服务经 compose 外部网络 `xyzt-backend_default` 容器名直连后端，账号与战绩落 PostgreSQL accounts/saves，比赛房间与回放仍在竞速服务。
-- 密钥：`.env`（600）注入数据库密码与服务令牌；RSA 私钥 `keys/rsa_private.pem`（600，服务器生成），隐私部分已同步 ops-vault 私有仓（RSA 私钥＋生产 .env，清单见 `文档/隐私与密钥.md`）。
+- 密钥：`.env`（600）注入数据库密码与服务令牌；RSA 私钥 `keys/rsa_private.pem`（600，服务器生成），隐私部分已同步 ops-vault 私有仓（RSA 私钥＋生产 .env，清单见 `文档/游戏开发文档/隐私与密钥.md`）。
 - 部署留名：豆包 → Docker Compose（新加坡机）

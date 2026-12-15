@@ -1,6 +1,6 @@
 // modules/pet/PetRules.h — 宠物校验规则与 24 倍成长阶段纯整数计算（零 DB 依赖）
 //
-// 口径见 文档/四件并发开发.md：
+// 口径见 文档/游戏开发文档/四件并发开发.md：
 //   - 每账号活跃上限 64 只；同时出战上限 3 只（status: 0 正常 / 1 休眠 / 2 出战）
 //   - name 1~32 B UTF-8；species_id 1~32 B [a-z0-9_] 白名单
 //   - attrs <= 4,096 B 合法 JSON 对象，嵌套 <= 3 层，禁 owner_uid / uid / account 键
