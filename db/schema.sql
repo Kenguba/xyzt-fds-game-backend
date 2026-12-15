@@ -380,3 +380,18 @@ CREATE TABLE IF NOT EXISTS repair_recipes (
  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  UNIQUE(template_id,version)
 );
+
+-- 路网路段（马路也是铺盖的模型，有坐标入库）：一条路段一条记录，起止坐标/宽/朝向/类型，
+-- kind: core 主街 / outer 外围 / bridge 跨河桥面 / quay 码头路；水面范围内路段不入库（岸线截断）。
+-- 种子见 db/seed_roads.sql；只读拉取 GET /api/roads?map_id=0（Policy::ReadPull，与 buildings 同通道）。
+CREATE TABLE IF NOT EXISTS road_segments (
+    id         BIGINT PRIMARY KEY,
+    map_id     INTEGER NOT NULL DEFAULT 0,
+    kind       TEXT NOT NULL CHECK (kind IN ('core','outer','bridge','quay')),
+    x1_mm      BIGINT NOT NULL, z1_mm BIGINT NOT NULL,
+    x2_mm      BIGINT NOT NULL, z2_mm BIGINT NOT NULL,
+    width_mm   INTEGER NOT NULL CHECK (width_mm > 0),
+    yaw_mdeg   INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+    deleted_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_road_segments_map ON road_segments (map_id) WHERE deleted_at IS NULL;

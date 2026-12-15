@@ -174,6 +174,32 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
     HttpReply(fd, 200, kJsonCT, buf);
   }, Policy::RateLimit);
 
+  // GET /api/roads?map_id=0 — 路网路段只读拉取（马路也是模型，road_segments 入库，与 buildings 同 ReadPull 通道）
+  http.Route("GET", "/api/roads", false, [&db](int fd, const Request& r) {
+    int64_t mid = 0;
+    if (!QInt(r.query, "map_id", -1000000, 1000000, 0, mid)) return Err(fd, 400, "invalid_map_id");
+    auto* meta = db.Connected() ? db.Router().Route(DbRole::Meta) : nullptr;
+    if (!meta) return Err(fd, 503, "meta_off");
+    std::string out;
+    {
+      std::lock_guard<std::mutex> g(meta->Mutex());
+      PGresult* res = meta->Query(
+          "SELECT id,kind,x1_mm,z1_mm,x2_mm,z2_mm,width_mm,yaw_mdeg FROM road_segments "
+          "WHERE map_id=$1 AND deleted_at IS NULL ORDER BY id", {std::to_string(mid)});
+      if (!res) return Err(fd, 500, "db_err");
+      out = "{\"map_id\":" + std::to_string(mid) + ",\"count\":" + std::to_string(PQntuples(res)) + ",\"roads\":[";
+      for (int i = 0; i < PQntuples(res); ++i) {
+        if (i) out += ',';
+        out += "{\"id\":" + std::string(PQgetvalue(res, i, 0)) + ",\"kind\":\"" + PQgetvalue(res, i, 1) +
+               "\",\"x1_mm\":" + PQgetvalue(res, i, 2) + ",\"z1_mm\":" + PQgetvalue(res, i, 3) +
+               ",\"x2_mm\":" + PQgetvalue(res, i, 4) + ",\"z2_mm\":" + PQgetvalue(res, i, 5) +
+               ",\"width_mm\":" + PQgetvalue(res, i, 6) + ",\"yaw_mdeg\":" + PQgetvalue(res, i, 7) + "}";
+      }
+      PQclear(res);
+    }
+    HttpReply(fd, 200, kJsonCT, out + "]}");
+  }, Policy::ReadPull);
+
   http.Route("GET", "/api/map/chunk", false, [st, &clock](int fd, const Request& r) {
     int64_t mid = 1, fid = 0, cx = 0, cy = 0, cz = 0;
     if (!QInt(r.query, "map_id", 1, 1000000, 1, mid) || !QInt(r.query, "face_id", 0, 3, 0, fid) ||
