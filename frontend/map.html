@@ -41,7 +41,7 @@ async function apiAuth(path,tries){let r=await api(path,auth(),tries);if(r.statu
 const buildings=new Map(),pick=[],placeholders=new Map();
 function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max(a.max_y/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
 // modular/enterable 程序化房子：按包围盒生成墙体/坡屋顶/窗/门，同材质几何合并，一种材质一个 draw call
-const WALL=[0xf2e3c9,0xe8d5b5,0xf5efe0,0xe6cfa8,0xead9c2,0xf0dfc0],ROOF=[0x8a4b3a,0x5d6b7a,0x7a3f35];
+const WALL=[0xf7ead2,0xf3e2c7,0xfaf3e3,0xeed9b8,0xf5e6cc,0xe8dcc8],ROOF=[0x6e4a3f,0x4e5a68,0x7a4438,0x59636e];
 const procGroups=new Map();
 function pushGeo(key,color,geo,x,y,z){geo.translate(x,y,z);if(!procGroups.has(key))procGroups.set(key,{color,geos:[]});procGroups.get(key).geos.push(geo);}
 function prism(w,h,d){ // 坡屋顶棱柱，屋脊沿长边
@@ -53,21 +53,159 @@ function prism(w,h,d){ // 坡屋顶棱柱，屋脊沿长边
  g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.computeVertexNormals();
  if(!alongX)g.rotateY(Math.PI/2);return g;}
 function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1000;
- const wi=b.id%WALL.length,ri=b.id%ROOF.length,roofH=Math.min(2.6,Math.max(1.2,h*0.28)),wallH=Math.max(h-roofH,1.5);
- pushGeo('wall'+wi,WALL[wi],new THREE.BoxGeometry(w,wallH,d),x,wallH/2,z);
- pushGeo('roof'+ri,ROOF[ri],prism(w,roofH,d),x,wallH,z);
- const floors=Math.max(1,Math.min(6,Math.round(wallH/3))),cols=Math.max(1,Math.min(6,Math.round(w/3.2)));
- for(let f=0;f<floors;f++)for(let c=0;c<cols;c++){
-  const wx=x-w/2+(c+0.5)*(w/cols),wy=(f+0.55)*(wallH/floors);
-  if(b.template_id==1011&&f==0)continue; // enterable 一层做店面玻璃带
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.1,1.3,0.08),wx,wy,z+d/2+0.03);
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.1,1.3,0.08),wx,wy,z-d/2-0.03);}
- pushGeo('door',0x5a4030,new THREE.BoxGeometry(1.2,2.2,0.1),x,1.1,z+d/2+0.04);
- if(b.template_id==1011){ // 店面玻璃带 + 雨棚
-  pushGeo('win',0x2e4256,new THREE.BoxGeometry(w*0.86,2.4,0.08),x,1.3,z+d/2+0.03);
-  pushGeo('awn'+(b.id%3),[0xb85450,0x4a7a8c,0x6a8c5a][b.id%3],new THREE.BoxGeometry(w*0.92,0.12,1.6),x,2.75,z+d/2+0.8);}
- const hit=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false}));
- hit.position.set(x,h/2,z);hit.userData.b=b;scene.add(hit);pick.push(hit);}
+ const wi=b.id%WALL.length,ri=b.id%ROOF.length;
+ // 郊区独栋：地块内缩建房，前院草坪+车道+小路+绿篱+树，墙体至少两层高不被矮包围盒压扁
+ const bw=Math.max(w*0.6,4),bd=Math.max(d*0.55,4),wallH=Math.max(6.2,Math.min(h*0.66,10)),roofH=Math.max(2.3,wallH*0.42);
+ const hx=x-w*0.08,hz=z-d*0.14; // 房子靠后，前面留院子
+ pushGeo('lawn',0x86b06a,new THREE.BoxGeometry(w,0.12,d),x,0.06,z);
+ pushGeo('drive',0x9aa0a6,new THREE.BoxGeometry(Math.max(w*0.2,2.4),0.16,d*0.52),x+w*0.34,0.08,z+d*0.24);
+ pushGeo('path',0xd8cfbc,new THREE.BoxGeometry(1.4,0.16,d*0.3),hx,0.08,z+d*0.34);
+ pushGeo('wall'+wi,WALL[wi],new THREE.BoxGeometry(bw,wallH,bd),hx,wallH/2,hz);
+ pushGeo('trim',0xffffff,new THREE.BoxGeometry(bw+0.24,0.32,bd+0.24),hx,wallH*0.52,hz); // 层间腰线
+ pushGeo('roof'+ri,ROOF[ri],prism(bw+0.7,roofH,bd+0.7),hx,wallH,hz);
+ pushGeo('chimney',0x9a6a58,new THREE.BoxGeometry(0.7,1.6,0.7),hx+bw*0.28,wallH+roofH*0.72,hz);
+ // 门廊：小坡顶+两柱
+ pushGeo('roof'+ri,ROOF[ri],prism(3.2,0.9,1.8),hx,3.1,hz+bd/2+0.8);
+ for(const s of[-1,1])pushGeo('trim',0xffffff,new THREE.CylinderGeometry(0.09,0.09,3.1,6),hx+s*1.35,1.55,hz+bd/2+1.45);
+ pushGeo('door',0x5a4030,new THREE.BoxGeometry(1.2,2.3,0.1),hx,1.15,hz+bd/2+0.04);
+ const cols=Math.max(2,Math.min(4,Math.round(bw/3.4)));
+ for(let f=0;f<2;f++)for(let c=0;c<cols;c++){
+  const wx=hx-bw/2+(c+0.5)*(bw/cols);if(f==0&&Math.abs(wx-hx)<1.1)continue;
+  if(b.template_id==1011&&f==0)continue;
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.08),wx,1.9+f*3.1,hz+bd/2+0.03);
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.15,1.35,0.08),wx,1.9+f*3.1,hz-bd/2-0.03);}
+ // 绿篱围前院两侧+正面留车道口
+ pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x-w/2+0.3,0.42,z);
+ pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x+w/2-0.3,0.42,z);
+ pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(w*0.52,0.85,0.5),x-w*0.22,0.42,z+d/2-0.3);
+ // 树：干+球冠，位置按 id 确定性错开
+ const trees=b.id%3==0?2:1;
+ for(let t=0;t<trees;t++){const tx=x-w*0.36+t*w*0.68,tz=z+d*(0.3-0.16*t),th=2.6+((b.id+t)%3)*0.5;
+  pushGeo('trunk',0x6b4a34,new THREE.CylinderGeometry(0.14,0.2,th,6),tx,th/2,tz);
+  pushGeo('leaf',0x5d9153,new THREE.SphereGeometry(1.5+((b.id+t)%2)*0.4,7,5),tx,th+1.2,tz);}
+ if(b.template_id==1011){ // enterable 店面：玻璃带+雨棚+门前停车位标线
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(bw*0.86,2.4,0.08),hx,1.3,hz+bd/2+0.03);
+  pushGeo('awn'+(b.id%3),[0xb85450,0x4a7a8c,0x6a8c5a][b.id%3],new THREE.BoxGeometry(bw*0.92,0.12,1.6),hx,2.75,hz+bd/2+0.8);
+  for(let i=0;i<3;i++)pushGeo('trim',0xffffff,new THREE.BoxGeometry(0.14,0.18,d*0.3),x+w*0.24+i*Math.max(w*0.1,1.6),0.09,z+d*0.32);}
+ const hit=new THREE.Mesh(new THREE.BoxGeometry(w,Math.max(h,wallH+roofH),d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false}));
+ hit.position.set(x,Math.max(h,wallH+roofH)/2,z);hit.userData.b=b;scene.add(hit);pick.push(hit);}
+
+// ===== 静态场景层：参数提取自前端现行页源码（R35/R36）=====
+function pushGeoR(key,color,geo,x,y,z,ry){geo.rotateY(ry);pushGeo(key,color,geo,x,y,z);}
+function box(key,color,w,h,d,x,y,z){pushGeo(key,color,new THREE.BoxGeometry(w,h,d),x,y,z);}
+function buildStatic(){
+ const EW=[-320,-240,-160,-100,140,220,300],NS=[-460,-380,-300,-220,220,300,380,460];
+ box('earth',0xb8bcb9,1040,0.1,740,0,-0.12,0);
+ // 核心区路网（精确）：主街z0/南大街z-40/北大街z52，西街x-116/东支路x74/东街x126
+ for(const rz of[0,-40,52]){box('asphalt',0x34383c,274,0.08,7.5,-3,0.02,rz);
+  for(const sg of[-1,1])box('sidewalk',0xd4d0c6,274,0.06,1.15,-3,0.04,rz+sg*4.35);
+  for(let x=-132;x<=132;x+=5)box('dash',0xf4f1e6,2.2,0.03,0.18,x,0.07,rz);}
+ for(const rx of[-116,74,126]){box('asphalt',0x34383c,6.5,0.08,100,rx,0.02,6);
+  for(const sg of[-1,1])box('sidewalk',0xd4d0c6,1.15,0.06,100,rx+sg*3.85,0.04,6);
+  for(let z=-40;z<=52;z+=5)box('dash',0xf4f1e6,0.18,0.03,2.2,rx,0.07,z);}
+ // 外围路网（精确 EW/NS）+ 人行道+虚线
+ for(const z of EW){box('asphalt',0x34383c,1040,0.07,8,0,0.01,z);
+  box('sidewalk',0xd4d0c6,1040,0.05,1.2,0,0.03,z-4.6);box('sidewalk',0xd4d0c6,1040,0.05,1.2,0,0.03,z+4.6);
+  for(let x=-510;x<510;x+=10)box('dash',0xf4f1e6,2.4,0.03,0.2,x,0.06,z);
+  box('rail',0x8a949c,24,0.12,0.15,144,0.55,z-4.2);box('rail',0x8a949c,24,0.12,0.15,144,0.55,z+4.2);} // 河上桥栏（精确）
+ for(const x of NS){box('asphalt',0x34383c,8,0.07,740,x,0.01,0);
+  box('sidewalk',0xd4d0c6,1.2,0.05,740,x-4.6,0.03,0);box('sidewalk',0xd4d0c6,1.2,0.05,740,x+4.6,0.03,0);
+  for(let z=-360;z<360;z+=10)box('dash',0xf4f1e6,0.2,0.03,2.4,x,0.06,z);}
+ // 河流 x=144 宽22（精确）+ 海面（精确 300x340 中心326,-84）+ 泳池/景观湖（精确）
+ box('water',0x5f97b8,22,0.08,740,144,0.0,0);
+ box('sea',0x3f7fae,300,0.08,340,326,-0.02,-84);
+ box('pooldeck',0xd8d2c4,30,0.3,17,-196,0.15,-84);box('water',0x4fb3d9,26,0.34,13,-196,0.32,-84);
+ box('water',0x5f97b8,26,0.08,20,-92,0.0,94);
+ // 停车场/广场/草坪（精确）
+ box('asphalt',0x4a4e52,34,0.1,20,-84,0.0,-57);
+ for(let i=0;i<8;i++)box('dash',0xf4f1e6,0.14,0.12,8,-98+i*4,0.06,-57);
+ box('plaza',0xc9b48a,38,0.1,18,-46,0.0,-57);
+ box('grass',0x7fae5f,46,0.1,24,43,0.0,-58);
+ // 足球体育馆（精确 cx-152,cz-84）：看台环/草皮/广告牌/泛光灯/大屏幕/大门/球门/足球/守门员剪影
+ const cx=-152,cz=-84;
+ const pitch=new THREE.CylinderGeometry(16.5,16.5,0.16,40);pitch.scale(1,1,0.72);pushGeo('pitch',0x2e9e4f,pitch,cx,0.08,cz);
+ box('dash',0xffffff,26,0.2,0.25,cx,0.12,cz);box('dash',0xffffff,0.25,0.2,20,cx,0.12,cz);
+ for(const[rad,hh,yy,col]of[[20.5,4.5,2.25,0xb8b2a4],[19.6,5.5,6.2,0x8a94a4],[18.2,5,10.6,0x6a7686],[17.4,1,13.4,0x39434f]]){
+  const ring=new THREE.CylinderGeometry(rad,rad,hh,40,1,true);ring.scale(1,1,0.72);
+  pushGeo('stand'+col,col,ring,cx,yy,cz);}
+ const board=new THREE.CylinderGeometry(16.9,16.9,1.1,40,1,true);board.scale(1,1,0.72);pushGeo('adboard',0x123a7a,board,cx,0.65,cz);
+ for(const sx of[-1,1])for(const sz of[-1,1]){
+  pushGeo('pole',0x9aa2ac,new THREE.CylinderGeometry(0.28,0.45,17,6),cx+sx*21,8.5,cz+sz*15.5);
+  box('lamphead',0xfffbe6,3.6,2,0.5,cx+sx*21,17.6,cz+sz*15.5);}
+ box('screen',0x141c26,1,5.5,11,cx+16.5,13.5,cz);
+ box('gate',0x39434f,1,6,1,cx-20.8,3,cz-4);box('gate',0x39434f,1,6,1,cx-20.8,3,cz+4);
+ box('gateTop',0x1d9e57,1,1.2,9,cx-20.8,6.4,cz);
+ for(const sx of[-1,1]){box('goal',0xffffff,0.25,2.4,7.2,cx+sx*13,1.2,cz);} // 球门（HW=13 精确）
+ pushGeo('ball',0xf8fafc,new THREE.SphereGeometry(0.42,10,8),cx,0.42,cz);
+ pushGeo('keeper',0xeab308,new THREE.CylinderGeometry(0.42,0.45,1.75,8),cx+11.6,0.9,cz);
+ // 港口（精确）：码头/海堤/集装箱堆场/龙门吊x3/三艘船/大门/航标
+ const cols=[0xb3541e,0x2a6a8a,0x8a2a2a,0x3a7a4a,0xc7a23a,0x5a4a8a,0x2a8a7a];
+ box('quay',0x9a9a94,28,0.36,190,162,0.18,-84);
+ box('seawall',0x6a6a64,2,1.2,190,175,0.6,-84);
+ let ci=0;
+ for(let gx=0;gx<3;gx++)for(let gz=0;gz<16;gz++){if(gz===7||gz===8)continue;
+  const layers=2+((gx*7+gz*3)%3);
+  for(let ly=0;ly<layers;ly++){const idx=ci++;
+   box('cont'+(idx%7),cols[idx%7],2.5,2.6,6.2,156+gx*3.1,1.66+ly*2.65,-158+gz*9.4);}}
+ for(const cz2 of[-140,-84,-28]){
+  for(const lx of[166,186])for(const lz of[-7,7])box('crane',0xd86a1e,1.2,26,1.2,lx,13,cz2+lz);
+  box('crane',0xd86a1e,30,2,2.4,176,26.5,cz2);
+  box('cab',0x333a40,3,2.4,3,190,24.5,cz2);
+  box('cable',0x222222,0.18,12,0.18,190,18,cz2);
+  const cIdx=Math.abs(Math.round(cz2/28+5));
+  box('cont'+(cIdx%7),cols[cIdx%7],2.5,2.6,6.2,190,10.5,cz2);}
+ function ship(sx,sz,len,wid,hull){
+  box('hull'+hull,hull,wid,11,len,sx,4.2,sz);
+  pushGeoR('hull'+hull,hull,new THREE.BoxGeometry(wid*0.72,11,wid*0.9),sx,4.2,sz-len/2-wid*0.32,Math.PI/4);
+  box('deck',0x4a4a4a,wid-2,1.2,len-4,sx,10.2,sz);
+  let k=0;
+  for(let rz=0;rz<Math.floor(len/7);rz++)for(let rx=0;rx<4;rx++){
+   const layers=2+((rz*3+rx)%3);
+   for(let ly=0;ly<layers;ly++){const idx=k++;
+    box('cont'+(idx%7),cols[idx%7],2.5,2.6,6.2,sx-wid/2+4.5+rx*3.1,12.1+ly*2.65,sz-len/2+8+rz*7);}}
+  box('super',0xf0f0ea,wid*0.7,16,10,sx,18,sz+len/2-9);
+  box('bridgeGlass',0x1a3a5a,wid*0.72,2.4,10.4,sx,24.5,sz+len/2-9);
+  box('funnel',0xb3222a,5,9,6,sx,29,sz+len/2-9);}
+ ship(208,-84,150,28,0x24303c);ship(292,-150,104,22,0x5a2a2a);ship(330,6,88,20,0x2a4a5a);
+ box('gate',0x333a40,1,7,1,160,3.5,-88.5);box('gate',0x333a40,1,7,1,160,3.5,-79.5);
+ box('portGateTop',0xb3541e,1,1.4,10,160,7.4,-84);
+ for(const[bx,bz]of[[258,-132],[288,-96],[282,-42],[248,-24]])
+  pushGeo('buoy',0xf59e0b,new THREE.OctahedronGeometry(1.6,0),bx,1.8,bz);
+ // 行道树（前端精确点位表）+ 沿路灯与行道树（前端规则：EW 每42m）
+ const TREE_COL={sakura:0xf2b8c6,maple:0xc96a4a,pine:0x3f6b4f,green:0x5d9153,ginkgo:0xd9c24a};
+ for(const[tx,tz,th,tsp]of [[-76.5,-5.399999999999999,3.91,'sakura'],[-67.5,5.399999999999999,4.2,'sakura'],[-58.5,-5.399999999999999,3.91,'sakura'],[-49.5,5.399999999999999,3.91,'sakura'],[-40.5,-5.399999999999999,4.2,'sakura'],[-31.5,5.399999999999999,3.91,'sakura'],[-22.5,-5.399999999999999,4.2,'sakura'],[-13.5,5.399999999999999,3.91,'sakura'],[-4.5,-5.399999999999999,3.91,'sakura'],[4.5,5.399999999999999,4.2,'sakura'],[13.5,-5.399999999999999,3.91,'sakura'],[22.5,5.399999999999999,4.2,'sakura'],[31.5,-5.399999999999999,3.91,'sakura'],[40.5,5.399999999999999,3.91,'sakura'],[49.5,-5.399999999999999,4.2,'sakura'],[58.5,5.399999999999999,3.91,'sakura'],[67.5,-5.399999999999999,4.2,'sakura'],[79.5,5.399999999999999,3.91,'sakura'],[85.5,-5.399999999999999,3.91,'sakura'],[94.5,5.399999999999999,4.2,'sakura'],[28,-54,4.28,'sakura'],[38,-58,4.42,'maple'],[48,-54,4.6,'pine'],[58,-58,4.28,'sakura'],[33,-63,4.6,'pine'],[53,-63,4.42,'maple'],[30,-57,5.12,'sakura'],[43,-52,5.5,'pine'],[56,-61,5.28,'maple'],[36,-65,5.5,'pine'],[50,-66,5.12,'sakura'],[130,-28,4.09,'sakura'],[130,-14,4.22,'maple'],[130,14,4.09,'sakura'],[130,28,4.09,'sakura'],[130,42,4.22,'maple'],[-96,-45.4,3.78,'green'],[-78,-34.6,3.91,'sakura'],[-60,-45.4,3.78,'green'],[-42,-34.6,4.2,'sakura'],[-24,-45.4,3.78,'green'],[-6,-34.6,3.91,'sakura'],[12,-45.4,3.78,'green'],[30,-34.6,4.2,'sakura'],[48,-45.4,3.78,'green'],[66,-34.6,3.91,'sakura'],[84,-45.4,3.78,'green'],[102,-34.6,4.2,'sakura'],[-96,46.599999999999994,3.78,'green'],[-78,57.400000000000006,3.91,'sakura'],[-60,46.599999999999994,3.78,'green'],[-42,57.400000000000006,4.2,'sakura'],[-24,46.599999999999994,3.78,'green'],[-6,57.400000000000006,3.91,'sakura'],[12,46.599999999999994,3.78,'green'],[30,57.400000000000006,4.2,'sakura'],[48,46.599999999999994,3.78,'green'],[66,57.400000000000006,3.91,'sakura'],[84,46.599999999999994,3.78,'green'],[102,57.400000000000006,4.2,'sakura'],[-121.2,-30,4.2,'pine'],[-110.8,-12,3.78,'green'],[-121.2,20,3.91,'sakura'],[-110.8,38,4.2,'pine'],[120.8,-30,4.2,'sakura'],[131.2,-12,4.2,'pine'],[120.8,20,3.78,'green'],[131.2,38,3.91,'sakura'],[68.8,-26,4.2,'pine'],[79.2,46,3.78,'green']]){
+  pushGeo('trunk',0x6b4a34,new THREE.CylinderGeometry(0.16,0.24,th*0.55,6),tx,th*0.27,tz);
+  pushGeo('canopy'+tsp,TREE_COL[tsp]||0x5d9153,new THREE.SphereGeometry(th*0.42,7,5),tx,th*0.55+th*0.36,tz);}
+ for(const z of EW)for(let x=-500;x<=500;x+=42){if(x>118&&x<172)continue;
+  pushGeo('pole',0x565e66,new THREE.CylinderGeometry(0.08,0.08,5.2,6),x,2.6,z+5.6);
+  box('lamphead',0xffe6a8,0.5,0.22,1.3,x,5.3,z+5.0);
+  const tx=x+18,tz=z-5.8;if(tx>118&&tx<172)continue;
+  pushGeo('trunk',0x6b4a34,new THREE.CylinderGeometry(0.16,0.24,2.6,6),tx,1.3,tz);
+  pushGeo('canopyS',0xf2b8c6,new THREE.SphereGeometry(1.9,7,5),tx,3.9,tz);}
+ // 核心区路灯+招牌杆（近似：沿主街/南大街/北大街）
+ for(const rz of[0,-40,52])for(let x=-120;x<=120;x+=24){
+  pushGeo('pole',0x565e66,new THREE.CylinderGeometry(0.08,0.08,5.2,6),x,2.6,rz+5.2);
+  box('lamphead',0xffe6a8,0.5,0.22,1.3,x,5.3,rz+4.6);
+  pushGeo('pole',0x565e66,new THREE.CylinderGeometry(0.07,0.07,4.4,6),x+12,2.2,rz-5.2);
+  box('sign'+(Math.abs(x/24)%4),[0xb3222a,0x123a7a,0x1d9e57,0xd86a1e][Math.abs(x/24)%4],0.18,2.6,1.1,x+12,3.4,rz-5.2);}
+ // 围栏：港口陆侧+球场外圈矮栏（近似）
+ for(let z=-176;z<=8;z+=6)box('fence',0x8a949c,0.12,1.1,0.12,147,0.55,z);
+ box('fence',0x8a949c,0.08,0.1,190,147,1.05,-84);
+ // 主角出生点剪影（精确 -20,3.4）+ NPC/丧尸巡逻剪影（近似点位）+ 静态车辆（近似）
+ pushGeo('hero',0x2563eb,new THREE.CapsuleGeometry(0.36,1.05,3,8),-20,0.95,3.4);
+ const npcCols=[0xeab308,0xec4899,0x22c55e,0xf97316];
+ [[-60,4.6],[30,-35.4],[90,4.6],[-30,47.4],[60,47.4],[-90,-35.4]].forEach(([nx,nz],i)=>
+  pushGeo('npc'+i,npcCols[i%4],new THREE.CapsuleGeometry(0.34,1.0,3,8),nx,0.92,nz));
+ [[-140,20],[150,60],[-200,-20],[240,-160]].forEach(([zx,zz])=>
+  pushGeo('zombie',0x4d7c4d,new THREE.CapsuleGeometry(0.36,1.02,3,8),zx,0.93,zz));
+ const carCols=[0xb3222a,0x2563eb,0xf4f1e6,0x333a40,0xd86a1e];
+ [[-80,1.8,0],[40,-1.8,0],[100,-38.2,0],[-50,50.2,0],[72.2,20,1],[127.8,-20,1],[-114.2,30,1],[10,138.2,0]].forEach(([vx,vz,ns],i)=>{
+  const w=ns?1.9:4.4,d=ns?4.4:1.9;
+  box('car'+i,carCols[i%5],w,0.65,d,vx,0.55,vz);
+  box('carGlass',0x1a3a5a,ns?1.6:2.2,0.55,ns?2.2:1.6,vx,1.12,vz);
+  for(const[ox,oz]of[[-1,-1],[1,-1],[-1,1],[1,1]])
+   pushGeo('wheel',0x1a1a1a,new THREE.CylinderGeometry(0.34,0.34,0.24,8),vx+ox*(ns?0.85:1.5),0.34,vz+oz*(ns?1.5:0.85));});
+}
 function finishHouses(){for(const{color,geos}of procGroups.values()){
  const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color}));scene.add(m);}procGroups.clear();}
 function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse(b);return;}
@@ -77,7 +215,7 @@ function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse
 st.textContent='拉取坐标中…';
 {const r=await apiAuth('/api/buildings?map_id=0&all=1');
  if(r.ok){const d=await r.json();for(const b of d.buildings)if(!buildings.has(b.id)){buildings.set(b.id,b);addPlaceholder(b);}}}
-finishHouses();
+buildStatic();finishHouses();
 st.textContent=`坐标 ${buildings.size} 条，拉模型清单…`;
 const tids=Array.from({length:98},(_,i)=>1001+i).join(',');
 const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids)).json();
