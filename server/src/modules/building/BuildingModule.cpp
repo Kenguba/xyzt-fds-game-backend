@@ -426,6 +426,21 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                 dst = static_cast<int32_t>(v);
         };
         parseQ("map_id", mapId); parseQ("cx", cx); parseQ("cy", cy); parseQ("cz", cz);
+        int32_t all = 0; parseQ("all", all);
+        if (all == 1) {  // 一次拉全部未删除建筑（上限 10000，超限 truncated=true）
+            bool truncated = false;
+            auto list = state->index.QueryAll(mapId, 10000, truncated);
+            std::string out = "{\"map_id\":" + std::to_string(mapId) +
+                              ",\"count\":" + std::to_string(list.size()) +
+                              ",\"truncated\":" + (truncated ? "true" : "false") +
+                              ",\"buildings\":[";
+            for (size_t i = 0; i < list.size(); ++i) {
+                if (i > 0) out += ',';
+                out += BuildingJson(list[i], true, true);
+            }
+            out += "]}";
+            return Reply(fd, 200, out);
+        }
         uint64_t ck = 0;
         if (!xyzt::core::MakeChunkKey(0, 0, cx, cy, cz, ck)) return Err(fd, 400, "invalid chunk coords");
         auto list = state->index.QueryChunk(mapId, ck);
@@ -437,7 +452,7 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
         }
         out += "]}";
         Reply(fd, 200, out);
-    }, Policy::RateLimit);
+    }, Policy::ReadPull);
 
     // DELETE /api/buildings/<id> — 逻辑删除建筑（owner 校验）
     http.Route("DELETE", "/api/buildings/", true, [&db, state](int fd, const Request& r) {

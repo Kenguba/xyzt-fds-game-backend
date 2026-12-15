@@ -1,0 +1,71 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>
+<title>服务器真实模型地图</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#87b5d9;font-family:system-ui}
+#bar{position:fixed;top:0;left:0;right:0;z-index:3;padding:10px 12px;background:rgba(10,17,32,.92);color:#e8eefc}
+#bar span{color:#9db4dd;font-size:13px}
+#info{position:fixed;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}</style>
+<div id=bar><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
+<span>坐标与模型实时请求 api.game.jpedu.asia 后端拉取 · 后端只读拉取 600 次/分钟，6 并发加载 · 拖动旋转，双指缩放，点建筑看详情</span></div>
+<div id=info>点任意建筑看 id / template_id / 坐标</div>
+<script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type=module>
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
+const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,6000);cam.position.set(-40,540,820);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
+const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.49;ctl.target.set(-40,0,-10);
+scene.add(new THREE.HemisphereLight(0xffffff,0x557755,1.15));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200);scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,1800),new THREE.MeshStandardMaterial({color:0x6f9e5f}));
+ground.rotation.x=-Math.PI/2;ground.position.set(-40,-.05,-10);scene.add(ground);
+const grid=new THREE.GridHelper(2000,20,0xffffff,0x9db4dd);grid.material.transparent=true;grid.material.opacity=.22;scene.add(grid);
+async function api(path,opt={}){for(;;){let r;try{r=await fetch(API+path,opt);}catch(e){st.textContent='网络重试中…';await new Promise(r=>setTimeout(r,3000));continue;}
+ if(r.status===429){st.textContent='后端限流，等待重试…';await new Promise(r=>setTimeout(r,3000));continue;}
+ return r;}}
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length)await fn(items[i++]);}));}
+let deviceId=localStorage.getItem('mapDeviceId');
+if(!deviceId){deviceId='map-'+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('mapDeviceId',deviceId);}
+let token=localStorage.getItem('mapToken');
+async function login(){for(;;){try{const r=await fetch(API+'/api/guest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:deviceId})});
+ if(r.ok){const d=await r.json();token=d.token;localStorage.setItem('mapToken',token);return;}}catch(e){}
+ st.textContent='连接后端重试中…';await new Promise(r=>setTimeout(r,3000));}}
+if(!token)await login();
+const auth=()=>({headers:{Authorization:'Bearer '+token}});
+async function apiAuth(path){let r=await api(path,auth());if(r.status===401){await login();r=await api(path,auth());}return r;}
+const buildings=new Map(),pick=[],placeholders=new Map();
+function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max(a.max_y/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
+function addPlaceholder(b){const{w,h,d}=dims(b);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:b.template_id==1011?0x7dff9a:b.template_id==1051?0xffb454:0xb8c7e0,transparent:true,opacity:.85}));
+ m.position.set(b.anchor_x_mm/1000,h/2,b.anchor_z_mm/1000);m.userData.b=b;scene.add(m);pick.push(m);placeholders.set(b.id,m);}
+st.textContent='拉取坐标中…';
+{const r=await apiAuth('/api/buildings?map_id=0&all=1');
+ if(r.ok){const d=await r.json();for(const b of d.buildings)if(!buildings.has(b.id)){buildings.set(b.id,b);addPlaceholder(b);}}}
+st.textContent=`坐标 ${buildings.size} 条，拉模型清单…`;
+const tids=Array.from({length:98},(_,i)=>1001+i).join(',');
+const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids)).json();
+const assets=mf.assets||[];st.textContent=`坐标 ${buildings.size} 条 · 模型清单 ${assets.length} 个，拉模型中…`;
+const loader=new GLTFLoader();let modelDone=0;
+await pool(assets,6,async a=>{
+ try{const r=await apiAuth(a.url);if(!r.ok)throw 0;const buf=await r.arrayBuffer();
+  const gltf=await loader.parseAsync(buf,'');
+  for(const b of buildings.values()){if(b.template_id!==a.template_id)continue;
+   const obj=gltf.scene.clone(true),box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
+   const{w,h,d}=dims(b);obj.scale.set(w/Math.max(size.x,.01),h/Math.max(size.y,.01),d/Math.max(size.z,.01));
+   obj.position.set(b.anchor_x_mm/1000-ctr.x*obj.scale.x,-box.min.y*obj.scale.y,b.anchor_z_mm/1000-ctr.z*obj.scale.z);
+   obj.traverse(o=>o.userData.b=b);scene.add(obj);pick.push(obj);
+   const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);}}
+ }catch(e){}
+ modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型 ${modelDone}/${assets.length} 已拉取摆放`;});
+st.textContent=`完成：${buildings.size} 条坐标 · ${assets.length} 个真实模型（modular/enterable 程序化方块占位）`;
+const ray=new THREE.Raycaster();let down=null;
+ren.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
+ const v=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(v,cam);
+ const hit=ray.intersectObjects(pick,true).find(h=>h.object.userData.b);if(hit){const b=hit.object.userData.b,{w,h,d}=dims(b);
+  info.innerHTML=`建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm/1000).toFixed(1)} m，z=${(b.anchor_z_mm/1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m`;}});
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
+ren.setAnimationLoop(()=>{ctl.update();ren.render(scene,cam);});
+</script>

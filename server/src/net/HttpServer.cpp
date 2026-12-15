@@ -103,10 +103,17 @@ static bool ServiceOk(const Request& r) {
     return env && *env && crypto::ConstTimeEqual(r.Header("X-Service-Token"), env);
 }
 
-// 限流键：默认 TCP 对端；带有效服务令牌的可信转发（竞速服务）才认
-// X-Forwarded-For 首段真实 IP，公网直连伪造该头无效。
+// 限流键：默认 TCP 对端；带有效服务令牌的可信转发（竞速服务），或对端为
+// 回环/内网（本机 nginx 转发，后端端口不对外直连）时，才认 X-Forwarded-For
+// 首段真实 IP，公网直连伪造该头无效。
+static bool TrustedPeer(const std::string& ip) {
+    if (ip == "127.0.0.1" || ip == "::1") return true;
+    unsigned a = 0, b = 0;
+    if (std::sscanf(ip.c_str(), "%u.%u.", &a, &b) != 2) return false;
+    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}
 std::string ClientIpOf(const Request& r) {
-    if (ServiceOk(r)) {
+    if (ServiceOk(r) || TrustedPeer(r.peerIp)) {
         std::string xff = r.Header("X-Forwarded-For");
         size_t comma = xff.find(',');
         std::string first = xff.substr(0, comma);
@@ -190,6 +197,13 @@ static bool Middleware(int fd, const Request& r, Policy policy) {
     }
     if (policy & Policy::RateLimit) {  // 通用 IP 限流（如 search 防拖库）
         if (!RateOk('r', ClientIpOf(r), now, 60)) {
+            HttpReply(fd, 429, "application/json",
+                      "{\"error\":\"too many requests, try later\"}");
+            return false;
+        }
+    }
+    if (policy & Policy::ReadPull) {  // 只读拉取（坐标/manifest/blob）：600/分，独立桶
+        if (!RateOk('g', ClientIpOf(r), now, 600)) {
             HttpReply(fd, 429, "application/json",
                       "{\"error\":\"too many requests, try later\"}");
             return false;

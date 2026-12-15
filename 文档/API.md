@@ -54,13 +54,14 @@
 
 - `POST /api/buildings/templates`（Bearer + 管理员，非管理员 403）：body `{template_id>0, version?>=1, parts:[{shape_type,cx_mm,cy_mm,cz_mm,hx_mm,hy_mm,hz_mm,yaw_mdeg?,layer?,flags?,mask?}]}`，parts 与放置接口同格式；服务端建 CubeTree、落 `model_templates`（root_side_mm 取根节点边长、tree_hash 为 cube_tree_blob 的 SHA-256）并立即热加载进内存，返回 `{ok,template_id,version,root_side_mm}`；同 template_id 重复提交为更新
 - `POST /api/buildings`（Bearer）：body `{map_id?,group_id?,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,yaw_mdeg,scale_permille,parts?}`；template_id>0 复用已注册模板（未注册 404），template_id=0 须带 parts 自定义构件
-- `GET /api/buildings?map_id=&cx=&cy=&cz=`：按 Chunk 查建筑（含 HOME/OVERLAP）
+- `GET /api/buildings?map_id=&cx=&cy=&cz=`：按 Chunk 查建筑（含 HOME/OVERLAP）；`GET /api/buildings?map_id=0&all=1` 一次拉全部未删除建筑（上限 10000 条，超限 `truncated=true`，字段同 Chunk 查询）
 - `DELETE /api/buildings/<id>`（Bearer，owner 校验）：逻辑删除
 - `POST /api/assets/register`（Bearer + 管理员）：注册模型资产文件（template_id/lod/version/sha256/format），文件须预放资产目录且哈希一致
 
 ## 静态页
 
 - `GET /` 与 `/index.html` → frontend/index.html 演示前端
+- 地图页 frontend/map.html（并发拉取建筑）：生产部署在新加坡 /var/www/fdsgame-frontend/current/map.html
 
 ## 模块 6：最省存储与一位置一模型（Chunk 批准 + AOI 拉块 + 槽位差异写入）
 
@@ -68,3 +69,9 @@
 - `POST /api/chunks/approve`（Bearer + RateLimit）：body `{map_id?,face_id?,cx0,cz0,width,depth,op_id?}` 申请/批准连续 Chunk 矩形区间（压缩为单行区间记录，扣减 `chunk_quotas`，未批准块零存储；重叠 409、超额 403、库不可用 503）。
 - `GET /api/chunks/aoi?map_id=1&face_id=0&cx=0&cz=0&radius=1&seed_mode=0`（RateLimit，`radius` 1=3×3 共 9 块 / 2=5×5 共 25 块）：返回 `format_ver:3, formula_ver:1, etag` 及每个有差异块的 `SLT3` 列式 Zstd 二进制 base64（未改块不返回、零存储）；支持 `If-None-Match` 命中回 `304`。
 - `POST /api/slots/mutate`（Bearer + RateLimit）：body `{op:"put"|"replace"|"delete"|"move", op_id?, expected_rev?, map_id?, face_id?, cx, cz, layer?, floor?, gx, gz, template_id, yaw_u8?, scale_u8?, flags_u8?, span_x?, span_z?, span_y?, dst_cx?, dst_cz?, dst_floor?, dst_gx?, dst_gz?}`；强制一位置一模型（`template_id > 0`），支持多格/跨块锚点+占用引用原子事务、`expected_rev` CAS 冲突回 `409`（含当前 `rev` 与 `current_template_id`）、`op_id` 幂等去重；库不可用严格回 `503` 绝不假装已存。
+
+## 限流口径
+
+- 登录/注册/改密（Credential）：每真实 IP 20 次/分钟，防撞库
+- 搜索与通用接口（RateLimit）：每真实 IP 60 次/分钟，防拖库
+- 只读拉取（ReadPull：`GET /api/buildings`、`GET /api/assets/manifest`、`GET /api/assets/blob/*`）：每真实 IP 600 次/分钟，独立桶；真实 IP 经本机 nginx 转发的 X-Forwarded-For 识别（对端为回环/内网或带有效服务令牌时才信任，公网直连伪造无效）

@@ -14,7 +14,7 @@
 
 // 中间件策略（位掩码，可叠加）：路由注册时声明，请求进接口前统一处理，通过才放行。
 // 例：Policy::Search | Policy::RateLimit = 长度校验 + IP 限流同时生效。
-enum Policy : uint32_t { Public = 0, Service = 1, Credential = 2, Search = 4, RateLimit = 8 };
+enum Policy : uint32_t { Public = 0, Service = 1, Credential = 2, Search = 4, RateLimit = 8, ReadPull = 16 };
 inline Policy operator|(Policy a, Policy b) { return (Policy)((uint32_t)a | (uint32_t)b); }
 
 struct Request {

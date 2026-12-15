@@ -184,6 +184,22 @@ public:
         return out;
     }
 
+    // 一次拉全部（地图页/整图加载）：按 id 升序，上限截断并标明；不带 CubeTree 省拷贝
+    std::vector<BuildingEntry> QueryAll(int32_t mapId, size_t limit, bool& truncated) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        std::vector<BuildingEntry> out;
+        truncated = false;
+        for (const auto& kv : entries_) {
+            if (kv.second.map_id != mapId) continue;
+            if (out.size() >= limit) { truncated = true; break; }
+            out.push_back(kv.second);
+            out.back().tree = core::CubeTree{};
+        }
+        std::sort(out.begin(), out.end(),
+                  [](const BuildingEntry& a, const BuildingEntry& b) { return a.id < b.id; });
+        return out;
+    }
+
     // 确定性动态体碰撞/扫掠查询：按覆盖 Chunk 收集去重并按 building_id 升序逐栋检测，返回最早命中
     core::ContactResult SweepDynamicBox(uint64_t tick, int32_t mapId,
                                         uint64_t dynId, uint8_t dynLayer, uint32_t dynMask,

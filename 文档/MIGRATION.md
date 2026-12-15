@@ -129,3 +129,4 @@ bash scripts/backup.sh
 - 2026-12-10 协议稿 v1.1 落文档：新增 §七五阶段迁移计划（停服冷备、幂等扩表、xyzt-migrate-v1、5 项门禁、回滚预案、旧表退役），fail-closed 写死、降级纯账本废止；§一／§三／§四／§五按方案丙原位改口径（Muse 落，开发 v1.1 草案为准）
 - 2026-12-15 新增 §八生产 Docker 实况与换机：compose 双容器、4411 映射、xyzt-postgres 内网、pgdata/data/frontend/keys 挂载、.env 变量名、竞速经 xyzt-backend_default 直连；§二至 §四标注为裸装备选（ken 令整机 Docker/端口/配置写全备一键迁移）
 - 2026-12-15 补模型模板创建接口 `POST /api/buildings/templates`（管理员，落 model_templates 后热加载内存），打通 template_id 复用放置；前端建筑坐标映射导入后端 buildings
+- 2026-12-15 只读拉取限流放宽：buildings/assets GET 每真实 IP 600 次/分钟独立桶（ReadPull），登录 20/分钟与通用 60/分钟不变；nginx game-8446 只读转发传 X-Forwarded-For，后端对回环/内网对端信任该头分桶

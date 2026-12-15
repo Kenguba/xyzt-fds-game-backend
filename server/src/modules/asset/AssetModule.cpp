@@ -104,7 +104,7 @@ bool EtagMatches(SV i,SV e)noexcept{
 
 void RegisterAssetModule(HttpServer&http,Database&db){
  using namespace asset;
- auto rl=Policy::RateLimit;
+ auto rl=Policy::RateLimit,rp=Policy::ReadPull;
  http.Route("GET","/api/assets/manifest",false,[&db](int fd,const Request&r){
   if(!db.Connected())return E(fd,503,"db_down");
   int64_t lod=0;S sl=QV(r.query,"lod");if(!sl.empty()&&!In(sl,0,3,lod))return E(fd,400,"bad_lod");
@@ -124,7 +124,7 @@ void RegisterAssetModule(HttpServer&http,Database&db){
   S j,et;BuildManifestJson(rows,AssetDir(),AssetCdnBase(),j,et);
   S h="ETag: \""+et+"\"\r\nCache-Control: no-cache\r\n";
   bool m=EtagMatches(r.Header("If-None-Match"),et);HttpReplyEx(fd,m?304:200,kJ,m?"":j,h);
- },rl);
+ },rp);
 
  http.Route("GET","/api/assets/blob/",true,[](int fd,const Request&r){
   SV p=r.path,t=p.size()>82?p.substr(17):SV{};
@@ -134,7 +134,7 @@ void RegisterAssetModule(HttpServer&http,Database&db){
   S h="ETag: \""+S(sh)+"\"\r\nCache-Control: public, max-age=31536000, immutable\r\n";
   if(EtagMatches(r.Header("If-None-Match"),sh))return HttpReplyEx(fd,304,ct,"",h);
   if(!HttpStreamFile(fd,BlobFilePath(AssetDir(),sh,fm),ct,h,kMaxAssetBytes))return E(fd,404,"not_found");
- },rl);
+ },rp);
 
  http.Route("POST","/api/assets/register",false,[&db](int fd,const Request&r){
   if(!db.Connected())return E(fd,503,"db_down");
