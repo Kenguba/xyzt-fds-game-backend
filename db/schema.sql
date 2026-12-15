@@ -477,3 +477,31 @@ CREATE TABLE IF NOT EXISTS terrain_zones (
   OR (water_surface_mm IS NOT NULL AND water_bed_mm IS NOT NULL AND water_surface_mm-water_bed_mm>=2000))
 );
 CREATE INDEX IF NOT EXISTS idx_terrain_zones_map ON terrain_zones(map_id,priority DESC,id) WHERE deleted_at IS NULL;
+
+-- 天空/程序化脚本区域映射表（后端只存区域->脚本映射与加载条件，不存模型模板）
+CREATE TABLE IF NOT EXISTS script_zones (
+ id BIGINT PRIMARY KEY, map_id INTEGER NOT NULL DEFAULT 0,
+ zone_key TEXT NOT NULL UNIQUE CHECK(zone_key ~ '^[a-z0-9_-]{1,64}$'),
+ zone_type TEXT NOT NULL DEFAULT 'sky' CHECK(zone_type IN ('sky','sea','underground','region')),
+ min_x_mm BIGINT NOT NULL, max_x_mm BIGINT NOT NULL,
+ min_y_mm BIGINT NOT NULL, max_y_mm BIGINT NOT NULL,
+ min_z_mm BIGINT NOT NULL, max_z_mm BIGINT NOT NULL,
+ center_x_mm BIGINT NOT NULL, center_y_mm BIGINT NOT NULL, center_z_mm BIGINT NOT NULL,
+ altitude_layer SMALLINT NOT NULL DEFAULT 1 CHECK(altitude_layer>=0),
+ script_id TEXT NOT NULL CHECK(script_id ~ '^[a-z0-9._-]{1,64}$'),
+ script_ver TEXT NOT NULL CHECK(octet_length(script_ver) BETWEEN 1 AND 32),
+ entry_url TEXT NOT NULL CHECK(entry_url ~ '^/[A-Za-z0-9._/-]{1,200}\.js$'),
+ css_url TEXT NOT NULL DEFAULT '' CHECK(css_url='' OR css_url ~ '^/[A-Za-z0-9._/-]{1,200}\.css$'),
+ entry_export TEXT NOT NULL DEFAULT 'mountSkyZone' CHECK(entry_export ~ '^[A-Za-z_][A-Za-z0-9_]{0,63}$'),
+ sha256 TEXT NOT NULL DEFAULT '' CHECK(sha256='' OR sha256 ~ '^[0-9a-f]{64}$'),
+ load_dist_mm BIGINT NOT NULL CHECK(load_dist_mm>0),
+ unload_dist_mm BIGINT NOT NULL CHECK(unload_dist_mm>load_dist_mm),
+ load_min_y_mm BIGINT NOT NULL DEFAULT 0,
+ unload_min_y_mm BIGINT NOT NULL DEFAULT -1000000,
+ priority SMALLINT NOT NULL DEFAULT 0,
+ params JSONB NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(params)='object' AND octet_length(params::text)<=4096),
+ deleted_at TIMESTAMPTZ,
+ CHECK(max_x_mm>min_x_mm AND max_y_mm>min_y_mm AND max_z_mm>min_z_mm),
+ CHECK(center_x_mm BETWEEN min_x_mm AND max_x_mm AND center_z_mm BETWEEN min_z_mm AND max_z_mm)
+);
+CREATE INDEX IF NOT EXISTS idx_script_zones_map ON script_zones(map_id,priority DESC,id) WHERE deleted_at IS NULL;

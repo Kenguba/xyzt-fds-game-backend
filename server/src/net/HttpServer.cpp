@@ -331,10 +331,19 @@ void HttpServer::HandleConn(int fd) {
             return;
         }
     }
-    if (r.method == "GET" && (r.path == "/" || r.path == "/index.html") && !staticDir_.empty()) {
-        std::string html = ReadFile(staticDir_ + "/index.html");
-        if (html.empty()) HttpReply(fd, 404, "text/plain", "index.html not found");
-        else HttpReply(fd, 200, "text/html; charset=utf-8", html);
+    if (r.method == "GET" && !staticDir_.empty() && r.path.find("..") == std::string::npos) {
+        std::string rel; const char* ct = nullptr;
+        if (r.path == "/" || r.path == "/index.html") { rel = "/index.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path == "/preview" || r.path == "/map.html") { rel = "/map.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path.starts_with("/sky/") && r.path.ends_with(".js")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }
+        else if (r.path.starts_with("/sky/") && r.path.ends_with(".css")) { rel = r.path; ct = "text/css; charset=utf-8"; }
+        if (ct) {
+            std::string body = ReadFile(staticDir_ + rel);
+            if (body.empty()) HttpReply(fd, 404, "text/plain", "not found");
+            else HttpReply(fd, 200, ct, body);
+        } else {
+            HttpReply(fd, 404, "application/json", "{\"error\":\"not found\"}");
+        }
     } else {
         HttpReply(fd, 404, "application/json", "{\"error\":\"not found\"}");
     }

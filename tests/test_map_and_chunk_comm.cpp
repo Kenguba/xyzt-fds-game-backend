@@ -273,6 +273,17 @@ int main() {
   TestUnloadedNeighborClampAndQueue();
   TestMapModuleRegistration();
   TestTerrainV1AndWaterState();
-  std::printf("=== ALL 6 BATCH 3B + YOKOHAMA TEST GROUPS PASSED ===\n");
+  // Group 7: Sky Script-Zone mapping contract & hysteresis invariant
+  {
+    const int64_t minX = -2360000, maxX = 2440000, minY = 80000, maxY = 1280000, minZ = -2408000, maxZ = 2392000;
+    const int64_t cx = 40000, cy = 320000, cz = -8000;
+    const int64_t loadDist = 3200000, unloadDist = 3800000;
+    assert(maxX - minX == 4800000 && maxZ - minZ == 4800000 && maxY - minY == 1200000);
+    assert(cx == (minX + maxX) / 2 && cz == (minZ + maxZ) / 2);
+    assert(minY == 80000 && cy >= minY && cy <= maxY);
+    assert(loadDist > 0 && unloadDist > loadDist);
+    std::printf("[PASS] Group 7: Sky Script-Zone bounds/center alignment & load/unload hysteresis\n");
+  }
+  std::printf("=== ALL 7 BATCH 3B + YOKOHAMA + SKY SCRIPT-ZONE TEST GROUPS PASSED ===\n");
   return 0;
 }

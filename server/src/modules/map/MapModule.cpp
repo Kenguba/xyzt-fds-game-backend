@@ -195,7 +195,7 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
             const std::string name = PQfname(res, j);
             if (j) out += ',';
             out += "\"" + name + "\":";
-            if (name == "kind" || name == "zone_type") out += "\"" + std::string(PQgetvalue(res, i, j)) + "\"";
+            if (name == "kind" || name == "zone_type" || name == "zone_key" || name == "script_id" || name == "script_ver" || name == "entry_url" || name == "css_url" || name == "entry_export" || name == "sha256") out += "\"" + FlatJson::Escape(PQgetvalue(res, i, j)) + "\"";
             else out += PQgetvalue(res, i, j);
           }
           out += '}';
@@ -216,6 +216,13 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
        "COALESCE(water_bed_mm::text,'null') AS water_bed_mm,priority,params::text AS params "
        "FROM terrain_zones WHERE map_id=$1 AND deleted_at IS NULL ORDER BY priority DESC,id LIMIT 200",
        "zones", true);
+  // GET /api/script-zones 天空/程序化脚本区域映射拉取（上限200，只下发脚本映射不下发模型）
+  pull("/api/script-zones",
+       "SELECT id,zone_key,zone_type,min_x_mm,max_x_mm,min_y_mm,max_y_mm,min_z_mm,max_z_mm,"
+       "center_x_mm,center_y_mm,center_z_mm,altitude_layer,script_id,script_ver,entry_url,css_url,"
+       "entry_export,sha256,load_dist_mm,unload_dist_mm,load_min_y_mm,unload_min_y_mm,priority,params::text AS params "
+       "FROM script_zones WHERE map_id=$1 AND deleted_at IS NULL ORDER BY priority DESC,id LIMIT 200",
+       "zones", false);
 
   http.Route("GET", "/api/map/chunk", false, [st, &clock](int fd, const Request& r) {
     int64_t mid = 1, fid = 0, cx = 0, cy = 0, cz = 0;

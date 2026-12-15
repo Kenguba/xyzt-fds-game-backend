@@ -1,0 +1,199 @@
+/* Changfeng Sky Zone HUD & Mobile Flight Controls (Script-Mapped Sky Zone, Zero Model Assets) */
+.cf-sky-hud {
+  position: fixed;
+  right: 12px;
+  top: 74px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.cf-sky-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.cf-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 8px 13px;
+  background: rgba(12, 22, 42, 0.86);
+  color: #eef4ff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(5, 10, 22, 0.28);
+  transition: transform 0.14s ease, background 0.18s ease, border-color 0.18s ease;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.cf-btn:active {
+  transform: scale(0.96);
+}
+
+.cf-btn.active {
+  background: linear-gradient(135deg, #e0ad48, #c48422);
+  color: #1c1203;
+  border-color: rgba(255, 232, 176, 0.72);
+}
+
+.cf-btn.secondary.active {
+  background: linear-gradient(135deg, #2fb8c9, #1f7f9e);
+  color: #041b24;
+  border-color: rgba(173, 244, 255, 0.7);
+}
+
+.cf-sky-badge {
+  position: fixed;
+  left: 12px;
+  top: 74px;
+  z-index: 6;
+  max-width: min(360px, calc(100vw - 170px));
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(10, 18, 36, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #eaf2ff;
+  font-size: 12px;
+  line-height: 1.48;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.cf-sky-badge b {
+  color: #f6cf77;
+  font-weight: 600;
+}
+
+.cf-sky-badge .cf-sub {
+  display: block;
+  color: #a9c1e3;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.cf-touch-pad {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 76px;
+  z-index: 6;
+  display: none;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.cf-touch-pad.visible {
+  display: flex;
+}
+
+.cf-stick {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: rgba(12, 22, 42, 0.56);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.cf-stick-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #88c7e8);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  position: absolute;
+  left: 32px;
+  top: 32px;
+  pointer-events: none;
+}
+
+.cf-alt-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.cf-alt-btn {
+  width: 54px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(12, 22, 42, 0.78);
+  color: #f0f6ff;
+  font-size: 13px;
+  font-weight: 600;
+  touch-action: none;
+  user-select: none;
+}
+
+.cf-alt-btn.pressed {
+  background: #e0ad48;
+  color: #1c1203;
+}
+
+.cf-key-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 18, 36, 0.72);
+  color: #cfe0fa;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  display: none;
+}
+
+.cf-key-hint.visible {
+  display: block;
+}
+
+@media (max-width: 799px) {
+  .cf-sky-hud {
+    top: var(--cf-bar-h, 118px);
+    left: 8px;
+    right: 8px;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .cf-sky-row {
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  .cf-btn {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+  .cf-sky-badge {
+    top: calc(var(--cf-bar-h, 118px) + 38px);
+    left: 8px;
+    right: 8px;
+    max-width: none;
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+  .cf-key-hint {
+    display: none !important;
+  }
+}

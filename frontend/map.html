@@ -5,13 +5,9 @@
 #bar span{color:#9db4dd;font-size:13px}
 #info{position:fixed;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}
 #legend{position:fixed;right:12px;bottom:78px;z-index:3;display:none;max-width:52vw;background:rgba(10,17,32,.88);color:#e8eefc;border-radius:12px;padding:8px 11px;font-size:12px;line-height:1.65}
-#skyBtn{position:fixed;right:12px;top:76px;z-index:4;border:0;border-radius:999px;padding:9px 14px;background:rgba(16,28,52,.92);color:#fff;font-size:14px}
-#skyLabel{position:fixed;left:12px;top:76px;z-index:4;display:none;background:rgba(16,28,52,.88);color:#fff;border-radius:10px;padding:7px 10px;font-size:13px}
-#skyBtn.on{background:#d9a441;color:#201503}
 #legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}</style>
 <div id=bar><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
 <span>api.game.jpedu.asia 实时拉取 · 后端只读 600 次/分钟 · 12 并发 · 中间核心优先 · 模型缓存复用 · 拖动旋转，双指缩放，点建筑看详情</span></div>
-<button id=skyBtn>天空巡航</button><div id=skyLabel>潘多拉悬浮山 · 主山山底离地 80 米</div>
 <div id=legend></div>
 <div id=info>点任意建筑看 id / template_id / 坐标</div>
 <script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
@@ -30,120 +26,30 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x557755,1.15));
 const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200);scene.add(sun);
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,1800),new THREE.MeshStandardMaterial({color:0x6f9e5f}));
 ground.rotation.x=-Math.PI/2;ground.position.set(-40,-.35,-10);scene.add(ground);
-function createSkyFlight({THREE,scene,cam,ctl,center=new THREE.Vector3(40,0,-8),mobile=false}={}){
-  const group=new THREE.Group();group.name='sky-flight-scene';group.visible=false;scene.add(group);
-  const saved={bg:scene.background,fog:scene.fog,far:cam.far,pos:cam.position.clone(),target:ctl?.target?.clone()};
-  const disposables=[];
-  const track=x=>{disposables.push(x);return x;};
-
-  // 天空渐变穹顶：一个 draw call，背面渲染，不参与深度写入。
-  const skyMat=track(new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
-    uniforms:{top:{value:new THREE.Color(0x2a5f9e)},mid:{value:new THREE.Color(0xc3d6ec)},low:{value:new THREE.Color(0xe9e2d0)}},
-    vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:'varying vec3 vP;uniform vec3 top,mid,low;void main(){float h=normalize(vP).y;vec3 c=h>0.18?mix(mid,top,smoothstep(0.18,0.85,h)):mix(low,mid,smoothstep(-0.25,0.18,h));gl_FragColor=vec4(c,1.0);}'}));
-  const dome=new THREE.Mesh(track(new THREE.SphereGeometry(4200,24,12)),skyMat);
-  dome.position.copy(center);dome.frustumCulled=false;group.add(dome);
-
-  // 云海（对齐附件长景效果重做）：蓬松体积云团=多球簇 InstancedMesh 一次绘制，菲涅尔柔边透光；下层云海面 fbm 噪声分层
-  const puffMat=track(new THREE.ShaderMaterial({transparent:true,depthWrite:false,fog:false,
-    uniforms:{sunDir:{value:new THREE.Vector3(0.45,0.75,0.3).normalize()},warm:{value:new THREE.Color(0xffffff)},cool:{value:new THREE.Color(0xd7e3f2)}},
-    vertexShader:'varying vec3 vN;varying vec3 vW;void main(){vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.0);vW=wp.xyz;vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*wp;}',
-    fragmentShader:'varying vec3 vN;varying vec3 vW;uniform vec3 sunDir,warm,cool;void main(){vec3 V=normalize(cameraPosition-vW);float fr=abs(dot(normalize(vN),V));float soft=smoothstep(0.0,0.85,fr);float lit=0.55+0.45*max(dot(normalize(vN),sunDir),0.0);vec3 c=mix(cool,warm,lit);gl_FragColor=vec4(c,soft*0.92);}'}));
-  const cloudCount=mobile?70:120,puffsPer=7;
-  const clouds=new THREE.InstancedMesh(track(new THREE.SphereGeometry(1,14,10)),puffMat,cloudCount*puffsPer);
-  clouds.frustumCulled=false;clouds.renderOrder=4;
-  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),p=new THREE.Vector3(),s=new THREE.Vector3();
-  let seed=20261216;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
-  let ci=0;
-  for(let i=0;i<cloudCount;i++){
-    const a=rnd()*Math.PI*2,r=430+Math.pow(rnd(),0.75)*1900;
-    const cx=center.x+Math.cos(a)*r,cy=120+rnd()*300,cz=center.z+Math.sin(a)*r*0.72,base=55+rnd()*95;
-    for(let k=0;k<puffsPer;k++){
-      const off=(k/(puffsPer-1)-0.5)*base*2.1,pr=base*(0.55+0.5*Math.sin(Math.PI*(k+0.5)/puffsPer))*(0.8+rnd()*0.45);
-      p.set(cx+off,cy+(rnd()-0.5)*base*0.35+Math.sin(Math.PI*(k+0.5)/puffsPer)*base*0.28,cz+(rnd()-0.5)*base*0.8);
-      q.setFromAxisAngle(new THREE.Vector3(0,1,0),rnd()*Math.PI);
-      s.set(pr,pr*0.52,pr*0.78);m.compose(p,q,s);clouds.setMatrixAt(ci++,m);
-    }
+const FALLBACK_SKY_ZONE={id:1,map_id:0,zone_key:'sky_changfeng_cloudsea',title:'长风·云海天空区',altitude_layer:1,min_x_mm:-2360000,max_x_mm:2440000,min_y_mm:80000,max_y_mm:1280000,min_z_mm:-2408000,max_z_mm:2392000,center_x_mm:40000,center_y_mm:320000,center_z_mm:-8000,script_id:'changfeng-sky-world',script_ver:'1.0.0',entry_url:'/sky/changfeng-sky.js',css_url:'/sky/changfeng-sky.css',entry_export:'mountSkyZone',load_dist_mm:3200000,unload_dist_mm:3800000,load_min_y_mm:0,unload_min_y_mm:-1000000,params:{main_mountain_base_y_mm:80000,cloud_base_y_mm:110000,cloud_top_y_mm:420000,cloud_renderer:'webgl2_3d_volumetric',golden_tower_offset_mm:[1120000,340000,-720000],cruise_alt_mm:360000,hero_spawn_ground_mm:[40000,0,120000],hero_presets:['changfeng_white','qingya_jade','xuantie_dark']}};
+const mountedScriptZones=[];window.__scriptZones=mountedScriptZones;
+async function loadScriptZones(fetchFn){
+  let zones=[];
+  try{const r=await fetchFn('/api/script-zones?map_id=0',2);if(r.ok){const d=await r.json();zones=d.script_zones||[];}}catch(e){}
+  if(!zones.length)zones=[FALLBACK_SKY_ZONE];
+  const base=location.protocol==='file:'?new URL('./',location.href).href:location.origin;
+  for(const z of zones){
+    try{
+      const cssHref=z.css_url?.startsWith('http')?z.css_url:new URL(z.css_url.replace(/^\//,''),base+'/').href;
+      if(z.css_url&&!document.querySelector(`link[data-sz="${z.zone_key}"]`)){
+        const lk=document.createElement('link');lk.rel='stylesheet';lk.href=cssHref;lk.dataset.sz=z.zone_key;document.head.appendChild(lk);
+      }
+      const jsHref=z.entry_url.startsWith('http')?z.entry_url:new URL(z.entry_url.replace(/^\//,''),base+'/').href;
+      const mod=await import(jsHref);
+      const fn=mod[z.entry_export||'mountSkyZone'];
+      if(typeof fn==='function'){
+        const inst=fn({THREE,scene,cam,ren,ctl,zone:z,mobile:innerWidth<800});
+        mountedScriptZones.push(inst);
+      }
+    }catch(e){console.error('[script-zone]',z.zone_key,e);}
   }
-  clouds.instanceMatrix.needsUpdate=true;group.add(clouds);
-  // 云海面：两层 fbm 噪声透明面，远处连成海、近处透出城市
-  const seaMat=track(new THREE.ShaderMaterial({transparent:true,depthWrite:false,fog:false,side:THREE.DoubleSide,
-    uniforms:{time:{value:0},warm:{value:new THREE.Color(0xf7f1e3)},cool:{value:new THREE.Color(0xd7e3f2)}},
-    vertexShader:'varying vec2 vUv;varying vec3 vW;void main(){vUv=uv;vec4 wp=modelMatrix*vec4(position,1.0);vW=wp.xyz;gl_Position=projectionMatrix*viewMatrix*wp;}',
-    fragmentShader:'varying vec2 vUv;varying vec3 vW;uniform float time;uniform vec3 warm,cool;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=0.55;}return v;}void main(){vec2 p=vUv*46.0+vec2(time*0.008,time*0.003);float d=fbm(p);float alpha=smoothstep(0.55,0.88,d)*0.22;float edge=smoothstep(0.0,0.16,vUv.x)*smoothstep(1.0,0.84,vUv.x)*smoothstep(0.0,0.16,vUv.y)*smoothstep(1.0,0.84,vUv.y);vec3 c=mix(cool,warm,smoothstep(0.55,0.95,d)*0.55);gl_FragColor=vec4(c,alpha*edge);}'}));
-  for(const [sy,sz] of [[88,5200],[132,4200]]){
-    const sea=new THREE.Mesh(track(new THREE.PlaneGeometry(sz,sz*0.72)),seaMat);
-    sea.rotation.x=-Math.PI/2;sea.position.set(center.x,sy,center.z);sea.renderOrder=3;sea.frustumCulled=false;group.add(sea);
-  }
-
-  // 远山与浮岛：合并为少量低面数网格，位于城市外围形成长距离景深。
-  const mountainMat=track(new THREE.MeshStandardMaterial({color:0x5f7f96,roughness:1,flatShading:true}));
-  const islandMat=track(new THREE.MeshStandardMaterial({color:0x7d9b78,roughness:1,flatShading:true}));
-  const rockMat=track(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,flatShading:true}));
-  for(let i=0;i<(mobile?10:16);i++){
-    const a=i/(mobile?10:16)*Math.PI*2+0.18,r=2350+(i%4)*260,h=300+(i%5)*80;
-    const hill=new THREE.Mesh(track(new THREE.ConeGeometry(260+(i%3)*110,h,7)),mountainMat);
-    hill.position.set(center.x+Math.cos(a)*r,h/2-35,center.z+Math.sin(a)*r*0.68);hill.rotation.y=a;group.add(hill);
-  }
-  // 潘多拉悬浮山：主山山底离地80米（定版高度），多座错落、近距大体量，巡航画面明显可见
-  const isles=[[0.55,980,80,122,175],[1.35,1120,150,105,145],[2.15,1020,120,118,160],[2.95,1240,180,92,130],[3.75,1000,110,128,168],[4.55,1180,165,100,140],[5.35,1060,135,112,152],[6.05,1300,195,85,120]];
-  const mistMat=track(new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:0.34,depthWrite:false}));
-  for(const [a,r,bottom,rad,h] of (mobile?isles.slice(0,6):isles)){
-    const x=center.x+Math.cos(a)*r,z=center.z+Math.sin(a)*r*0.66,topY=bottom+h;
-    const top=new THREE.Mesh(track(new THREE.CylinderGeometry(rad,rad*0.68,26,11)),islandMat);
-    const rootGeo=track(new THREE.ConeGeometry(rad*0.68,h,11,6));{const pa=rootGeo.attributes.position,cols=[];const cA=new THREE.Color(0x8a7a63),cB=new THREE.Color(0x5d564c),cC=new THREE.Color(0xa89478),tc=new THREE.Color();for(let vi=0;vi<pa.count;vi++){const yy=pa.getY(vi)/h+0.5;const band=0.5+0.5*Math.sin(yy*22+Math.atan2(pa.getZ(vi),pa.getX(vi))*3);tc.copy(cB).lerp(band>0.72?cC:cA,band);cols.push(tc.r,tc.g,tc.b);}rootGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));}
-    const root=new THREE.Mesh(rootGeo,rockMat);
-    top.position.set(x,topY,z);root.position.set(x,bottom+h/2,z);root.rotation.x=Math.PI;
-    const mist=new THREE.Mesh(track(new THREE.TorusGeometry(rad*0.92,rad*0.16,8,28)),mistMat);
-    mist.position.set(x,bottom+h*0.42,z);mist.rotation.x=Math.PI/2;mist.scale.y=0.55;mist.renderOrder=3;
-    group.add(top,root,mist);
-    for(let k=0;k<7;k++){const ta=k/7*Math.PI*2+a,tr=rad*(0.35+((k*37)%40)/100);
-      const tree=new THREE.Mesh(track(new THREE.ConeGeometry(9,34,7)),islandMat);
-      tree.position.set(x+Math.cos(ta)*tr,topY+28,z+Math.sin(ta)*tr);group.add(tree);}
-  }
-
-  // 金色环塔氛围：远景单环与细塔，不复制原场景造型，只作天际地标。
-  const gold=track(new THREE.MeshStandardMaterial({color:0xd9a441,metalness:0.72,roughness:0.28,emissive:0x3a2200}));
-  const ring=new THREE.Mesh(track(new THREE.TorusGeometry(150,7,10,72)),gold);
-  ring.position.set(center.x+1180,430,center.z-760);ring.rotation.y=0.45;group.add(ring);
-  const spire=new THREE.Mesh(track(new THREE.CylinderGeometry(7,22,430,10)),gold);
-  spire.position.set(ring.position.x,215,ring.position.z);group.add(spire);
-
-  let enabled=false,t=0;
-  const look=new THREE.Vector3(),pos=new THREE.Vector3();
-  function setEnabled(on){
-    enabled=!!on;group.visible=enabled;
-    if(enabled){saved.pos=cam.position.clone();if(ctl)saved.target=ctl.target.clone();
-      scene.background=null;scene.fog=new THREE.Fog(0xc7dfef,900,4300);
-      cam.far=Math.max(cam.far,6500);cam.updateProjectionMatrix();
-      if(ctl)ctl.enabled=false;t=(0.55+Math.PI)/0.055;update(0.016);cam.position.copy(pos);
-    }else{
-      scene.background=saved.bg;scene.fog=saved.fog;cam.far=saved.far;cam.updateProjectionMatrix();
-      cam.position.copy(saved.pos);if(ctl){ctl.target.copy(saved.target);ctl.enabled=true;ctl.update();}
-    }
-    return enabled;
-  }
-  function update(dt=0.016){
-    if(!enabled)return;
-    t+=Math.min(dt,0.05);
-    // 高速巡航长镜头：大半径椭圆航线、高度起伏、轻微横滚；无人物模型。
-    const a=t*0.055,r=1720+Math.sin(t*0.11)*150;
-    pos.set(center.x+Math.cos(a)*r,720+Math.sin(t*0.23)*70,center.z+Math.sin(a)*r*0.68);
-    cam.position.lerp(pos,1-Math.exp(-Math.min(dt,0.05)*1.4));
-    look.set(center.x+Math.cos(a+0.55)*180,120,center.z+Math.sin(a+0.55)*130);
-    cam.lookAt(look);cam.rotateZ(Math.sin(t*0.31)*0.035);
-    clouds.rotation.y=t*0.0025;seaMat.uniforms.time.value=t;ring.rotation.z=t*0.035;
-  }
-  function dispose(){
-    setEnabled(false);scene.remove(group);
-    group.traverse(o=>{o.geometry?.dispose?.();});
-    for(const x of disposables)x.dispose?.();
-  }
-  return {group,setEnabled,toggle:()=>setEnabled(!enabled),update,dispose,get enabled(){return enabled;}};
 }
-const sky=createSkyFlight({THREE,scene,cam,ctl,center:new THREE.Vector3(40,0,-8),mobile:innerWidth<800});window.__sky=sky;
-const skyBtn=document.getElementById('skyBtn');skyBtn.onclick=()=>{const on=sky.toggle();skyBtn.classList.toggle('on',on);skyBtn.textContent=on?'退出巡航':'天空巡航';document.getElementById('skyLabel').style.display=on?'block':'none';ground.visible=!on;};
-let lastT=performance.now();ren.setAnimationLoop(()=>{const now=performance.now(),dt=(now-lastT)/1000;lastT=now;if(sky.enabled)sky.update(dt);else ctl.update();ren.render(scene,cam);});
+let lastT=performance.now();ren.setAnimationLoop(()=>{const now=performance.now(),dt=(now-lastT)/1000;lastT=now;let flying=false;for(const z of mountedScriptZones){z.update(dt);if(z.mode&&z.mode!=='ground')flying=true;}if(!flying)ctl.update();ren.render(scene,cam);});
 async function api(path,opt={},tries=1/0){for(let n=1;;n++){let r;try{r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000)});}catch(e){if(n>=tries)throw e;st.textContent=`网络重试中（第${n}次）…`;await new Promise(r=>setTimeout(r,3000));continue;}
  if(r.status===429){if(n>=tries)return r;st.textContent='后端限流，等待重试…';await new Promise(r=>setTimeout(r,3000));continue;}
  return r;}}
@@ -157,6 +63,7 @@ async function login(){for(let n=1;;n++){try{const r=await fetch(API+'/api/guest
 if(!token)await login();
 const auth=()=>({headers:{Authorization:'Bearer '+token}});
 async function apiAuth(path,tries){let r=await api(path,auth(),tries);if(r.status===401){await login();r=await api(path,auth(),tries);}return r;}
+loadScriptZones(apiAuth);
 const buildings=new Map(),pick=[],placeholders=new Map();
 const stats={buildings:0,roads:0,terrain:0,elevated:0,piers:0,pierColumns:0,modelsOk:0,modelsTotal:0,coreBuildings:0,coreDone:0,coreSec:0,totalSec:0,cacheHits:0,arcs:0};window.__mapStats=stats;
 function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max((a.max_y-a.min_y)/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
@@ -519,5 +426,5 @@ ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-d
  const v=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(v,cam);
  const hit=ray.intersectObjects(pick,true).find(h=>h.object.userData.b);if(hit){const b=hit.object.userData.b,{w,h,d}=dims(b);
   info.innerHTML=`建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm/1000).toFixed(1)} m，z=${(b.anchor_z_mm/1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m · yaw ${((b.yaw_mdeg||0)/1000).toFixed(1)}° · scale ${((b.scale_permille||1000)/1000).toFixed(2)}x`;}});
-addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
+let _rw=innerWidth,_rh=innerHeight;addEventListener('resize',()=>{if(Math.abs(innerWidth-_rw)<=2&&Math.abs(innerHeight-_rh)<=2)return;_rw=innerWidth;_rh=innerHeight;cam.aspect=_rw/_rh;cam.updateProjectionMatrix();ren.setSize(_rw,_rh);});
 </script>
