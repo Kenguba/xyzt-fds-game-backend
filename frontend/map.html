@@ -207,7 +207,7 @@ function buildStatic(){
    pushGeo('wheel',0x1a1a1a,new THREE.CylinderGeometry(0.34,0.34,0.24,8),vx+ox*(ns?0.85:1.5),0.34,vz+oz*(ns?1.5:0.85));});
 }
 function finishHouses(){for(const{color,geos}of procGroups.values()){
- const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));scene.add(m);}procGroups.clear();}
+ const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));scene.add(m);}procGroups.clear();}
 function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse(b);return;}
  const{w,h,d}=dims(b);
  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:0xb8c7e0,transparent:true,opacity:.85,depthWrite:false}));
