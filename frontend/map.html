@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
 const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,6000);cam.position.set(-40,540,820);
@@ -39,12 +40,44 @@ const auth=()=>({headers:{Authorization:'Bearer '+token}});
 async function apiAuth(path,tries){let r=await api(path,auth(),tries);if(r.status===401){await login();r=await api(path,auth(),tries);}return r;}
 const buildings=new Map(),pick=[],placeholders=new Map();
 function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max(a.max_y/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
-function addPlaceholder(b){const{w,h,d}=dims(b);
- const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:b.template_id==1011?0x7dff9a:b.template_id==1051?0xffb454:0xb8c7e0,transparent:true,opacity:.85}));
+// modular/enterable 程序化房子：按包围盒生成墙体/坡屋顶/窗/门，同材质几何合并，一种材质一个 draw call
+const WALL=[0xf2e3c9,0xe8d5b5,0xf5efe0,0xe6cfa8,0xead9c2,0xf0dfc0],ROOF=[0x8a4b3a,0x5d6b7a,0x7a3f35];
+const procGroups=new Map();
+function pushGeo(key,color,geo,x,y,z){geo.translate(x,y,z);if(!procGroups.has(key))procGroups.set(key,{color,geos:[]});procGroups.get(key).geos.push(geo);}
+function prism(w,h,d){ // 坡屋顶棱柱，屋脊沿长边
+ const alongX=w>=d,a=(alongX?w:d)/2+0.3,b=(alongX?d:w)/2+0.3;
+ const v=[[-a,0,-b],[a,0,-b],[a,0,b],[-a,0,b],[-a,h,0],[a,h,0]];
+ const f=[[0,1,5,4],[3,5,2],[3,4,5],[0,4,3],[1,2,5],[0,3,2,1]];
+ const pos=[];for(const q of f){const idx=q.length==4?[q[0],q[1],q[2],q[0],q[2],q[3]]:q;for(const i of idx)pos.push(...v[i]);}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.computeVertexNormals();
+ if(!alongX)g.rotateY(Math.PI/2);return g;}
+function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1000;
+ const wi=b.id%WALL.length,ri=b.id%ROOF.length,roofH=Math.min(2.6,Math.max(1.2,h*0.28)),wallH=Math.max(h-roofH,1.5);
+ pushGeo('wall'+wi,WALL[wi],new THREE.BoxGeometry(w,wallH,d),x,wallH/2,z);
+ pushGeo('roof'+ri,ROOF[ri],prism(w,roofH,d),x,wallH,z);
+ const floors=Math.max(1,Math.min(6,Math.round(wallH/3))),cols=Math.max(1,Math.min(6,Math.round(w/3.2)));
+ for(let f=0;f<floors;f++)for(let c=0;c<cols;c++){
+  const wx=x-w/2+(c+0.5)*(w/cols),wy=(f+0.55)*(wallH/floors);
+  if(b.template_id==1011&&f==0)continue; // enterable 一层做店面玻璃带
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.1,1.3,0.08),wx,wy,z+d/2+0.03);
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(1.1,1.3,0.08),wx,wy,z-d/2-0.03);}
+ pushGeo('door',0x5a4030,new THREE.BoxGeometry(1.2,2.2,0.1),x,1.1,z+d/2+0.04);
+ if(b.template_id==1011){ // 店面玻璃带 + 雨棚
+  pushGeo('win',0x2e4256,new THREE.BoxGeometry(w*0.86,2.4,0.08),x,1.3,z+d/2+0.03);
+  pushGeo('awn'+(b.id%3),[0xb85450,0x4a7a8c,0x6a8c5a][b.id%3],new THREE.BoxGeometry(w*0.92,0.12,1.6),x,2.75,z+d/2+0.8);}
+ const hit=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false}));
+ hit.position.set(x,h/2,z);hit.userData.b=b;scene.add(hit);pick.push(hit);}
+function finishHouses(){for(const{color,geos}of procGroups.values()){
+ const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color}));scene.add(m);}procGroups.clear();}
+function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse(b);return;}
+ const{w,h,d}=dims(b);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:0xb8c7e0,transparent:true,opacity:.85}));
  m.position.set(b.anchor_x_mm/1000,h/2,b.anchor_z_mm/1000);m.userData.b=b;scene.add(m);pick.push(m);placeholders.set(b.id,m);}
 st.textContent='拉取坐标中…';
 {const r=await apiAuth('/api/buildings?map_id=0&all=1');
  if(r.ok){const d=await r.json();for(const b of d.buildings)if(!buildings.has(b.id)){buildings.set(b.id,b);addPlaceholder(b);}}}
+finishHouses();
 st.textContent=`坐标 ${buildings.size} 条，拉模型清单…`;
 const tids=Array.from({length:98},(_,i)=>1001+i).join(',');
 const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids)).json();
@@ -61,7 +94,7 @@ await pool(assets,6,async a=>{
    const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);}}
  }catch(e){modelFail++;}
  modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
-st.textContent=`完成：${buildings.size} 条坐标 · 模型成功 ${assets.length-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个拉取失败保留占位，刷新可重试`:''}（modular/enterable 程序化方块占位）`;
+st.textContent=`完成：${buildings.size} 条坐标 · 模型成功 ${assets.length-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个拉取失败保留占位，刷新可重试`:''}（modular/enterable 程序化房子）`;
 const ray=new THREE.Raycaster();let down=null;
 ren.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
 ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
