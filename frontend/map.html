@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
 const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,6000);cam.position.set(-40,540,820);
@@ -22,19 +23,20 @@ const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200)
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,1800),new THREE.MeshStandardMaterial({color:0x6f9e5f}));
 ground.rotation.x=-Math.PI/2;ground.position.set(-40,-.05,-10);scene.add(ground);
 const grid=new THREE.GridHelper(2000,20,0xffffff,0x9db4dd);grid.material.transparent=true;grid.material.opacity=.22;scene.add(grid);
-async function api(path,opt={}){for(;;){let r;try{r=await fetch(API+path,opt);}catch(e){st.textContent='网络重试中…';await new Promise(r=>setTimeout(r,3000));continue;}
- if(r.status===429){st.textContent='后端限流，等待重试…';await new Promise(r=>setTimeout(r,3000));continue;}
+ren.setAnimationLoop(()=>{ctl.update();ren.render(scene,cam);});
+async function api(path,opt={},tries=1/0){for(let n=1;;n++){let r;try{r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000)});}catch(e){if(n>=tries)throw e;st.textContent=`网络重试中（第${n}次）…`;await new Promise(r=>setTimeout(r,3000));continue;}
+ if(r.status===429){if(n>=tries)return r;st.textContent='后端限流，等待重试…';await new Promise(r=>setTimeout(r,3000));continue;}
  return r;}}
 async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length)await fn(items[i++]);}));}
 let deviceId=localStorage.getItem('mapDeviceId');
 if(!deviceId){deviceId='map-'+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('mapDeviceId',deviceId);}
 let token=localStorage.getItem('mapToken');
-async function login(){for(;;){try{const r=await fetch(API+'/api/guest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:deviceId})});
+async function login(){for(let n=1;;n++){try{const r=await fetch(API+'/api/guest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:deviceId}),signal:AbortSignal.timeout(20000)});
  if(r.ok){const d=await r.json();token=d.token;localStorage.setItem('mapToken',token);return;}}catch(e){}
- st.textContent='连接后端重试中…';await new Promise(r=>setTimeout(r,3000));}}
+ st.textContent=`连接后端重试中（第${n}次）…`;await new Promise(r=>setTimeout(r,3000));}}
 if(!token)await login();
 const auth=()=>({headers:{Authorization:'Bearer '+token}});
-async function apiAuth(path){let r=await api(path,auth());if(r.status===401){await login();r=await api(path,auth());}return r;}
+async function apiAuth(path,tries){let r=await api(path,auth(),tries);if(r.status===401){await login();r=await api(path,auth(),tries);}return r;}
 const buildings=new Map(),pick=[],placeholders=new Map();
 function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max(a.max_y/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
 function addPlaceholder(b){const{w,h,d}=dims(b);
@@ -47,19 +49,19 @@ st.textContent=`坐标 ${buildings.size} 条，拉模型清单…`;
 const tids=Array.from({length:98},(_,i)=>1001+i).join(',');
 const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids)).json();
 const assets=mf.assets||[];st.textContent=`坐标 ${buildings.size} 条 · 模型清单 ${assets.length} 个，拉模型中…`;
-const loader=new GLTFLoader();let modelDone=0;
+const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);let modelDone=0,modelFail=0;
 await pool(assets,6,async a=>{
- try{const r=await apiAuth(a.url);if(!r.ok)throw 0;const buf=await r.arrayBuffer();
+ try{const r=await apiAuth(a.url,4);if(!r.ok)throw 0;const buf=await r.arrayBuffer();
   const gltf=await loader.parseAsync(buf,'');
   for(const b of buildings.values()){if(b.template_id!==a.template_id)continue;
    const obj=gltf.scene.clone(true),box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
-   const{w,h,d}=dims(b);obj.scale.set(w/Math.max(size.x,.01),h/Math.max(size.y,.01),d/Math.max(size.z,.01));
-   obj.position.set(b.anchor_x_mm/1000-ctr.x*obj.scale.x,-box.min.y*obj.scale.y,b.anchor_z_mm/1000-ctr.z*obj.scale.z);
+   const{w,h,d}=dims(b),k=Math.min(w/Math.max(size.x,.01),d/Math.max(size.z,.01));obj.scale.set(k,k,k);
+   obj.position.set(b.anchor_x_mm/1000-ctr.x*k,-box.min.y*k,b.anchor_z_mm/1000-ctr.z*k);
    obj.traverse(o=>o.userData.b=b);scene.add(obj);pick.push(obj);
    const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);}}
- }catch(e){}
- modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型 ${modelDone}/${assets.length} 已拉取摆放`;});
-st.textContent=`完成：${buildings.size} 条坐标 · ${assets.length} 个真实模型（modular/enterable 程序化方块占位）`;
+ }catch(e){modelFail++;}
+ modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
+st.textContent=`完成：${buildings.size} 条坐标 · 模型成功 ${assets.length-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个拉取失败保留占位，刷新可重试`:''}（modular/enterable 程序化方块占位）`;
 const ray=new THREE.Raycaster();let down=null;
 ren.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
 ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
@@ -67,5 +69,4 @@ ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-d
  const hit=ray.intersectObjects(pick,true).find(h=>h.object.userData.b);if(hit){const b=hit.object.userData.b,{w,h,d}=dims(b);
   info.innerHTML=`建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm/1000).toFixed(1)} m，z=${(b.anchor_z_mm/1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m`;}});
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
-ren.setAnimationLoop(()=>{ctl.update();ren.render(scene,cam);});
 </script>
