@@ -395,3 +395,50 @@ CREATE TABLE IF NOT EXISTS road_segments (
     deleted_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_road_segments_map ON road_segments (map_id) WHERE deleted_at IS NULL;
+
+-- 内部空间绑定（ken 定版：分表）：模型实体表=既有 buildings；内部空间表 interior_spaces；
+-- 空间内小模型/参数表 interior_props。分表理由：空间与小模型字段/查询/生命周期不同，
+-- 空间要递归嵌套（自引用 parent_space_id），小模型只挂空间；塞一张表会让约束与索引互相牵制。
+-- 任意模型都可有内部空间：interior_spaces.parent_type/parent_id 指向 building/space/prop，
+-- parent_type='space' 时 parent_space_id=parent_id 形成空间嵌空间递归链；root_building_id 冗余根建筑便于整树拉取。
+-- 坐标为相对父级 rel_x/y/z_mm（可负，逐层叠加，整栋挪动子级跟随）；参数走 params JSONB。
+CREATE SEQUENCE IF NOT EXISTS interior_space_seq START WITH 900000001;
+CREATE SEQUENCE IF NOT EXISTS interior_prop_seq START WITH 910000001;
+CREATE TABLE IF NOT EXISTS interior_spaces (
+    id BIGINT PRIMARY KEY DEFAULT nextval('interior_space_seq'),
+    map_id INTEGER NOT NULL DEFAULT 0,
+    root_building_id BIGINT NOT NULL,
+    parent_type TEXT NOT NULL CHECK (parent_type IN ('building','space','prop')),
+    parent_id BIGINT NOT NULL,
+    parent_space_id BIGINT REFERENCES interior_spaces(id),
+    kind TEXT NOT NULL DEFAULT 'room',
+    template_id INTEGER NOT NULL DEFAULT 0,
+    rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
+    yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+    scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
+    params JSONB NOT NULL DEFAULT '{}'::jsonb,
+    owner_uid BIGINT NOT NULL DEFAULT 0,
+    rev BIGINT NOT NULL DEFAULT 1,
+    updated_tick BIGINT NOT NULL DEFAULT 0,
+    deleted_at TIMESTAMPTZ,
+    CHECK (parent_type <> 'space' OR parent_space_id = parent_id),
+    CHECK (id <> parent_id OR parent_type = 'building')
+);
+CREATE INDEX IF NOT EXISTS idx_interior_spaces_root ON interior_spaces(root_building_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_interior_spaces_parent ON interior_spaces(parent_type,parent_id) WHERE deleted_at IS NULL;
+CREATE TABLE IF NOT EXISTS interior_props (
+    id BIGINT PRIMARY KEY DEFAULT nextval('interior_prop_seq'),
+    map_id INTEGER NOT NULL DEFAULT 0,
+    space_id BIGINT NOT NULL REFERENCES interior_spaces(id),
+    kind TEXT NOT NULL DEFAULT 'prop',
+    template_id INTEGER NOT NULL DEFAULT 0,
+    rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
+    yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+    scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
+    params JSONB NOT NULL DEFAULT '{}'::jsonb,
+    owner_uid BIGINT NOT NULL DEFAULT 0,
+    rev BIGINT NOT NULL DEFAULT 1,
+    updated_tick BIGINT NOT NULL DEFAULT 0,
+    deleted_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_interior_props_space ON interior_props(space_id) WHERE deleted_at IS NULL;

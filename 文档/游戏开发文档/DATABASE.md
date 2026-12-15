@@ -95,3 +95,12 @@
 30. **跨存储一致性与恢复定版（协议稿 v1.1 §六／§七）**：写入顺序 — 纯玩法动作（requires_audit＝0）直接顺序追加动作账本微批；含经济副作用的动作先执行 PG 事务写 economic_audit_log（含 UNIQUE(tick, op_id)、world_side_effect＝TRUE、不可变结果 payload），事务 COMMIT 即经济域不可回滚点，再向动作账本追加对应记录（requires_audit＝1、同一 (tick, op_id)），检查点推进 meta.last_checkpoint_tick。崩溃窗口 (a) 动作账本已追加但 PG 未提交：恢复期扫描 tick＞checkpoint_tick 的条目，将 requires_audit＝1 的 (tick, op_id) 批量查 PG，不存在的条目一律丢弃、不重放其世界变更；(b) PG 已提交但 Chunk／动作账本丢失：先载入最新完好检查点，重放核验通过的动作，再查 PG 中 tick＞checkpoint_tick AND world_side_effect＝TRUE 的记录，凡动作账本缺失该 (tick, op_id) 的，依 PG 审计记录的不可变结果 payload 对账补齐世界实体状态，并补写 is_compensation＝1 的补偿条目（ZigZag 有符号 delta_tick 合法编码回溯 tick），不能只靠动作重放；(c) 重复重放：恢复器维护单调已应用游标与 (tick, op_id) 去重集，PG 侧 UNIQUE 保证不重复入库，世界侧按 (tick, op_id) 幂等过滤。单文件尾截断：启动扫描热段 .chk 与当日 .seg 末尾记录，校验 magic＋payload_len＋CRC-32C，半头／半载荷垃圾尾 ftruncate 至最后完整记录边界。休眠实体二级映射 `data/chunks/entity_map.seg`：32 B 文件头（magic `"XEMP"`＋version 1＋entry_count＋base_tick＋crc32）＋按 external_id 升序的 16 B 定长条目（external_id＋internal_slot＋generation＋flags）＋每 256 条一个 16 B 锚点页目录。ID 高水位：meta.next_entity_id 按批量预留步长 1024 向 PG 推进，启动校验 next_entity_id＝max(meta.next_entity_id，块内最大 external_id＋1，动作账本最大 external_id＋1），不足先写回再开服。口径标注：30% 档稳态均值 1.21x／峰值 1.43x／约 12.44 B／物／WAF 约 2.3x 标【反推估算】，50% 档均值 1.57x／峰值 2.10x／约 16.14 B／物／WAF 1.72x 标【实测】，1 亿物高密档 10.08 B／物标【模型估算】；内存账：SoA 统一 12 B／实体，活跃 external_id→slot 扁平哈希 16 B／槽÷0.75＝21.33 B／实体（100 万活跃约 20.35 MiB，活跃常驻总计约 32.02 MiB；1 亿全活跃理论上限约 3.12 GiB），深度休眠 ≥60s 脱战实体在检查点迁出活跃哈希、落盘 entity_map.seg
 
 **总则**：地址长短随所需精细度走、不随世界大小走；一个时空点（八叉树打包地址 8 字节＋t 8 字节）16 字节封顶（按 2000 米见方、毫米精度口径）
+
+
+## 内部空间绑定分表口径
+
+分表设计，不全塞一张表：模型实体表为既有 `buildings`；内部空间表 `interior_spaces`；空间内小模型/参数表 `interior_props`。分表理由：空间与小模型字段、查询、生命周期不同；空间要递归嵌套靠自引用 `parent_space_id`，小模型只挂空间；塞一张表会让约束与索引互相牵制，AOI 实体表 `world_entities` 也不被内部结构污染。
+
+- `interior_spaces`：`id`（interior_space_seq 9 亿段）、`root_building_id` 冗余根建筑便于整树拉取、`parent_type`（building/space/prop）+`parent_id` 指向任意父模型、`parent_space_id` 自引用形成空间嵌空间递归链、`kind`、`template_id`、相对父级 `rel_x/y/z_mm`、`yaw_mdeg`、`scale_permille`、`params` JSONB、`owner_uid/rev/deleted_at`。
+- `interior_props`：`id`（interior_prop_seq 9.1 亿段）、`space_id` 外键挂空间，其余字段同空间表。
+- 防环：新建子空间父级必已存在、更新不改父级，链天然无环；子树递归 CTE 截断 64 层兜底。相对坐标逐层叠加，整栋挪动子级跟随。

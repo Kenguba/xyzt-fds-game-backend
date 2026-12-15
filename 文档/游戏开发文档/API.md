@@ -75,3 +75,13 @@
 - 登录/注册/改密（Credential）：每真实 IP 20 次/分钟，防撞库
 - 搜索与通用接口（RateLimit）：每真实 IP 60 次/分钟，防拖库
 - 只读拉取（ReadPull：`GET /api/buildings`、`GET /api/assets/manifest`、`GET /api/assets/blob/*`）：每真实 IP 600 次/分钟，独立桶；真实 IP 取 X-Forwarded-For 自右剥离可信代理段后的首个非可信段（对端为回环/内网或带有效服务令牌时才信任，伪造左段与公网直连伪造均无效）
+
+
+## 内部空间绑定（分表，递归嵌套）
+
+任意模型都可有内部空间，空间里还能嵌空间，不限层数。分表：模型实体表 `buildings`、内部空间表 `interior_spaces`（自引用 `parent_space_id` 递归）、空间内小模型表 `interior_props`。坐标相对父级 `rel_x/y/z_mm` 逐层叠加，参数走 `params`。
+
+- `GET /api/buildings/{id}/interior?map_id=0`：只读递归拉整棵子树，`spaces[]` 平铺带 `parent_type/parent_id/depth`，`props[]` 带 `space_id`，前端按 parent 组树。ReadPull 通道，公网经 nginx 只读放行须带 Authorization。
+- `POST /api/buildings/{id}/spaces`、`POST /api/spaces/{id}/spaces`、`POST /api/props/{id}/spaces`：管理员在建筑/空间/小模型下建子空间；body `kind/template_id/rel_x_mm/rel_y_mm/rel_z_mm/yaw_mdeg/scale_permille/params`，带 `id` 为更新（不改父级，防环）。
+- `POST /api/spaces/{id}/props`：管理员建/改空间内小模型，body 同上。
+- 非管理员写回 403 `admin_required`；父级不存在回 404 `parent_not_found`。
