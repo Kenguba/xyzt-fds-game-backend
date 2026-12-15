@@ -130,7 +130,7 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   PQclear(sp);
   o+="],\"props\":[";
   PGresult* pr=m->Query((string("SELECT p.id,p.space_id,p.kind,p.template_id,p.rel_x_mm,p.rel_y_mm,p.rel_z_mm,p.yaw_mdeg,p.scale_permille,p.owner_uid,p.rev,p.params::text FROM interior_props p WHERE p.space_id=ANY(string_to_array($2,',')::bigint[]) AND p.map_id=$1 AND p.deleted_at IS NULL ORDER BY p.space_id,p.id LIMIT 5000").c_str()),{S(mid),ids});
-  if (pr) { for (int i=0;i<PQntuples(pr);++i) { if (i) o+=','; o+=PJson(pr,i); } PQclear(pr); }
+  if (!pr) { g.unlock(); return Err(fd,500,"db_err"); } for (int i=0;i<PQntuples(pr);++i) { if (i) o+=','; o+=PJson(pr,i); } PQclear(pr);
   g.unlock(); HttpReply(fd,200,kCT,o+"]}");
  },Policy::ReadPull);
  auto InteriorBody=[](const auto& r,i64& eid,i64& mid,i64& tpl,i64& rx,i64& ry,i64& rz,i64& yaw,i64& scale,string& kind,string& params) {
