@@ -3,9 +3,12 @@
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#87b5d9;font-family:system-ui}
 #bar{position:fixed;top:0;left:0;right:0;z-index:3;padding:10px 12px;background:rgba(10,17,32,.92);color:#e8eefc}
 #bar span{color:#9db4dd;font-size:13px}
-#info{position:fixed;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}</style>
+#info{position:fixed;left:12px;right:12px;bottom:12px;z-index:3;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}
+#legend{position:fixed;right:12px;bottom:78px;z-index:3;display:none;max-width:52vw;background:rgba(10,17,32,.88);color:#e8eefc;border-radius:12px;padding:8px 11px;font-size:12px;line-height:1.65}
+#legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}</style>
 <div id=bar><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
-<span>坐标与模型实时请求 api.game.jpedu.asia 后端拉取 · 后端只读拉取 600 次/分钟，6 并发加载 · 拖动旋转，双指缩放，点建筑看详情</span></div>
+<span>api.game.jpedu.asia 实时拉取 · 后端只读 600 次/分钟 · 6 并发 · 拖动旋转，双指缩放，点建筑看详情</span></div>
+<div id=legend></div>
 <div id=info>点任意建筑看 id / template_id / 坐标</div>
 <script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
 <script type=module>
@@ -16,9 +19,9 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
-const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,2,2600);cam.position.set(-40,540,820);
+const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,2,2600);cam.position.set(40,310,490);
 const ren=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
-const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.49;ctl.minDistance=15;ctl.maxDistance=2200;ctl.target.set(-40,0,-10);
+const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.49;ctl.minDistance=15;ctl.maxDistance=2200;ctl.target.set(40,0,-8);
 scene.add(new THREE.HemisphereLight(0xffffff,0x557755,1.15));
 const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200);scene.add(sun);
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,1800),new THREE.MeshStandardMaterial({color:0x6f9e5f}));
@@ -38,7 +41,12 @@ if(!token)await login();
 const auth=()=>({headers:{Authorization:'Bearer '+token}});
 async function apiAuth(path,tries){let r=await api(path,auth(),tries);if(r.status===401){await login();r=await api(path,auth(),tries);}return r;}
 const buildings=new Map(),pick=[],placeholders=new Map();
-function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max(a.max_y/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
+const stats={buildings:0,roads:0,terrain:0,elevated:0,piers:0,pierColumns:0,modelsOk:0,modelsTotal:0};window.__mapStats=stats;
+function dims(b){const a=b.aabb;return{w:Math.max((a.max_x-a.min_x)/1000,1),h:Math.max((a.max_y-a.min_y)/1000,1),d:Math.max((a.max_z-a.min_z)/1000,1)};}
+// 后端变换约定：yaw_mdeg 绕 Y（TransformPointMm: rx=sx·c-sz·s, rz=sx·s+sz·c），Three rotation.y 取负；scale_permille 已含在 aabb 内，摆放按 aabb 拟合即消费 scale，不再二次乘
+const yawOf=b=>-(b.yaw_mdeg||0)*Math.PI/180000,baseOf=b=>(b.anchor_y_mm||0)/1000;
+function footprint(b,w,d){const c=Math.abs(Math.cos(yawOf(b))),sn=Math.abs(Math.sin(yawOf(b))),det=c*c-sn*sn;
+ if(Math.abs(det)>0.2){const tw=(c*w-sn*d)/det,td=(c*d-sn*w)/det;if(tw>=1&&td>=1)return[tw,td];}return[w,d];} // aabb 是旋转后外接框，反解未旋转占地
 // modular/enterable 程序化房子：按包围盒生成墙体/坡屋顶/窗/门，同材质几何合并，一种材质一个 draw call
 const WALL=[0xf7ead2,0xf3e2c7,0xfaf3e3,0xeed9b8,0xf5e6cc,0xe8dcc8],ROOF=[0x6e4a3f,0x4e5a68,0x7a4438,0x59636e];
 const procGroups=new Map();
@@ -52,6 +60,7 @@ function prism(w,h,d){ // 坡屋顶棱柱，屋脊沿长边
  g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.computeVertexNormals();
  if(!alongX)g.rotateY(Math.PI/2);return g;}
 function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1000;
+ const snap=new Map([...procGroups].map(([k,g])=>[k,g.geos.length]));
  const wi=b.id%WALL.length,ri=b.id%ROOF.length;
  // 郊区独栋：地块内缩建房，前院草坪+车道+小路+绿篱+树，墙体至少两层高不被矮包围盒压扁
  const bw=Math.max(w*0.6,4),bd=Math.max(d*0.55,4),wallH=Math.max(6.2,Math.min(h*0.66,10)),roofH=Math.max(2.3,wallH*0.42);
@@ -86,11 +95,14 @@ function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1
   pushGeo('win',0x2e4256,new THREE.BoxGeometry(bw*0.86,2.4,0.16),hx,1.3,hz+bd/2+0.07);
   pushGeo('awn'+(b.id%3),[0xb85450,0x4a7a8c,0x6a8c5a][b.id%3],new THREE.BoxGeometry(bw*0.92,0.12,1.6),hx,2.75,hz+bd/2+0.8);
   for(let i=0;i<3;i++)pushGeo('trim',0xffffff,new THREE.BoxGeometry(0.14,0.18,d*0.3),x+w*0.24+i*Math.max(w*0.1,1.6),0.30,z+d*0.32);}
- const hit=new THREE.Mesh(new THREE.BoxGeometry(w,Math.max(h,wallH+roofH),d),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false,visible:false}));
- hit.position.set(x,Math.max(h,wallH+roofH)/2,z);hit.userData.b=b;scene.add(hit);pick.push(hit);}
+ const[tw,td]=footprint(b,w,d),yaw=yawOf(b),baseY=baseOf(b);
+ if(yaw||baseY)for(const[key,g]of procGroups)for(let i=snap.get(key)||0;i<g.geos.length;i++){const geo=g.geos[i];
+  geo.translate(-x,baseY,-z);if(yaw)geo.rotateY(yaw);geo.translate(x,0,z);} // 整栋程序化房子绕 anchor 旋转并抬到 anchor_y
+ const hit=new THREE.Mesh(new THREE.BoxGeometry(tw,Math.max(h,wallH+roofH),td),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false,visible:false}));
+ hit.position.set(x,baseY+Math.max(h,wallH+roofH)/2,z);hit.rotation.y=yaw;hit.userData.b=b;scene.add(hit);pick.push(hit);}
 
 // ===== 静态场景层：参数提取自前端现行页源码（R35/R36）=====
-function pushGeoR(key,color,geo,x,y,z,ry){geo.rotateY(ry);pushGeo(key,color,geo,x,y,z);}
+function pushGeoR(key,color,geo,x,y,z,ry,pitch=0){if(pitch)geo.rotateZ(pitch);geo.rotateY(ry);pushGeo(key,color,geo,x,y,z);}
 function box(key,color,w,h,d,x,y,z){pushGeo(key,color,new THREE.BoxGeometry(w,h,d),x,y,z);}
 function buildStatic(roads){
  box('earth',0xb8bcb9,1040,0.1,740,0,-0.22,0);
@@ -99,13 +111,28 @@ function buildStatic(roads){
   const len=Math.hypot(x2-x1,z2-z1);if(len<0.001)continue;
   const cx=(x1+x2)/2,cz=(z1+z2)/2,ry=-Math.atan2(z2-z1,x2-x1);
   const px=-(z2-z1)/len,pz=(x2-x1)/len,core=r.kind=='core',yo=x2==x1?0.01:0; // NS 错层防闪
-  pushGeoR('asphalt',0x34383c,new THREE.BoxGeometry(len,0.07,w),cx,(core?0.10:0.08)+yo,cz,ry);
-  if(r.kind!='quay')for(const sg of[-1,1])
+  // 横滨新字段（向后兼容，旧段全 0）：y1/y2 桥面高程、deck_h 桥面厚度、pier_spacing 桥墩间距
+  const y1=(r.y1_mm||0)/1000,y2=(r.y2_mm||0)/1000,deckH=(r.deck_h_mm||0)/1000,pierSp=(r.pier_spacing_mm||0)/1000;
+  const elev=y1>0.05||y2>0.05,pitch=elev?Math.atan2(y2-y1,len):0,slen=len/Math.cos(pitch);
+  const top1=y1+0.10,top2=y2+0.10,midTop=(top1+top2)/2,thick=elev?Math.max(deckH,0.6):0.07;
+  if(elev)stats.elevated++;
+  pushGeoR('asphalt',0x34383c,new THREE.BoxGeometry(slen,thick,w),cx,elev?midTop-thick/2:(core?0.10:0.08)+yo,cz,ry,pitch);
+  if(!elev&&r.kind!='quay')for(const sg of[-1,1])
    pushGeoR('sidewalk',0xd4d0c6,new THREE.BoxGeometry(len,0.05,1.2),cx+px*sg*(w/2+0.6),0.16+yo,cz+pz*sg*(w/2+0.6),ry);
   const step=core?5:10;
-  for(let t=step/2;t<len;t+=step)pushGeoR('dash',0xf4f1e6,new THREE.BoxGeometry(2.4,0.03,0.2),x1+(x2-x1)*t/len,0.24+yo,z1+(z2-z1)*t/len,ry);
-  if(r.kind=='bridge')for(const sg of[-1,1])
-   pushGeoR('rail',0x8a949c,new THREE.BoxGeometry(len,0.12,0.15),cx+px*sg*(w/2+0.2),0.55,cz+pz*sg*(w/2+0.2),ry);}
+  for(let t=step/2;t<len;t+=step)pushGeoR('dash',0xf4f1e6,new THREE.BoxGeometry(2.4,0.03,0.2),x1+(x2-x1)*t/len,elev?top1+(top2-top1)*t/len+0.03:0.24+yo,z1+(z2-z1)*t/len,ry,pitch);
+  if(elev)for(const sg of[-1,1]){ // 高架/引桥：防撞墙+栏杆随坡
+   pushGeoR('parapet',0xb9bec4,new THREE.BoxGeometry(slen,0.55,0.25),cx+px*sg*(w/2-0.12),midTop+0.27,cz+pz*sg*(w/2-0.12),ry,pitch);
+   pushGeoR('rail',0x8a949c,new THREE.BoxGeometry(slen,0.12,0.15),cx+px*sg*(w/2-0.12),midTop+0.62,cz+pz*sg*(w/2-0.12),ry,pitch);}
+  else if(r.kind=='bridge')for(const sg of[-1,1])
+   pushGeoR('rail',0x8a949c,new THREE.BoxGeometry(len,0.12,0.15),cx+px*sg*(w/2+0.2),0.55,cz+pz*sg*(w/2+0.2),ry);
+  if(elev&&pierSp>0)for(let t=Math.max(pierSp,6);t<len-2;t+=Math.max(pierSp,6)){ // 桥墩组：双柱+横梁+承台，柱顶到桥面下缘
+   const under=top1+(top2-top1)*t/len-thick;if(under<1.2)continue;
+   const bx=x1+(x2-x1)*t/len,bz=z1+(z2-z1)*t/len;stats.piers++;
+   for(const sg of[-1,1]){stats.pierColumns++;
+    pushGeo('pier',0x9aa0a6,new THREE.CylinderGeometry(0.75,0.9,under+1,10),bx+px*sg*(w/2-1.1),(under-1)/2,bz+pz*sg*(w/2-1.1));
+    pushGeoR('pier',0x8a9096,new THREE.BoxGeometry(3,0.6,3),bx+px*sg*(w/2-1.1),0.1,bz+pz*sg*(w/2-1.1),ry);}
+   pushGeoR('pier',0x9aa0a6,new THREE.BoxGeometry(1.6,1.0,w-0.6),bx,under-0.5,bz,ry);}}
  // 河流 x=144 宽22（精确）+ 海面（精确 300x340 中心326,-84）+ 泳池/景观湖（精确）
  box('water',0x5f97b8,22,0.08,740,144,-0.04,0);
  box('sea',0x3f7fae,300,0.08,340,326,-0.08,-84);
@@ -202,39 +229,125 @@ function buildStatic(roads){
   for(const[ox,oz]of[[-1,-1],[1,-1],[-1,1],[1,1]])
    pushGeo('wheel',0x1a1a1a,new THREE.CylinderGeometry(0.34,0.34,0.24,8),vx+ox*(ns?0.85:1.5),0.34,vz+oz*(ns?1.5:0.85));});
 }
+
+// ===== 地形分区（GET /api/terrain）：陆地半透明起伏网格+等高框，水域水面+水深透视框+标注 =====
+function zoneNum(z,keys){for(const k of keys){const v=z[k];if(v!=null&&isFinite(v))return k.endsWith('_mm')?v/1000:(Math.abs(v)>3000?v/1000:v);}return null;}
+function zoneRect(z){
+ const src=z.bounds||z.rect||z.bbox||z;
+ let x1=zoneNum(src,['min_x_mm','min_x','x1_mm','x1']),x2=zoneNum(src,['max_x_mm','max_x','x2_mm','x2']);
+ let z1=zoneNum(src,['min_z_mm','min_z','z1_mm','z1']),z2=zoneNum(src,['max_z_mm','max_z','z2_mm','z2']);
+ if(x1==null||x2==null||z1==null||z2==null){
+  const cx=zoneNum(src,['cx_mm','cx','center_x_mm','center_x','x_mm','x']),cz=zoneNum(src,['cz_mm','cz','center_z_mm','center_z','z_mm','z']);
+  const w=zoneNum(src,['w_mm','w','width_mm','width','size_x_mm','size_x']),d=zoneNum(src,['d_mm','d','size_z_mm','size_z']);
+  if(cx!=null&&cz!=null&&w!=null&&d!=null){x1=cx-w/2;x2=cx+w/2;z1=cz-d/2;z2=cz+d/2;}}
+ if((x1==null||x2==null)&&(z.polygon||z.points)){const pts=z.polygon||z.points,xs=[],zs=[];
+  for(const pt of pts){if(Array.isArray(pt)){xs.push(Math.abs(pt[0])>3000?pt[0]/1000:pt[0]);zs.push(Math.abs(pt[1])>3000?pt[1]/1000:pt[1]);}
+   else{xs.push(zoneNum(pt,['x_mm','x']));zs.push(zoneNum(pt,['z_mm','z']));}}
+  x1=Math.min(...xs);x2=Math.max(...xs);z1=Math.min(...zs);z2=Math.max(...zs);}
+ if(x1==null||x2==null||z1==null||z2==null)return null;
+ return{x1:Math.min(x1,x2),x2:Math.max(x1,x2),z1:Math.min(z1,z2),z2:Math.max(z1,z2)};}
+function zoneLabel(text,sub,x,y,z,w){
+ const cv=document.createElement('canvas');cv.width=512;cv.height=128;const g=cv.getContext('2d');
+ g.fillStyle='rgba(10,17,32,.78)';g.beginPath();g.roundRect(6,14,500,100,24);g.fill();
+ g.textAlign='center';g.fillStyle='#fff';g.font='bold 44px system-ui';g.fillText(text,256,62);
+ g.fillStyle='#bcd2f5';g.font='36px system-ui';g.fillText(sub,256,104);
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthTest:false}));
+ sp.scale.set(w,w/4,1);sp.position.set(x,y,z);sp.renderOrder=8;scene.add(sp);}
+function rectLine(x1,z1,x2,z2,y,color,opacity,xray){
+ const pts=[[x1,z1],[x2,z1],[x2,z2],[x1,z2]].map(([x,z])=>new THREE.Vector3(x,y,z));
+ const l=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts),
+  new THREE.LineBasicMaterial({color,transparent:true,opacity,depthTest:!xray}));
+ l.renderOrder=xray?6:4;scene.add(l);return l;}
+function buildTerrain(zones){
+ const legend=document.getElementById('legend');if(!zones.length)return;
+ const rows=['<b>地形分区</b>'];
+ zones.forEach((z,i)=>{
+  const r=zoneRect(z);if(!r)return;
+  const name=String(z.name||z.label||z.title||z.kind||z.type||('地形'+(z.id??i+1)));
+  const depth=zoneNum(z,['water_depth_mm','water_depth','water_h_mm'])||0;
+  const kindTxt=(name+' '+(z.kind||z.type||'')).toLowerCase();
+  const hasElev=zoneNum(z,['elev_min_mm','elev_min','elev_max_mm','elev_max','elevation_min_mm','elevation_max_mm'])!=null;
+  const water=!/丘|台地|低地|land|hill|terrace/.test(kindTxt)&&(depth>0||(!hasElev&&/water|river|sea|harbor|harbour|pool|lake|河|港|泳池|湖|海/.test(kindTxt)));
+  const w=r.x2-r.x1,d=r.z2-r.z1,cx=(r.x1+r.x2)/2,cz=(r.z1+r.z2)/2;
+  const labelW=Math.max(42,Math.min(88,Math.min(w,d)*0.55)),labelZ=d>200?cz-d*0.3:cz; // 标签限宽并偏到大分区北侧，不遮中心城区
+  if(water){
+   const col=new THREE.Color(0x4fb3d9).lerp(new THREE.Color(0x1d5f8a),Math.min(depth/6,1));
+   const surf=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({color:col,transparent:true,opacity:0.5,depthWrite:false,side:THREE.DoubleSide}));
+   surf.rotation.x=-Math.PI/2;surf.position.set(cx,0.07,cz);surf.renderOrder=3;scene.add(surf);
+   rectLine(r.x1,r.z1,r.x2,r.z2,0.12,0x1d5f8a,0.9,false);
+   if(depth>0){rectLine(r.x1,r.z1,r.x2,r.z2,-depth,0x7fd4ff,0.9,true); // 水底透视框：地面下也看得见水深
+    const verts=[];for(const[x,zz]of[[r.x1,r.z1],[r.x2,r.z1],[r.x2,r.z2],[r.x1,r.z2]])verts.push(x,0.07,zz,x,-depth,zz);
+    const vg=new THREE.BufferGeometry();vg.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+    const vl=new THREE.LineSegments(vg,new THREE.LineBasicMaterial({color:0x7fd4ff,transparent:true,opacity:0.85,depthTest:false}));
+    vl.renderOrder=6;scene.add(vl);}
+   zoneLabel(name,depth>0?`水深 ${depth.toFixed(1)} m`:'水域',cx,13,labelZ,labelW);
+   rows.push(`<i style="background:#${col.getHexString()}"></i>${name} · 水深 ${depth.toFixed(1)} m`);
+  }else{
+   let eMin=zoneNum(z,['elev_min_mm','elev_min','elevation_min_mm','elevation_min','h_min_mm','h_min','min_elev_mm','min_y_mm','base_elev_mm','base_elev']);
+   let eMax=zoneNum(z,['elev_max_mm','elev_max','elevation_max_mm','elevation_max','h_max_mm','h_max','max_elev_mm','max_y_mm']);
+   const eOne=zoneNum(z,['elev_mm','elev','elevation_mm','elevation','y_mm']);
+   if(eMin==null)eMin=eOne??0;if(eMax==null)eMax=eOne??eMin;if(eMax<eMin)[eMin,eMax]=[eMax,eMin];
+   const nx=Math.max(1,Math.min(28,Math.round(w/18))),nz=Math.max(1,Math.min(28,Math.round(d/18)));
+   const geo=new THREE.PlaneGeometry(w,d,nx,nz);geo.rotateX(-Math.PI/2);
+   const pos=geo.attributes.position,cols=[];
+   const cLo=new THREE.Color(0x8fbf6f),cHi=new THREE.Color(eMax>8?0xc2a878:0x6f9e5f),tmp=new THREE.Color();
+   for(let vi=0;vi<pos.count;vi++){const lx=pos.getX(vi),lz=pos.getZ(vi),u=lx/w+0.5,v=lz/d+0.5;
+    const dome=Math.pow(Math.sin(Math.PI*Math.min(Math.max(u,0),1)),0.8)*Math.pow(Math.sin(Math.PI*Math.min(Math.max(v,0),1)),0.8);
+    const h=eMin+(eMax-eMin)*dome*(1+0.12*Math.sin(u*9+(z.id||i))*Math.sin(v*7));
+    pos.setY(vi,h);tmp.copy(cLo).lerp(cHi,eMax>eMin?(h-eMin)/(eMax-eMin):0);cols.push(tmp.r,tmp.g,tmp.b);}
+   geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));geo.computeVertexNormals();
+   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:0.3,depthWrite:false,side:THREE.DoubleSide}));
+   mesh.position.set(cx,0.04,cz);mesh.renderOrder=3;scene.add(mesh);
+   rectLine(r.x1,r.z1,r.x2,r.z2,eMin+0.15,0x4e7d46,0.9,false);
+   for(const f of[0.66,0.36])rectLine(cx-w*f/2,cz-d*f/2,cx+w*f/2,cz+d*f/2,eMin+(eMax-eMin)*(1-f)+0.15,0xffffff,0.35,false);
+   zoneLabel(name,`+${eMin.toFixed(1)} ~ +${eMax.toFixed(1)} m`,cx,eMax+11,labelZ,labelW);
+   rows.push(`<i style="background:#${cHi.getHexString()}"></i>${name} · +${eMin.toFixed(1)}~+${eMax.toFixed(1)} m`);
+  }});
+ legend.innerHTML=rows.join('<br>');legend.style.display='block';}
 function finishHouses(){for(const{color,geos}of procGroups.values()){
  const m=new THREE.Mesh(mergeGeometries(geos),new THREE.MeshStandardMaterial({color}));m.frustumCulled=false;scene.add(m);}procGroups.clear();}
 function addPlaceholder(b){if(b.template_id==1051||b.template_id==1011){addHouse(b);return;}
- const{w,h,d}=dims(b);
- const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:0xb8c7e0,transparent:true,opacity:.85,depthWrite:false}));
- m.position.set(b.anchor_x_mm/1000,h/2,b.anchor_z_mm/1000);m.userData.b=b;scene.add(m);pick.push(m);placeholders.set(b.id,m);}
+ const{w,h,d}=dims(b),[tw,td]=footprint(b,w,d);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(tw,h,td),new THREE.MeshStandardMaterial({color:b.template_id<1000?0xff5a5a:0xb8c7e0,transparent:true,opacity:.85,depthWrite:false}));
+ m.position.set(b.anchor_x_mm/1000,baseOf(b)+h/2,b.anchor_z_mm/1000);m.rotation.y=yawOf(b);m.userData.b=b;scene.add(m);pick.push(m);placeholders.set(b.id,m);}
 st.textContent='拉取坐标中…';
 {const r=await apiAuth('/api/buildings?map_id=0&all=1');
  if(r.ok){const d=await r.json();for(const b of d.buildings)if(!buildings.has(b.id)){buildings.set(b.id,b);addPlaceholder(b);}}}
 let roads=[];try{const rr=await apiAuth('/api/roads?map_id=0',4);if(rr.ok)roads=(await rr.json()).roads||[];}catch(e){}
-buildStatic(roads);finishHouses();
-st.textContent=`坐标 ${buildings.size} 条，拉模型清单…`;
-const tids=Array.from({length:98},(_,i)=>1001+i).join(',');
-const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids)).json();
-const assets=mf.assets||[];st.textContent=`坐标 ${buildings.size} 条 · 模型清单 ${assets.length} 个，拉模型中…`;
+let terrain=[];try{let tr=await apiAuth('/api/terrain?map_id=0',2);if(!tr.ok)tr=await apiAuth('/api/terrain',2);
+ if(tr.ok){const td=await tr.json();terrain=td.terrain_zones||td.zones||td.terrain||(Array.isArray(td)?td:[]);}}catch(e){}
+stats.buildings=buildings.size;stats.roads=roads.length;stats.terrain=terrain.length;
+buildStatic(roads);buildTerrain(terrain);finishHouses();
+st.textContent=`建筑 ${buildings.size} · 道路 ${roads.length} 段 · 地形 ${terrain.length} 区，拉模型清单…`;
+const tids=[...new Set([...buildings.values()].map(b=>b.template_id).filter(t=>t>=1000))].sort((a,b)=>a-b);
+const assets=[];for(let i=0;i<tids.length;i+=100){
+ const mf=await(await apiAuth('/api/assets/manifest?template_ids='+tids.slice(i,i+100).join(','))).json();
+ for(const a of mf.assets||[])if(!assets.some(x=>x.template_id===a.template_id))assets.push(a);}
+stats.modelsTotal=assets.length;
+st.textContent=`建筑 ${buildings.size} · 道路 ${roads.length} 段 · 地形 ${terrain.length} 区 · 模型清单 ${assets.length} 个，拉模型中…`;
 const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);let modelDone=0,modelFail=0;
 await pool(assets,6,async a=>{
  try{const r=await apiAuth(a.url,4);if(!r.ok)throw 0;const buf=await r.arrayBuffer();
   const gltf=await loader.parseAsync(buf,'');
   for(const b of buildings.values()){if(b.template_id!==a.template_id)continue;
    const obj=gltf.scene.clone(true),box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
-   const{w,h,d}=dims(b),k=Math.min(w/Math.max(size.x,.01),d/Math.max(size.z,.01));obj.scale.set(k,k,k);
-   obj.position.set(b.anchor_x_mm/1000-ctr.x*k,-box.min.y*k,b.anchor_z_mm/1000-ctr.z*k);
+   const{w,h,d}=dims(b),[tw,td]=footprint(b,w,d),yaw=yawOf(b);
+   let k=Math.min(tw/Math.max(size.x,.01),td/Math.max(size.z,.01));
+   if(b.template_id>=2000)k=Math.min(k,h/Math.max(size.y,.01)); // 地标大尺寸：三维都收进 aabb，塔高以 aabb 高为准不被占地放大
+   obj.scale.set(k,k,k);obj.rotation.y=yaw;
+   const cy=Math.cos(yaw),sy=Math.sin(yaw);
+   obj.position.set(b.anchor_x_mm/1000-(ctr.x*k*cy+ctr.z*k*sy),baseOf(b)-box.min.y*k,b.anchor_z_mm/1000-(-ctr.x*k*sy+ctr.z*k*cy));
    obj.traverse(o=>{o.userData.b=b;const ms=Array.isArray(o.material)?o.material:o.material?[o.material]:[];for(const mt of ms){if(mt.opacity>=.95&&!mt.alphaMap&&!mt.alphaTest){mt.transparent=false;mt.depthWrite=true;}for(const k of['map','emissiveMap','roughnessMap','metalnessMap','normalMap'])if(mt[k]){mt[k].anisotropy=Math.min(8,ren.capabilities.getMaxAnisotropy());mt[k].needsUpdate=true;}}});scene.add(obj);pick.push(obj);
    const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);const pi=pick.indexOf(ph);if(pi>=0)pick.splice(pi,1);}}
  }catch(e){modelFail++;}
- modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
-st.textContent=`完成：${buildings.size} 条坐标 · 模型成功 ${assets.length-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个拉取失败保留占位，刷新可重试`:''}（modular/enterable 程序化房子）· 道路 ${roads.length} 段（后端 road_segments）`;
+ modelDone++;stats.modelsOk=modelDone-modelFail;st.textContent=`建筑 ${buildings.size} · 道路 ${roads.length} 段 · 地形 ${terrain.length} 区 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
+stats.modelsOk=assets.length-modelFail;
+st.textContent=`完成：建筑 ${buildings.size} · 道路 ${roads.length} 段（高架 ${stats.elevated} · 桥墩 ${stats.piers} 组）· 地形 ${terrain.length} 区 · 模型 ${assets.length-modelFail}/${assets.length}${modelFail?` · 失败 ${modelFail} 保留占位，刷新重试`:''}`;
 const ray=new THREE.Raycaster();let down=null;
 ren.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
 ren.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
  const v=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(v,cam);
  const hit=ray.intersectObjects(pick,true).find(h=>h.object.userData.b);if(hit){const b=hit.object.userData.b,{w,h,d}=dims(b);
-  info.innerHTML=`建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm/1000).toFixed(1)} m，z=${(b.anchor_z_mm/1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m`;}});
+  info.innerHTML=`建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm/1000).toFixed(1)} m，z=${(b.anchor_z_mm/1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m · yaw ${((b.yaw_mdeg||0)/1000).toFixed(1)}° · scale ${((b.scale_permille||1000)/1000).toFixed(2)}x`;}});
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
 </script>

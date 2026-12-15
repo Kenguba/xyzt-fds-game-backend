@@ -381,7 +381,8 @@ CREATE TABLE IF NOT EXISTS repair_recipes (
  UNIQUE(template_id,version)
 );
 
--- 路网路段：kind core/outer/bridge/quay，水面内截断不入库；种子 db/seed_roads.sql，GET /api/roads 只读拉取
+-- 路网路段：kind core/outer/bridge/quay/elevated_bridge/ramp（高架列与扩kind见文末Y2幂等迁移，新装/存量同走），
+-- 水面内截断不入库；种子 db/seed_roads.sql，GET /api/roads 只读拉取
 CREATE TABLE IF NOT EXISTS road_segments (
  id BIGINT PRIMARY KEY,
  map_id INTEGER NOT NULL DEFAULT 0,
@@ -443,3 +444,36 @@ DO $$DECLARE r text[];BEGIN FOREACH r SLICE 1 IN ARRAY ARRAY[
  ['ck_roads_v2','road_segments','CHECK((x1_mm<>x2_mm OR z1_mm<>z2_mm) AND width_mm BETWEEN 1000 AND 30000 AND GREATEST(abs(x1_mm),abs(z1_mm),abs(x2_mm),abs(z2_mm))<=2097152000)']]
  LOOP IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname=r[1]) THEN
   EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I %s',r[2],r[1],r[3]); END IF; END LOOP;END$$;
+
+-- 横滨Y2高架幂等迁移：补y1/y2/deck_h/pier_spacing列，扩kind与高程约束（旧kind CHECK按定义识别后替换）
+ALTER TABLE road_segments ADD COLUMN IF NOT EXISTS y1_mm BIGINT NOT NULL DEFAULT 0,
+ ADD COLUMN IF NOT EXISTS y2_mm BIGINT NOT NULL DEFAULT 0,
+ ADD COLUMN IF NOT EXISTS deck_h_mm INTEGER NOT NULL DEFAULT 1200,
+ ADD COLUMN IF NOT EXISTS pier_spacing_mm INTEGER NOT NULL DEFAULT 0;
+DO $$DECLARE c text;BEGIN
+ FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='road_segments'::regclass AND contype='c'
+  AND pg_get_constraintdef(oid) LIKE '%kind%' AND pg_get_constraintdef(oid) NOT LIKE '%elevated_bridge%'
+ LOOP EXECUTE format('ALTER TABLE road_segments DROP CONSTRAINT %I',c); END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='ck_roads_kind_v3') THEN
+  ALTER TABLE road_segments ADD CONSTRAINT ck_roads_kind_v3
+   CHECK(kind IN ('core','outer','bridge','quay','elevated_bridge','ramp')); END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='ck_roads_elev_v3') THEN
+  ALTER TABLE road_segments ADD CONSTRAINT ck_roads_elev_v3 CHECK(deck_h_mm BETWEEN 200 AND 8000
+   AND pier_spacing_mm BETWEEN 0 AND 120000 AND ((y1_mm=0 AND y2_mm=0) OR kind IN ('elevated_bridge','ramp','bridge'))); END IF;
+END$$;
+
+-- 横滨Y3/Y4地形与水域参数表（formula_ver=1，前后端共用确定性TerrainV1；水深硬约束>=2000mm）
+CREATE TABLE IF NOT EXISTS terrain_zones (
+ id BIGINT PRIMARY KEY, map_id INTEGER NOT NULL DEFAULT 0,
+ formula_ver SMALLINT NOT NULL DEFAULT 1 CHECK(formula_ver>=1),
+ zone_type TEXT NOT NULL CHECK(zone_type IN ('land','hill','terrace','lowland','river','sea','harbor','pool','lake','breakwater')),
+ min_x_mm BIGINT NOT NULL, max_x_mm BIGINT NOT NULL, min_z_mm BIGINT NOT NULL, max_z_mm BIGINT NOT NULL,
+ base_y_mm BIGINT NOT NULL DEFAULT 0, peak_y_mm BIGINT NOT NULL DEFAULT 0,
+ blend_mm INTEGER NOT NULL DEFAULT 0 CHECK(blend_mm>=0),
+ water_surface_mm BIGINT, water_bed_mm BIGINT, priority SMALLINT NOT NULL DEFAULT 0,
+ params JSONB NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(params)='object' AND octet_length(params::text)<=4096),
+ deleted_at TIMESTAMPTZ, CHECK(max_x_mm>min_x_mm AND max_z_mm>min_z_mm),
+ CHECK(zone_type NOT IN ('river','sea','harbor','pool','lake')
+  OR (water_surface_mm IS NOT NULL AND water_bed_mm IS NOT NULL AND water_surface_mm-water_bed_mm>=2000))
+);
+CREATE INDEX IF NOT EXISTS idx_terrain_zones_map ON terrain_zones(map_id,priority DESC,id) WHERE deleted_at IS NULL;

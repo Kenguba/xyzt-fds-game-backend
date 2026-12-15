@@ -105,3 +105,4 @@
 - `interior_props`：`id`（interior_prop_seq 9.1 亿段）、`space_id` 外键挂空间，其余字段同空间表。
 - 防环：新建子空间父级必已存在、更新不改父级，链天然无环；子树递归 CTE 截断 64 层兜底（含 prop→space→space）。相对坐标逐层叠加，整栋挪动子级跟随。
 - CHECK 收紧（schema.sql 存量幂等补约束 ck_spaces_v2/ck_props_v2/ck_roads_v2）：kind 模式、template_id≥0、rel 域、params 为 ≤4096B JSON 对象、rev/owner 域、space 父级与 parent_space_id 一致；路段非零长、宽 1000–30000mm、坐标域。
+- 横滨 Y2–Y4 扩展（幂等迁移）：`road_segments` 补 `y1_mm/y2_mm/deck_h_mm(200..8000)/pier_spacing_mm(0..120000)`，扩 `kind` 含 `elevated_bridge/ramp`，约束非桥/匝道须 `y1_mm=y2_mm=0`；新增 `terrain_zones` 参数表（`formula_ver=1`、优先级索引、水域 `river/sea/harbor/pool/lake` 硬约束 `water_surface_mm - water_bed_mm >= 2000`），配套种子 `db/seed_roads.sql`、`db/seed_terrain.sql`、`db/seed_yokohama_y1.sql`。

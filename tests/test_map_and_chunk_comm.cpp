@@ -9,6 +9,7 @@
 #include "core/ChunkComm.h"
 #include "core/MapDiffV2.h"
 #include "core/Philox4x32.h"
+#include "core/TerrainV1.h"
 #include "db/Database.h"
 #include "modules/map/MapModule.h"
 #include "net/HttpServer.h"
@@ -205,7 +206,64 @@ static void TestMapModuleRegistration() {
   assert(http.MatchRouteForTest("GET", "/api/map/chunk") != nullptr);
   assert(http.MatchRouteForTest("POST", "/api/map/chunk/diff") != nullptr);
   assert(http.MatchRouteForTest("POST", "/api/map/comm/move") != nullptr);
-  std::printf("[PASS] Group 5: MapModule route registration linkage\n");
+  assert(http.MatchRouteForTest("GET", "/api/roads") != nullptr);
+  assert(http.MatchRouteForTest("GET", "/api/terrain") != nullptr);
+  std::printf("[PASS] Group 5: MapModule route registration linkage (incl. /api/roads & /api/terrain)\n");
+}
+
+static void TestTerrainV1AndWaterState() {
+  // 横滨 Y3/Y4 确定性整数 TerrainY 黄金向量与水体状态（运河 3.5m / 港区 6.0m / 泳池 2.5m / 景观湖 2.2m）
+  const std::vector<TerrainZone> zones = {
+      {1, 0, 1, TerrainZoneType::Hill,    -520000, -210000, -370000, 370000,  4000, 18000, 24000, false,   0,     0, 10},
+      {2, 0, 1, TerrainZoneType::Terrace, -210000,  133000, -370000, 370000,  2000,  6000, 16000, false,   0,     0, 20},
+      {3, 0, 1, TerrainZoneType::Lowland,  133000,  520000, -370000, 370000,     0,  1500, 12000, false,   0,     0, 15},
+      {4, 0, 1, TerrainZoneType::River,    133000,  155000, -370000, 370000, -3500, -3500,  2000, true,    0, -3500, 80},
+      {5, 0, 1, TerrainZoneType::Harbor,   176000,  476000, -254000,  86000, -6000, -6000,  4000, true,    0, -6000, 90},
+      {6, 0, 1, TerrainZoneType::Pool,    -209000, -183000,  -90500, -77500, -2200, -2200,     0, true,  300, -2200, 95},
+      {7, 0, 1, TerrainZoneType::Lake,    -105000,  -79000,   84000, 104000, -2200, -2200,  1500, true,    0, -2200, 85},
+      {8, 0, 1, TerrainZoneType::Pool,      10000,   20000,   10000,  20000, -1500, -1500,     0, true,    0, -1500, 99},
+  };
+
+  // 1. 区域外回 0
+  assert(TerrainY(zones, 900000, 0) == 0);
+  // 2. 西郊丘黄金向量：d=0 -> 4000，d=blend/4 -> 4000+14000*5/32=6187，d=blend/2 -> 11000，d>=blend -> 18000
+  assert(TerrainY(zones, -520000, 0) == 4000);
+  assert(TerrainY(zones, -514000, 0) == 6187);
+  assert(TerrainY(zones, -508000, 0) == 11000);
+  assert(TerrainY(zones, -496000, 0) == 18000);
+  assert(TerrainY(zones, -350000, 0) == 18000);
+  // 3. 优先级覆盖：Hill(10) vs Terrace(20) 交界取 Terrace(2000)；River(80) 覆盖 Lowland(15)
+  assert(TerrainY(zones, -210000, 0) == 2000);
+  assert(TerrainY(zones, 144000, 0) == -3500);
+
+  // 4. 水体状态判定：运河(3.5m)、港区(6.0m)、泳池(2.5m)、无效浅水区(<2m)
+  const auto rDry   = EvaluateWaterState(zones, 144000,    0, 0);
+  const auto rWade  = EvaluateWaterState(zones, 144000, -500, 0);
+  const auto rSwim  = EvaluateWaterState(zones, 144000,-1200, 0);
+  const auto rDive  = EvaluateWaterState(zones, 144000,-2000, 0);
+  const auto rClamp = EvaluateWaterState(zones, 144000,-5000, 0);
+  assert(rDry.in_water_zone && rDry.state == WaterState::Dry && rDry.submerge_mm == 0);
+  assert(rWade.state == WaterState::Wading && rWade.submerge_mm == 500);
+  assert(rSwim.state == WaterState::Swimming && rSwim.submerge_mm == 1200);
+  assert(rDive.state == WaterState::Diving && rDive.submerge_mm == 2000 && rDive.clamped_y_mm == -2000);
+  assert(rClamp.state == WaterState::Diving && rClamp.clamped_y_mm == -3500 && rClamp.submerge_mm == 3500);
+
+  const auto hClamp = EvaluateWaterState(zones, 250000, -9000, 0);
+  assert(hClamp.in_water_zone && hClamp.state == WaterState::Diving && hClamp.clamped_y_mm == -6000 && hClamp.submerge_mm == 6000);
+
+  const auto pDry  = EvaluateWaterState(zones, -196000,   300, -84000);
+  const auto pWade = EvaluateWaterState(zones, -196000,     0, -84000);
+  const auto pSwim = EvaluateWaterState(zones, -196000,  -800, -84000);
+  const auto pDive = EvaluateWaterState(zones, -196000, -1700, -84000);
+  const auto pBed  = EvaluateWaterState(zones, -196000, -4000, -84000);
+  assert(pDry.state == WaterState::Dry && pWade.state == WaterState::Wading && pWade.submerge_mm == 300);
+  assert(pSwim.state == WaterState::Swimming && pSwim.submerge_mm == 1100);
+  assert(pDive.state == WaterState::Diving && pDive.submerge_mm == 2000);
+  assert(pBed.state == WaterState::Diving && pBed.clamped_y_mm == -2200 && pBed.submerge_mm == 2500);
+
+  const auto shallow = EvaluateWaterState(zones, 15000, -1000, 15000);
+  assert(!shallow.in_water_zone && shallow.state == WaterState::Dry);
+  std::printf("[PASS] Group 6: Yokohama TerrainV1 deterministic golden vectors + WaterState (>=2m depth & bed clamp)\n");
 }
 
 int main() {
@@ -214,6 +272,7 @@ int main() {
   TestBoundaryDoubleSettlementDedup();
   TestUnloadedNeighborClampAndQueue();
   TestMapModuleRegistration();
-  std::printf("=== ALL 5 BATCH 3B TEST GROUPS PASSED ===\n");
+  TestTerrainV1AndWaterState();
+  std::printf("=== ALL 6 BATCH 3B + YOKOHAMA TEST GROUPS PASSED ===\n");
   return 0;
 }
