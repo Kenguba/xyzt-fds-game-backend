@@ -14,7 +14,7 @@
 #include "util/Clock.h"
 #include "util/Json.h"
 namespace {
-using namespace xyzt::core;using namespace std;using Lock=lock_guard<mutex>;using Row=WorldEntityRow;using i64=int64_t;using u64=uint64_t;using ll=long long;using ull=unsigned long long;
+using namespace xyzt::core;using namespace std;using Lock=lock_guard<mutex>;using ULock=unique_lock<mutex>;using Row=WorldEntityRow;using i64=int64_t;using u64=uint64_t;using ll=long long;using ull=unsigned long long;
 constexpr const char* kCT="application/json; charset=utf-8";constexpr i64 kM=1LL << 53;
 void Err(int fd,int c,const string& m) { HttpReply(fd,c,kCT,"{\"error\":\""+FlatJson::Escape(m)+"\"}");}
 template <class T> string S(T v) { return to_string(v);}
@@ -105,8 +105,7 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
  { Lock g(m->Mutex());bool ok=true;auto Up=[&](const Row& x) { return DbExec(m,"UPDATE world_entities SET hp_permille=$5,state_flags=$6,rev=$7,updated_tick=$8 WHERE map_id=$1 AND chunk_key=$2 AND entity_id=$3 AND entity_type=$4",{S(x.map_id),S(x.chunk_key),S(x.entity_id),S(int(x.entity_type)),S(int(x.hp_permille)),S(x.state_flags),S(x.rev),S(x.updated_tick)});};ok=Up(host);for (auto& x:changed) ok=Up(x)&&ok;if (!ok) return Reload(m),Err(fd,500,"db_err");}
  HttpReply(fd,200,kCT,"{\"ok\":true,\"entity_id\":"+S(eid)+",\"restored_bricks\":"+S(restored)+"}");
  });
- // 内部空间绑定（分表）：buildings 模型实体 → interior_spaces（自引用递归嵌套）→ interior_props。
- // 任意实体可有子空间：POST /api/{buildings|spaces|props}/{id}/spaces；子树递归拉取全深度，相对坐标逐层叠加由前端累加。
+ // 内部空间分表：POST /api/{buildings|spaces|props}/{id}/spaces 建子空间，子树递归拉取，rel 坐标前端逐层叠加
  auto SJson=[](auto* r,int i) {
   return string("{\"id\":")+PQgetvalue(r,i,0)+",\"parent_type\":\""+PQgetvalue(r,i,1)+"\",\"parent_id\":"+PQgetvalue(r,i,2)+",\"kind\":\""+FlatJson::Escape(PQgetvalue(r,i,3))+"\",\"template_id\":"+PQgetvalue(r,i,4)+",\"rel_x_mm\":"+PQgetvalue(r,i,5)+",\"rel_y_mm\":"+PQgetvalue(r,i,6)+",\"rel_z_mm\":"+PQgetvalue(r,i,7)+",\"yaw_mdeg\":"+PQgetvalue(r,i,8)+",\"scale_permille\":"+PQgetvalue(r,i,9)+",\"owner_uid\":"+PQgetvalue(r,i,10)+",\"rev\":"+PQgetvalue(r,i,11)+",\"params\":"+PQgetvalue(r,i,12)+"}";
  };
@@ -115,28 +114,24 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
  };
  const char* kSCols="id,parent_type,parent_id,kind,template_id,rel_x_mm,rel_y_mm,rel_z_mm,yaw_mdeg,scale_permille,owner_uid,rev,params::text";
  const char* kPCols="id,space_id,kind,template_id,rel_x_mm,rel_y_mm,rel_z_mm,yaw_mdeg,scale_permille,owner_uid,rev,params::text";
- // 递归子树：spaces 平铺带 parent 链（前端按 parent 组树），props 全量附 space_id；depth 由递归 CTE 算出防环截断 64 层
  http.RouteSuffix("GET","/api/buildings/","/interior",[&db,SJson,PJson,kSCols,kPCols](int fd,const auto& r) {
   i64 bid=0,mid=0;
   if (!ParseI64(r.path.substr(15,r.path.size()-24),1,kM,bid)||!QInt(r.query,"map_id",-1000000,1000000,0,mid)) return Err(fd,400,"bad_building");
   auto* m=db.Connected()?db.Router().Route(DbRole::Meta):nullptr; if (!m) return Err(fd,503,"meta_off");
-  Lock g(m->Mutex());
+  ULock g(m->Mutex());
   PGresult* b=m->Query("SELECT id,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,yaw_mdeg,scale_permille FROM buildings WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(bid),S(mid)});
-  if (!b||PQntuples(b)!=1) { if (b) PQclear(b); return Err(fd,404,"building_not_found"); }
+  if (!b||PQntuples(b)!=1) { if (b) PQclear(b); g.unlock(); return Err(fd,404,"building_not_found"); }
   string o="{\"building\":{\"id\":"+string(PQgetvalue(b,0,0))+",\"template_id\":"+PQgetvalue(b,0,1)+",\"anchor_x_mm\":"+PQgetvalue(b,0,2)+",\"anchor_y_mm\":"+PQgetvalue(b,0,3)+",\"anchor_z_mm\":"+PQgetvalue(b,0,4)+",\"yaw_mdeg\":"+PQgetvalue(b,0,5)+",\"scale_permille\":"+PQgetvalue(b,0,6)+"},\"spaces\":[";
   PQclear(b);
-  PGresult* sp=m->Query((string("WITH RECURSIVE t AS (SELECT ")+kSCols+",1 AS depth FROM interior_spaces WHERE root_building_id=$1 AND map_id=$2 AND parent_type='building' AND deleted_at IS NULL UNION ALL SELECT s.id,s.parent_type,s.parent_id,s.kind,s.template_id,s.rel_x_mm,s.rel_y_mm,s.rel_z_mm,s.yaw_mdeg,s.scale_permille,s.owner_uid,s.rev,s.params::text,t.depth+1 FROM interior_spaces s JOIN t ON s.parent_space_id=t.id WHERE s.deleted_at IS NULL AND t.depth<64) SELECT * FROM t ORDER BY depth,id").c_str(),{S(bid),S(mid)});
-  // 注：挂在 prop 下的空间经其所属 space 链纳入 root 范围，单独补查
-  PGresult* sp2=m->Query((string("SELECT ")+kSCols+" FROM interior_spaces WHERE root_building_id=$1 AND map_id=$2 AND parent_type='prop' AND deleted_at IS NULL ORDER BY id").c_str(),{S(bid),S(mid)});
-  if (!sp) { if (sp2) PQclear(sp2); return Err(fd,500,"db_err"); }
-  bool first=true;
-  for (int i=0;i<PQntuples(sp);++i) { if (!first) o+=','; first=false; string sj=SJson(sp,i); sj.pop_back(); o+=sj+",\"depth\":"+PQgetvalue(sp,i,13)+"}"; }
-  if (sp2) { for (int i=0;i<PQntuples(sp2);++i) { if (!first) o+=','; first=false; o+=SJson(sp2,i); } PQclear(sp2); }
+  // 子空间经 parent_space_id 或未删 prop 所属 space 接入，prop→space→space 深层不丢
+  PGresult* sp=m->Query((string("WITH RECURSIVE t AS (SELECT ")+kSCols+",1 AS depth FROM interior_spaces WHERE root_building_id=$1 AND map_id=$2 AND parent_type='building' AND deleted_at IS NULL UNION ALL SELECT s.id,s.parent_type,s.parent_id,s.kind,s.template_id,s.rel_x_mm,s.rel_y_mm,s.rel_z_mm,s.yaw_mdeg,s.scale_permille,s.owner_uid,s.rev,s.params::text,t.depth+1 FROM interior_spaces s JOIN t ON s.parent_space_id=t.id OR (s.parent_type='prop' AND EXISTS(SELECT 1 FROM interior_props pr WHERE pr.id=s.parent_id AND pr.space_id=t.id AND pr.deleted_at IS NULL)) WHERE s.root_building_id=$1 AND s.map_id=$2 AND s.deleted_at IS NULL AND t.depth<64) SELECT * FROM t ORDER BY depth,id").c_str(),{S(bid),S(mid)});
+  if (!sp) { g.unlock(); return Err(fd,500,"db_err"); }
+  for (int i=0;i<PQntuples(sp);++i) { if (i) o+=','; string sj=SJson(sp,i); sj.pop_back(); o+=sj+",\"depth\":"+PQgetvalue(sp,i,13)+"}"; }
   PQclear(sp);
   o+="],\"props\":[";
   PGresult* pr=m->Query((string("SELECT p.id,p.space_id,p.kind,p.template_id,p.rel_x_mm,p.rel_y_mm,p.rel_z_mm,p.yaw_mdeg,p.scale_permille,p.owner_uid,p.rev,p.params::text FROM interior_props p JOIN interior_spaces s ON s.id=p.space_id WHERE s.root_building_id=$1 AND p.map_id=$2 AND p.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY p.space_id,p.id").c_str()),{S(bid),S(mid)});
   if (pr) { for (int i=0;i<PQntuples(pr);++i) { if (i) o+=','; o+=PJson(pr,i); } PQclear(pr); }
-  HttpReply(fd,200,kCT,o+"]}");
+  g.unlock(); HttpReply(fd,200,kCT,o+"]}");
  },Policy::ReadPull);
  auto InteriorBody=[](const auto& r,i64& eid,i64& mid,i64& tpl,i64& rx,i64& ry,i64& rz,i64& yaw,i64& scale,string& kind,string& params) {
   bool bad=false;
@@ -164,36 +159,36 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   if (!me.isAdmin) return Err(fd,403,"admin_required"),false;
   return true;
  };
- // 建/改子空间：ptype=building|space|prop；防环：新空间父级必已存在且更新不改父级，链天然无环；更新时校验 id 不在自身后代（父级固定故只需校验归属）
- auto SpaceWrite=[&db,&clock,SJson,kSCols,InteriorBody,Admin](int fd,const auto& r,const char* ptype,i64 pid) {
+ // params 须 ≤4096B JSON 对象（PG 校验，坏 JSON 回 400，持锁调用）
+ auto ParamsOk=[](auto* m,const string& v){ PGresult* r=m->Query("SELECT jsonb_typeof($1::jsonb)='object' AND octet_length($1::text)<=4096",{v}); bool ok=r&&PQntuples(r)&&PQgetvalue(r,0,0)[0]=='t'; if (r) PQclear(r); return ok; };
+ // 建/改子空间：父级必已存在且更新不改父级，链天然无环
+ auto SpaceWrite=[&db,&clock,SJson,kSCols,InteriorBody,Admin,ParamsOk](int fd,const auto& r,const char* ptype,i64 pid) {
   AccountRecord me; if (!Admin(fd,r,me)) return;
   i64 eid=0,mid=0,tpl=0,rx=0,ry=0,rz=0,yaw=0,scale=1000; string kind,params="{}";
   if (!InteriorBody(r,eid,mid,tpl,rx,ry,rz,yaw,scale,kind,params)) return Err(fd,400,"bad_space");
   if (eid>0&&eid==pid&&string(ptype)=="space") return Err(fd,400,"cycle");
   auto* m=db.Router().Route(DbRole::Meta); if (!m) return Err(fd,503,"meta_off");
-  Lock g(m->Mutex());
+  ULock g(m->Mutex());
+  if (!ParamsOk(m,params)) { g.unlock(); return Err(fd,400,"bad_params"); }
   i64 root=0;
   PGresult* p=nullptr;
   if (string(ptype)=="building") p=m->Query("SELECT id FROM buildings WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(pid),S(mid)});
   else if (string(ptype)=="space") p=m->Query("SELECT root_building_id FROM interior_spaces WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(pid),S(mid)});
-  else p=m->Query("SELECT s.root_building_id FROM interior_props pr JOIN interior_spaces s ON s.id=pr.space_id WHERE pr.id=$1 AND pr.map_id=$2 AND pr.deleted_at IS NULL",{S(pid),S(mid)});
+  else p=m->Query("SELECT s.root_building_id FROM interior_props pr JOIN interior_spaces s ON s.id=pr.space_id WHERE pr.id=$1 AND pr.map_id=$2 AND pr.deleted_at IS NULL AND s.deleted_at IS NULL",{S(pid),S(mid)});
   bool pok=p&&PQntuples(p)==1; if (pok) root=atoll(PQgetvalue(p,0,0)); if (p) PQclear(p);
-  if (!pok) return Err(fd,404,"parent_not_found");
+  if (!pok) { g.unlock(); return Err(fd,404,"parent_not_found"); }
   string sql; vector<string> args;
   if (eid>0) {
    sql=string("UPDATE interior_spaces SET kind=$5,template_id=$6,rel_x_mm=$7,rel_y_mm=$8,rel_z_mm=$9,yaw_mdeg=$10,scale_permille=$11,params=$12::jsonb,rev=rev+1,updated_tick=$13 WHERE id=$1 AND map_id=$2 AND parent_type=$3 AND parent_id=$4 AND deleted_at IS NULL RETURNING ")+kSCols;
    args={S(eid),S(mid),ptype,S(pid),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(clock.NowTick())};
   } else {
-   sql=string("INSERT INTO interior_spaces(map_id,root_building_id,parent_type,parent_id,parent_space_id,kind,template_id,rel_x_mm,rel_y_mm,rel_z_mm,yaw_mdeg,scale_permille,params,owner_uid,updated_tick) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15) RETURNING ")+kSCols;
-   args={S(mid),S(root),ptype,S(pid),string(ptype)=="space"?S(pid):string("NULL"),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())};
-   // parent_space_id 为 NULL 时不能用参数传字符串，改拼字面量
-   if (string(ptype)!="space") { sql=string("INSERT INTO interior_spaces(map_id,root_building_id,parent_type,parent_id,parent_space_id,kind,template_id,rel_x_mm,rel_y_mm,rel_z_mm,yaw_mdeg,scale_permille,params,owner_uid,updated_tick) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14) RETURNING ")+kSCols;
-    args={S(mid),S(root),ptype,S(pid),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())}; }
+   sql=string("INSERT INTO interior_spaces(map_id,root_building_id,parent_type,parent_id,parent_space_id,kind,template_id,rel_x_mm,rel_y_mm,rel_z_mm,yaw_mdeg,scale_permille,params,owner_uid,updated_tick) VALUES($1,$2,$3,$4,NULLIF($5,0),$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15) RETURNING ")+kSCols;
+   args={S(mid),S(root),ptype,S(pid),string(ptype)=="space"?S(pid):string("0"),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())};
   }
   PGresult* res=m->Query(sql.c_str(),args);
-  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); return Err(fd,500,"db_err"); }
+  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,eid>0?404:500,eid>0?"not_found":"db_err"); }
   string o=SJson(res,0); PQclear(res);
-  HttpReply(fd,200,kCT,o);
+  g.unlock(); HttpReply(fd,200,kCT,o);
  };
  http.RouteSuffix("POST","/api/buildings/","/spaces",[SpaceWrite](int fd,const auto& r){
   i64 id=0; if (!ParseI64(r.path.substr(15,r.path.size()-22),1,kM,id)) return Err(fd,400,"bad_building");
@@ -207,16 +202,17 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   i64 id=0; if (!ParseI64(r.path.substr(11,r.path.size()-18),1,kM,id)) return Err(fd,400,"bad_prop");
   SpaceWrite(fd,r,"prop",id);
  },Policy::RateLimit);
- http.RouteSuffix("POST","/api/spaces/","/props",[&db,&clock,PJson,kPCols,InteriorBody,Admin](int fd,const auto& r){
+ http.RouteSuffix("POST","/api/spaces/","/props",[&db,&clock,PJson,kPCols,InteriorBody,Admin,ParamsOk](int fd,const auto& r){
   i64 sid=0; if (!ParseI64(r.path.substr(12,r.path.size()-18),1,kM,sid)) return Err(fd,400,"bad_space");
   AccountRecord me; if (!Admin(fd,r,me)) return;
   i64 eid=0,mid=0,tpl=0,rx=0,ry=0,rz=0,yaw=0,scale=1000; string kind,params="{}";
   if (!InteriorBody(r,eid,mid,tpl,rx,ry,rz,yaw,scale,kind,params)) return Err(fd,400,"bad_prop");
   auto* m=db.Router().Route(DbRole::Meta); if (!m) return Err(fd,503,"meta_off");
-  Lock g(m->Mutex());
+  ULock g(m->Mutex());
+  if (!ParamsOk(m,params)) { g.unlock(); return Err(fd,400,"bad_params"); }
   PGresult* p=m->Query("SELECT 1 FROM interior_spaces WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(sid),S(mid)});
   bool pok=p&&PQntuples(p)==1; if (p) PQclear(p);
-  if (!pok) return Err(fd,404,"parent_not_found");
+  if (!pok) { g.unlock(); return Err(fd,404,"parent_not_found"); }
   string sql; vector<string> args;
   if (eid>0) {
    sql=string("UPDATE interior_props SET kind=$4,template_id=$5,rel_x_mm=$6,rel_y_mm=$7,rel_z_mm=$8,yaw_mdeg=$9,scale_permille=$10,params=$11::jsonb,rev=rev+1,updated_tick=$12 WHERE id=$1 AND map_id=$2 AND space_id=$3 AND deleted_at IS NULL RETURNING ")+kPCols;
@@ -226,8 +222,20 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
    args={S(mid),S(sid),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())};
   }
   PGresult* res=m->Query(sql.c_str(),args);
-  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); return Err(fd,500,"db_err"); }
+  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,eid>0?404:500,eid>0?"not_found":"db_err"); }
   string o=PJson(res,0); PQclear(res);
-  HttpReply(fd,200,kCT,o);
+  g.unlock(); HttpReply(fd,200,kCT,o);
  },Policy::RateLimit);
+ // 软删：DELETE /api/{spaces|props}/{id}（管理员，锁外发包）
+ auto Del=[&db,Admin](int fd,const auto& r,const char* tbl,size_t off){
+  i64 id=0; if (!ParseI64(r.path.substr(off),1,kM,id)) return Err(fd,400,"bad_id");
+  AccountRecord me; if (!Admin(fd,r,me)) return;
+  auto* m=db.Router().Route(DbRole::Meta); if (!m) return Err(fd,503,"meta_off");
+  int code=200; { Lock g(m->Mutex());
+   PGresult* res=m->Query((string("UPDATE ")+tbl+" SET deleted_at=now(),rev=rev+1 WHERE id=$1 AND deleted_at IS NULL RETURNING id").c_str(),{S(id)});
+   if (!res||!PQntuples(res)) code=res?404:500; if (res) PQclear(res); }
+  if (code!=200) return Err(fd,code,code==404?"not_found":"db_err");
+  HttpReply(fd,200,kCT,"{\"ok\":true,\"id\":"+S(id)+"}"); };
+ http.Route("DELETE","/api/spaces/",true,[Del](int fd,const auto& r){ Del(fd,r,"interior_spaces",12); },Policy::RateLimit);
+ http.Route("DELETE","/api/props/",true,[Del](int fd,const auto& r){ Del(fd,r,"interior_props",11); },Policy::RateLimit);
 }

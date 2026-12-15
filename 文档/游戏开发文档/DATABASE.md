@@ -103,4 +103,5 @@
 
 - `interior_spaces`：`id`（interior_space_seq 9 亿段）、`root_building_id` 冗余根建筑便于整树拉取、`parent_type`（building/space/prop）+`parent_id` 指向任意父模型、`parent_space_id` 自引用形成空间嵌空间递归链、`kind`、`template_id`、相对父级 `rel_x/y/z_mm`、`yaw_mdeg`、`scale_permille`、`params` JSONB、`owner_uid/rev/deleted_at`。
 - `interior_props`：`id`（interior_prop_seq 9.1 亿段）、`space_id` 外键挂空间，其余字段同空间表。
-- 防环：新建子空间父级必已存在、更新不改父级，链天然无环；子树递归 CTE 截断 64 层兜底。相对坐标逐层叠加，整栋挪动子级跟随。
+- 防环：新建子空间父级必已存在、更新不改父级，链天然无环；子树递归 CTE 截断 64 层兜底（含 prop→space→space）。相对坐标逐层叠加，整栋挪动子级跟随。
+- CHECK 收紧（schema.sql 存量幂等补约束 ck_spaces_v2/ck_props_v2/ck_roads_v2）：kind 模式、template_id≥0、rel 域、params 为 ≤4096B JSON 对象、rev/owner 域、space 父级与 parent_space_id 一致；路段非零长、宽 1000–30000mm、坐标域。

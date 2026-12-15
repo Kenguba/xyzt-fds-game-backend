@@ -94,15 +94,16 @@ function pushGeoR(key,color,geo,x,y,z,ry){geo.rotateY(ry);pushGeo(key,color,geo,
 function box(key,color,w,h,d,x,y,z){pushGeo(key,color,new THREE.BoxGeometry(w,h,d),x,y,z);}
 function buildStatic(roads){
  box('earth',0xb8bcb9,1040,0.1,740,0,-0.22,0);
- // 路网：路段坐标从后端 road_segments 拉取渲染（马路也是模型入库，水面截断已在入库时做，桥面段带桥栏）
+ // 路网：后端 road_segments 拉取渲染（水面已截断，桥面带栏）
  for(const r of roads){const x1=r.x1_mm/1000,z1=r.z1_mm/1000,x2=r.x2_mm/1000,z2=r.z2_mm/1000,w=r.width_mm/1000;
-  const len=Math.hypot(x2-x1,z2-z1),cx=(x1+x2)/2,cz=(z1+z2)/2,ry=-Math.atan2(z2-z1,x2-x1);
-  const px=-(z2-z1)/len,pz=(x2-x1)/len,core=r.kind=='core';
-  pushGeoR('asphalt',0x34383c,new THREE.BoxGeometry(len,0.07,w),cx,core?0.10:0.08,cz,ry);
+  const len=Math.hypot(x2-x1,z2-z1);if(len<0.001)continue;
+  const cx=(x1+x2)/2,cz=(z1+z2)/2,ry=-Math.atan2(z2-z1,x2-x1);
+  const px=-(z2-z1)/len,pz=(x2-x1)/len,core=r.kind=='core',yo=x2==x1?0.01:0; // NS 错层防闪
+  pushGeoR('asphalt',0x34383c,new THREE.BoxGeometry(len,0.07,w),cx,(core?0.10:0.08)+yo,cz,ry);
   if(r.kind!='quay')for(const sg of[-1,1])
-   pushGeoR('sidewalk',0xd4d0c6,new THREE.BoxGeometry(len,0.05,1.2),cx+px*sg*(w/2+0.6),0.16,cz+pz*sg*(w/2+0.6),ry);
+   pushGeoR('sidewalk',0xd4d0c6,new THREE.BoxGeometry(len,0.05,1.2),cx+px*sg*(w/2+0.6),0.16+yo,cz+pz*sg*(w/2+0.6),ry);
   const step=core?5:10;
-  for(let t=step/2;t<len;t+=step)pushGeoR('dash',0xf4f1e6,new THREE.BoxGeometry(2.4,0.03,0.2),x1+(x2-x1)*t/len,0.24,z1+(z2-z1)*t/len,ry);
+  for(let t=step/2;t<len;t+=step)pushGeoR('dash',0xf4f1e6,new THREE.BoxGeometry(2.4,0.03,0.2),x1+(x2-x1)*t/len,0.24+yo,z1+(z2-z1)*t/len,ry);
   if(r.kind=='bridge')for(const sg of[-1,1])
    pushGeoR('rail',0x8a949c,new THREE.BoxGeometry(len,0.12,0.15),cx+px*sg*(w/2+0.2),0.55,cz+pz*sg*(w/2+0.2),ry);}
  // 河流 x=144 宽22（精确）+ 海面（精确 300x340 中心326,-84）+ 泳池/景观湖（精确）

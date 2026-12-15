@@ -285,6 +285,11 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
             }))
             return Err(fd, 400, "invalid json");
         if (badField) return Err(fd, 400, "invalid building field");
+        // 水域禁放 map0：海面/河流锚点拒放
+        const int64_t ax = e.tf.anchor_x_mm, az = e.tf.anchor_z_mm;
+        if (e.map_id == 0 && ((ax >= 176000 && ax <= 476000 && az >= -254000 && az <= 86000) ||
+                              (ax >= 133000 && ax <= 155000 && az >= -370000 && az <= 370000)))
+            return Err(fd, 400, "water_placement_forbidden");
         if (e.group_id > 0 && !me.isAdmin) return Err(fd, 403, "landmark requires admin");
         if (e.tf.yaw_mdeg < 0 || e.tf.yaw_mdeg >= 360000 ||
             e.tf.scale_permille < 100 || e.tf.scale_permille > 10000)

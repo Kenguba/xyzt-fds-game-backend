@@ -84,4 +84,7 @@
 - `GET /api/buildings/{id}/interior?map_id=0`：只读递归拉整棵子树，`spaces[]` 平铺带 `parent_type/parent_id/depth`，`props[]` 带 `space_id`，前端按 parent 组树。ReadPull 通道，公网经 nginx 只读放行须带 Authorization。
 - `POST /api/buildings/{id}/spaces`、`POST /api/spaces/{id}/spaces`、`POST /api/props/{id}/spaces`：管理员在建筑/空间/小模型下建子空间；body `kind/template_id/rel_x_mm/rel_y_mm/rel_z_mm/yaw_mdeg/scale_permille/params`，带 `id` 为更新（不改父级，防环）。
 - `POST /api/spaces/{id}/props`：管理员建/改空间内小模型，body 同上。
-- 非管理员写回 403 `admin_required`；父级不存在回 404 `parent_not_found`。
+- `DELETE /api/spaces/{id}`、`DELETE /api/props/{id}`：管理员软删（`deleted_at`），不存在/已删回 404。
+- 非管理员写回 403 `admin_required`；父级不存在或已软删回 404 `parent_not_found`；`params` 须为 ≤4096B JSON 对象，坏 JSON/非对象回 400 `bad_params` 不报 500。子树递归含 prop→space→space 深层。
+- `GET /api/roads?map_id=0`：路网只读拉取（ReadPull），上限 1000 段。
+- `POST /api/buildings` 水域禁放（map_id=0）：锚点落海面 x[176,476]m z[-254,86]m 或河流 x[133,155]m z[-370,370]m 回 400 `water_placement_forbidden`。

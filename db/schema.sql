@@ -381,64 +381,65 @@ CREATE TABLE IF NOT EXISTS repair_recipes (
  UNIQUE(template_id,version)
 );
 
--- 路网路段（马路也是铺盖的模型，有坐标入库）：一条路段一条记录，起止坐标/宽/朝向/类型，
--- kind: core 主街 / outer 外围 / bridge 跨河桥面 / quay 码头路；水面范围内路段不入库（岸线截断）。
--- 种子见 db/seed_roads.sql；只读拉取 GET /api/roads?map_id=0（Policy::ReadPull，与 buildings 同通道）。
+-- 路网路段：kind core/outer/bridge/quay，水面内截断不入库；种子 db/seed_roads.sql，GET /api/roads 只读拉取
 CREATE TABLE IF NOT EXISTS road_segments (
-    id         BIGINT PRIMARY KEY,
-    map_id     INTEGER NOT NULL DEFAULT 0,
-    kind       TEXT NOT NULL CHECK (kind IN ('core','outer','bridge','quay')),
-    x1_mm      BIGINT NOT NULL, z1_mm BIGINT NOT NULL,
-    x2_mm      BIGINT NOT NULL, z2_mm BIGINT NOT NULL,
-    width_mm   INTEGER NOT NULL CHECK (width_mm > 0),
-    yaw_mdeg   INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
-    deleted_at TIMESTAMPTZ
+ id BIGINT PRIMARY KEY,
+ map_id INTEGER NOT NULL DEFAULT 0,
+ kind TEXT NOT NULL CHECK (kind IN ('core','outer','bridge','quay')),
+ x1_mm BIGINT NOT NULL, z1_mm BIGINT NOT NULL,
+ x2_mm BIGINT NOT NULL, z2_mm BIGINT NOT NULL,
+ width_mm INTEGER NOT NULL CHECK (width_mm > 0),
+ yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+ deleted_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_road_segments_map ON road_segments (map_id) WHERE deleted_at IS NULL;
 
--- 内部空间绑定（ken 定版：分表）：模型实体表=既有 buildings；内部空间表 interior_spaces；
--- 空间内小模型/参数表 interior_props。分表理由：空间与小模型字段/查询/生命周期不同，
--- 空间要递归嵌套（自引用 parent_space_id），小模型只挂空间；塞一张表会让约束与索引互相牵制。
--- 任意模型都可有内部空间：interior_spaces.parent_type/parent_id 指向 building/space/prop，
--- parent_type='space' 时 parent_space_id=parent_id 形成空间嵌空间递归链；root_building_id 冗余根建筑便于整树拉取。
--- 坐标为相对父级 rel_x/y/z_mm（可负，逐层叠加，整栋挪动子级跟随）；参数走 params JSONB。
+-- 内部空间分表（见 DATABASE.md）：parent 指向 building/space/prop，space 时 parent_space_id 递归；rel 相对父级
 CREATE SEQUENCE IF NOT EXISTS interior_space_seq START WITH 900000001;
 CREATE SEQUENCE IF NOT EXISTS interior_prop_seq START WITH 910000001;
 CREATE TABLE IF NOT EXISTS interior_spaces (
-    id BIGINT PRIMARY KEY DEFAULT nextval('interior_space_seq'),
-    map_id INTEGER NOT NULL DEFAULT 0,
-    root_building_id BIGINT NOT NULL,
-    parent_type TEXT NOT NULL CHECK (parent_type IN ('building','space','prop')),
-    parent_id BIGINT NOT NULL,
-    parent_space_id BIGINT REFERENCES interior_spaces(id),
-    kind TEXT NOT NULL DEFAULT 'room',
-    template_id INTEGER NOT NULL DEFAULT 0,
-    rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
-    yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
-    scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
-    params JSONB NOT NULL DEFAULT '{}'::jsonb,
-    owner_uid BIGINT NOT NULL DEFAULT 0,
-    rev BIGINT NOT NULL DEFAULT 1,
-    updated_tick BIGINT NOT NULL DEFAULT 0,
-    deleted_at TIMESTAMPTZ,
-    CHECK (parent_type <> 'space' OR parent_space_id = parent_id),
-    CHECK (id <> parent_id OR parent_type = 'building')
+ id BIGINT PRIMARY KEY DEFAULT nextval('interior_space_seq'),
+ map_id INTEGER NOT NULL DEFAULT 0,
+ root_building_id BIGINT NOT NULL,
+ parent_type TEXT NOT NULL CHECK (parent_type IN ('building','space','prop')),
+ parent_id BIGINT NOT NULL,
+ parent_space_id BIGINT REFERENCES interior_spaces(id),
+ kind TEXT NOT NULL DEFAULT 'room',
+ template_id INTEGER NOT NULL DEFAULT 0,
+ rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
+ yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+ scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
+ params JSONB NOT NULL DEFAULT '{}'::jsonb,
+ owner_uid BIGINT NOT NULL DEFAULT 0,
+ rev BIGINT NOT NULL DEFAULT 1,
+ updated_tick BIGINT NOT NULL DEFAULT 0,
+ deleted_at TIMESTAMPTZ,
+ CHECK (parent_type <> 'space' OR parent_space_id = parent_id),
+ CHECK (id <> parent_id OR parent_type = 'building')
 );
 CREATE INDEX IF NOT EXISTS idx_interior_spaces_root ON interior_spaces(root_building_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_interior_spaces_parent ON interior_spaces(parent_type,parent_id) WHERE deleted_at IS NULL;
 CREATE TABLE IF NOT EXISTS interior_props (
-    id BIGINT PRIMARY KEY DEFAULT nextval('interior_prop_seq'),
-    map_id INTEGER NOT NULL DEFAULT 0,
-    space_id BIGINT NOT NULL REFERENCES interior_spaces(id),
-    kind TEXT NOT NULL DEFAULT 'prop',
-    template_id INTEGER NOT NULL DEFAULT 0,
-    rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
-    yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
-    scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
-    params JSONB NOT NULL DEFAULT '{}'::jsonb,
-    owner_uid BIGINT NOT NULL DEFAULT 0,
-    rev BIGINT NOT NULL DEFAULT 1,
-    updated_tick BIGINT NOT NULL DEFAULT 0,
-    deleted_at TIMESTAMPTZ
+ id BIGINT PRIMARY KEY DEFAULT nextval('interior_prop_seq'),
+ map_id INTEGER NOT NULL DEFAULT 0,
+ space_id BIGINT NOT NULL REFERENCES interior_spaces(id),
+ kind TEXT NOT NULL DEFAULT 'prop',
+ template_id INTEGER NOT NULL DEFAULT 0,
+ rel_x_mm BIGINT NOT NULL DEFAULT 0, rel_y_mm BIGINT NOT NULL DEFAULT 0, rel_z_mm BIGINT NOT NULL DEFAULT 0,
+ yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+ scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 100 AND 10000),
+ params JSONB NOT NULL DEFAULT '{}'::jsonb,
+ owner_uid BIGINT NOT NULL DEFAULT 0,
+ rev BIGINT NOT NULL DEFAULT 1,
+ updated_tick BIGINT NOT NULL DEFAULT 0,
+ deleted_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_interior_props_space ON interior_props(space_id) WHERE deleted_at IS NULL;
+
+-- CHECK 收紧（存量幂等补）
+DO $$DECLARE r text[];BEGIN FOREACH r SLICE 1 IN ARRAY ARRAY[
+ ['ck_spaces_v2','interior_spaces','CHECK(parent_id>0 AND root_building_id>0 AND template_id>=0 AND kind~''^[a-z_]{1,32}$'' AND GREATEST(abs(rel_x_mm),abs(rel_y_mm),abs(rel_z_mm))<=100000000 AND jsonb_typeof(params)=''object'' AND octet_length(params::text)<=4096 AND rev>=1 AND owner_uid>=0 AND (parent_type=''space'')=(parent_space_id IS NOT NULL))'],
+ ['ck_props_v2','interior_props','CHECK(template_id>=0 AND kind~''^[a-z_]{1,32}$'' AND GREATEST(abs(rel_x_mm),abs(rel_y_mm),abs(rel_z_mm))<=100000000 AND jsonb_typeof(params)=''object'' AND octet_length(params::text)<=4096 AND rev>=1 AND owner_uid>=0)'],
+ ['ck_roads_v2','road_segments','CHECK((x1_mm<>x2_mm OR z1_mm<>z2_mm) AND width_mm BETWEEN 1000 AND 30000 AND GREATEST(abs(x1_mm),abs(z1_mm),abs(x2_mm),abs(z2_mm))<=2097152000)']]
+ LOOP IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname=r[1]) THEN
+  EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I %s',r[2],r[1],r[3]); END IF; END LOOP;END$$;
