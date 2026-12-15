@@ -124,12 +124,12 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   string o="{\"building\":{\"id\":"+string(PQgetvalue(b,0,0))+",\"template_id\":"+PQgetvalue(b,0,1)+",\"anchor_x_mm\":"+PQgetvalue(b,0,2)+",\"anchor_y_mm\":"+PQgetvalue(b,0,3)+",\"anchor_z_mm\":"+PQgetvalue(b,0,4)+",\"yaw_mdeg\":"+PQgetvalue(b,0,5)+",\"scale_permille\":"+PQgetvalue(b,0,6)+"},\"spaces\":[";
   PQclear(b);
   // 子空间经 parent_space_id 或未删 prop 所属 space 接入，prop→space→space 深层不丢
-  PGresult* sp=m->Query((string("WITH RECURSIVE t AS (SELECT ")+kSCols+",1 AS depth FROM interior_spaces WHERE root_building_id=$1 AND map_id=$2 AND parent_type='building' AND deleted_at IS NULL UNION ALL SELECT s.id,s.parent_type,s.parent_id,s.kind,s.template_id,s.rel_x_mm,s.rel_y_mm,s.rel_z_mm,s.yaw_mdeg,s.scale_permille,s.owner_uid,s.rev,s.params::text,t.depth+1 FROM interior_spaces s JOIN t ON s.parent_space_id=t.id OR (s.parent_type='prop' AND EXISTS(SELECT 1 FROM interior_props pr WHERE pr.id=s.parent_id AND pr.space_id=t.id AND pr.deleted_at IS NULL)) WHERE s.root_building_id=$1 AND s.map_id=$2 AND s.deleted_at IS NULL AND t.depth<64) SELECT * FROM t ORDER BY depth,id").c_str(),{S(bid),S(mid)});
+  PGresult* sp=m->Query((string("WITH RECURSIVE t AS (SELECT ")+kSCols+",1 AS depth FROM interior_spaces WHERE root_building_id=$1 AND map_id=$2 AND parent_type='building' AND deleted_at IS NULL UNION ALL SELECT s.id,s.parent_type,s.parent_id,s.kind,s.template_id,s.rel_x_mm,s.rel_y_mm,s.rel_z_mm,s.yaw_mdeg,s.scale_permille,s.owner_uid,s.rev,s.params::text,t.depth+1 FROM interior_spaces s JOIN t ON s.parent_space_id=t.id OR (s.parent_type='prop' AND EXISTS(SELECT 1 FROM interior_props pr WHERE pr.id=s.parent_id AND pr.space_id=t.id AND pr.deleted_at IS NULL)) WHERE s.root_building_id=$1 AND s.map_id=$2 AND s.deleted_at IS NULL AND t.depth<64) SELECT * FROM t ORDER BY depth,id LIMIT 2000").c_str(),{S(bid),S(mid)});
   if (!sp) { g.unlock(); return Err(fd,500,"db_err"); }
-  for (int i=0;i<PQntuples(sp);++i) { if (i) o+=','; string sj=SJson(sp,i); sj.pop_back(); o+=sj+",\"depth\":"+PQgetvalue(sp,i,13)+"}"; }
+  string ids="0";for (int i=0;i<PQntuples(sp);++i) { if (i) o+=','; ids+=",";ids+=PQgetvalue(sp,i,0); string sj=SJson(sp,i); sj.pop_back(); o+=sj+",\"depth\":"+PQgetvalue(sp,i,13)+"}"; }
   PQclear(sp);
   o+="],\"props\":[";
-  PGresult* pr=m->Query((string("SELECT p.id,p.space_id,p.kind,p.template_id,p.rel_x_mm,p.rel_y_mm,p.rel_z_mm,p.yaw_mdeg,p.scale_permille,p.owner_uid,p.rev,p.params::text FROM interior_props p JOIN interior_spaces s ON s.id=p.space_id WHERE s.root_building_id=$1 AND p.map_id=$2 AND p.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY p.space_id,p.id").c_str()),{S(bid),S(mid)});
+  PGresult* pr=m->Query((string("SELECT p.id,p.space_id,p.kind,p.template_id,p.rel_x_mm,p.rel_y_mm,p.rel_z_mm,p.yaw_mdeg,p.scale_permille,p.owner_uid,p.rev,p.params::text FROM interior_props p WHERE p.space_id=ANY(string_to_array($2,',')::bigint[]) AND p.map_id=$1 AND p.deleted_at IS NULL ORDER BY p.space_id,p.id LIMIT 5000").c_str()),{S(mid),ids});
   if (pr) { for (int i=0;i<PQntuples(pr);++i) { if (i) o+=','; o+=PJson(pr,i); } PQclear(pr); }
   g.unlock(); HttpReply(fd,200,kCT,o+"]}");
  },Policy::ReadPull);
@@ -173,8 +173,8 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   i64 root=0;
   PGresult* p=nullptr;
   if (string(ptype)=="building") p=m->Query("SELECT id FROM buildings WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(pid),S(mid)});
-  else if (string(ptype)=="space") p=m->Query("SELECT root_building_id FROM interior_spaces WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(pid),S(mid)});
-  else p=m->Query("SELECT s.root_building_id FROM interior_props pr JOIN interior_spaces s ON s.id=pr.space_id WHERE pr.id=$1 AND pr.map_id=$2 AND pr.deleted_at IS NULL AND s.deleted_at IS NULL",{S(pid),S(mid)});
+  else if (string(ptype)=="space") p=m->Query("SELECT s.root_building_id FROM interior_spaces s JOIN buildings b ON b.id=s.root_building_id AND b.deleted_at IS NULL WHERE s.id=$1 AND s.map_id=$2 AND s.deleted_at IS NULL",{S(pid),S(mid)});
+  else p=m->Query("SELECT s.root_building_id FROM interior_props pr JOIN interior_spaces s ON s.id=pr.space_id JOIN buildings b ON b.id=s.root_building_id AND b.deleted_at IS NULL WHERE pr.id=$1 AND pr.map_id=$2 AND pr.deleted_at IS NULL AND s.deleted_at IS NULL",{S(pid),S(mid)});
   bool pok=p&&PQntuples(p)==1; if (pok) root=atoll(PQgetvalue(p,0,0)); if (p) PQclear(p);
   if (!pok) { g.unlock(); return Err(fd,404,"parent_not_found"); }
   string sql; vector<string> args;
@@ -186,7 +186,7 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
    args={S(mid),S(root),ptype,S(pid),string(ptype)=="space"?S(pid):string("0"),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())};
   }
   PGresult* res=m->Query(sql.c_str(),args);
-  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,eid>0?404:500,eid>0?"not_found":"db_err"); }
+  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,!res?500:404,!res?"db_err":"not_found"); }
   string o=SJson(res,0); PQclear(res);
   g.unlock(); HttpReply(fd,200,kCT,o);
  };
@@ -210,7 +210,7 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   auto* m=db.Router().Route(DbRole::Meta); if (!m) return Err(fd,503,"meta_off");
   ULock g(m->Mutex());
   if (!ParamsOk(m,params)) { g.unlock(); return Err(fd,400,"bad_params"); }
-  PGresult* p=m->Query("SELECT 1 FROM interior_spaces WHERE id=$1 AND map_id=$2 AND deleted_at IS NULL",{S(sid),S(mid)});
+  PGresult* p=m->Query("SELECT 1 FROM interior_spaces s JOIN buildings b ON b.id=s.root_building_id AND b.deleted_at IS NULL WHERE s.id=$1 AND s.map_id=$2 AND s.deleted_at IS NULL",{S(sid),S(mid)});
   bool pok=p&&PQntuples(p)==1; if (p) PQclear(p);
   if (!pok) { g.unlock(); return Err(fd,404,"parent_not_found"); }
   string sql; vector<string> args;
@@ -222,7 +222,7 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
    args={S(mid),S(sid),kind,S(tpl),S(rx),S(ry),S(rz),S(yaw),S(scale),params,S(me.uid),S(clock.NowTick())};
   }
   PGresult* res=m->Query(sql.c_str(),args);
-  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,eid>0?404:500,eid>0?"not_found":"db_err"); }
+  if (!res||PQntuples(res)!=1) { if (res) PQclear(res); g.unlock(); return Err(fd,!res?500:404,!res?"db_err":"not_found"); }
   string o=PJson(res,0); PQclear(res);
   g.unlock(); HttpReply(fd,200,kCT,o);
  },Policy::RateLimit);
@@ -233,7 +233,8 @@ void RegisterEntityModule(HttpServer& http,Database& db,ServerClock& clock) {
   auto* m=db.Router().Route(DbRole::Meta); if (!m) return Err(fd,503,"meta_off");
   int code=200; { Lock g(m->Mutex());
    PGresult* res=m->Query((string("UPDATE ")+tbl+" SET deleted_at=now(),rev=rev+1 WHERE id=$1 AND deleted_at IS NULL RETURNING id").c_str(),{S(id)});
-   if (!res||!PQntuples(res)) code=res?404:500; if (res) PQclear(res); }
+   if (!res||!PQntuples(res)) code=res?404:500;
+   if (res) PQclear(res); }
   if (code!=200) return Err(fd,code,code==404?"not_found":"db_err");
   HttpReply(fd,200,kCT,"{\"ok\":true,\"id\":"+S(id)+"}"); };
  http.Route("DELETE","/api/spaces/",true,[Del](int fd,const auto& r){ Del(fd,r,"interior_spaces",12); },Policy::RateLimit);

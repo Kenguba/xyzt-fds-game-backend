@@ -87,4 +87,4 @@
 - `DELETE /api/spaces/{id}`、`DELETE /api/props/{id}`：管理员软删（`deleted_at`），不存在/已删回 404。
 - 非管理员写回 403 `admin_required`；父级不存在或已软删回 404 `parent_not_found`；`params` 须为 ≤4096B JSON 对象，坏 JSON/非对象回 400 `bad_params` 不报 500。子树递归含 prop→space→space 深层。
 - `GET /api/roads?map_id=0`：路网只读拉取（ReadPull），上限 1000 段。
-- `POST /api/buildings` 水域禁放（map_id=0）：锚点落海面 x[176,476]m z[-254,86]m 或河流 x[133,155]m z[-370,370]m 回 400 `water_placement_forbidden`。
+- `POST /api/buildings` 水域禁放（map_id=0）：旋转后世界 AABB 与海面 x[176,476]m z[-254,86]m、河流 x[133,155]m z[-370,370]m、泳池 x[-209,-183]m z[-90.5,-77.5]m、景观湖 x[-105,-79]m z[84,104]m 任一重叠回 400 `water_placement_forbidden`（贴边相切放行，存量加载不受影响）。内部空间子树拉取 spaces/props 分别 LIMIT 2000/5000，props 只返回递归命中空间的，软删中间空间后深层 props 不泄漏；写入校验根建筑未软删。
