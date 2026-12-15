@@ -17,7 +17,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const API='https://api.game.jpedu.asia',st=document.getElementById('st'),info=document.getElementById('info');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b5d9);scene.fog=new THREE.Fog(0x87b5d9,1000,2800);
 const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,2,2600);cam.position.set(-40,540,820);
-const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
+const ren=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
 const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.49;ctl.minDistance=15;ctl.maxDistance=2200;ctl.target.set(-40,0,-10);
 scene.add(new THREE.HemisphereLight(0xffffff,0x557755,1.15));
 const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(300,600,200);scene.add(sun);
@@ -46,7 +46,7 @@ function pushGeo(key,color,geo,x,y,z){geo.translate(x,y,z);if(!procGroups.has(ke
 function prism(w,h,d){ // 坡屋顶棱柱，屋脊沿长边
  const alongX=w>=d,a=(alongX?w:d)/2+0.3,b=(alongX?d:w)/2+0.3;
  const v=[[-a,0,-b],[a,0,-b],[a,0,b],[-a,0,b],[-a,h,0],[a,h,0]];
- const f=[[0,1,5,4],[3,5,2],[3,4,5],[0,4,3],[1,2,5],[0,3,2,1]];
+ const f=[[0,4,5,1],[3,2,5,4],[0,3,4],[1,5,2],[0,1,2,3]];
  const pos=[];for(const q of f){const idx=q.length==4?[q[0],q[1],q[2],q[0],q[2],q[3]]:q;for(const i of idx)pos.push(...v[i]);}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
  g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.computeVertexNormals();
@@ -58,7 +58,7 @@ function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1
  const hx=x-w*0.08,hz=z-d*0.14; // 房子靠后，前面留院子
  pushGeo('lawn',0x86b06a,new THREE.BoxGeometry(w,0.12,d),x,0.10,z);
  pushGeo('drive',0x9aa0a6,new THREE.BoxGeometry(Math.max(w*0.2,2.4),0.16,d*0.52),x+w*0.34,0.20,z+d*0.24);
- pushGeo('path',0xd8cfbc,new THREE.BoxGeometry(1.4,0.16,d*0.3),hx,0.20,z+d*0.34);
+ pushGeo('path',0xd8cfbc,new THREE.BoxGeometry(1.4,0.16,d*0.3),hx,0.21,z+d*0.34);
  pushGeo('wall'+wi,WALL[wi],new THREE.BoxGeometry(bw,wallH,bd),hx,wallH/2,hz);
  pushGeo('trim',0xffffff,new THREE.BoxGeometry(bw+0.24,0.32,bd+0.24),hx,wallH*0.52,hz); // 层间腰线
  pushGeo('roof'+ri,ROOF[ri],prism(bw+0.7,roofH,bd+0.7),hx,wallH,hz);
@@ -76,7 +76,7 @@ function addHouse(b){const{w,h,d}=dims(b),x=b.anchor_x_mm/1000,z=b.anchor_z_mm/1
  // 绿篱围前院两侧+正面留车道口
  pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x-w/2+0.3,0.42,z);
  pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(0.5,0.85,d*0.9),x+w/2-0.3,0.42,z);
- pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(w*0.52,0.85,0.5),x-w*0.22,0.42,z+d/2-0.3);
+ pushGeo('hedge',0x4e7d46,new THREE.BoxGeometry(w*0.52,0.85,0.5),x-w*0.22,0.43,z+d/2-0.3);
  // 树：干+球冠，位置按 id 确定性错开
  const trees=b.id%3==0?2:1;
  for(let t=0;t<trees;t++){const tx=x-w*0.36+t*w*0.68,tz=z+d*(0.3-0.16*t),th=2.6+((b.id+t)%3)*0.5;
@@ -99,16 +99,16 @@ function buildStatic(){
  for(const rz of[0,-40,52]){box('asphalt',0x34383c,274,0.08,7.5,-3,0.10,rz);
   for(const sg of[-1,1])box('sidewalk',0xd4d0c6,274,0.06,1.15,-3,0.18,rz+sg*4.35);
   for(let x=-132;x<=132;x+=5)box('dash',0xf4f1e6,2.2,0.03,0.18,x,0.26,rz);}
- for(const rx of[-116,74,126]){box('asphalt',0x34383c,6.5,0.08,100,rx,0.10,6);
-  for(const sg of[-1,1])box('sidewalk',0xd4d0c6,1.15,0.06,100,rx+sg*3.85,0.18,6);
+ for(const rx of[-116,74,126]){box('asphalt',0x34383c,6.5,0.08,100,rx,0.11,6);
+  for(const sg of[-1,1])box('sidewalk',0xd4d0c6,1.15,0.06,100,rx+sg*3.85,0.19,6);
   for(let z=-40;z<=52;z+=5)box('dash',0xf4f1e6,0.18,0.03,2.2,rx,0.26,z);}
  // 外围路网（精确 EW/NS）+ 人行道+虚线
  for(const z of EW){box('asphalt',0x34383c,1040,0.07,8,0,0.08,z);
   box('sidewalk',0xd4d0c6,1040,0.05,1.2,0,0.16,z-4.6);box('sidewalk',0xd4d0c6,1040,0.05,1.2,0,0.16,z+4.6);
   for(let x=-510;x<510;x+=10)box('dash',0xf4f1e6,2.4,0.03,0.2,x,0.24,z);
   box('rail',0x8a949c,24,0.12,0.15,144,0.55,z-4.2);box('rail',0x8a949c,24,0.12,0.15,144,0.55,z+4.2);} // 河上桥栏（精确）
- for(const x of NS){box('asphalt',0x34383c,8,0.07,740,x,0.08,0);
-  box('sidewalk',0xd4d0c6,1.2,0.05,740,x-4.6,0.16,0);box('sidewalk',0xd4d0c6,1.2,0.05,740,x+4.6,0.16,0);
+ for(const x of NS){box('asphalt',0x34383c,8,0.07,740,x,0.09,0);
+  box('sidewalk',0xd4d0c6,1.2,0.05,740,x-4.6,0.17,0);box('sidewalk',0xd4d0c6,1.2,0.05,740,x+4.6,0.17,0);
   for(let z=-360;z<360;z+=10)box('dash',0xf4f1e6,0.2,0.03,2.4,x,0.24,z);}
  // 河流 x=144 宽22（精确）+ 海面（精确 300x340 中心326,-84）+ 泳池/景观湖（精确）
  box('water',0x5f97b8,22,0.08,740,144,-0.04,0);
@@ -227,8 +227,8 @@ await pool(assets,6,async a=>{
    const obj=gltf.scene.clone(true),box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
    const{w,h,d}=dims(b),k=Math.min(w/Math.max(size.x,.01),d/Math.max(size.z,.01));obj.scale.set(k,k,k);
    obj.position.set(b.anchor_x_mm/1000-ctr.x*k,-box.min.y*k,b.anchor_z_mm/1000-ctr.z*k);
-   obj.traverse(o=>{o.userData.b=b;const ms=Array.isArray(o.material)?o.material:o.material?[o.material]:[];for(const mt of ms){if(mt.opacity>=.95){mt.transparent=false;mt.depthWrite=true;}for(const k of['map','emissiveMap','roughnessMap','metalnessMap','normalMap'])if(mt[k]){mt[k].anisotropy=Math.min(8,ren.capabilities.getMaxAnisotropy());mt[k].needsUpdate=true;}}});scene.add(obj);pick.push(obj);
-   const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);}}
+   obj.traverse(o=>{o.userData.b=b;const ms=Array.isArray(o.material)?o.material:o.material?[o.material]:[];for(const mt of ms){if(mt.opacity>=.95&&!mt.alphaMap&&!mt.alphaTest){mt.transparent=false;mt.depthWrite=true;}for(const k of['map','emissiveMap','roughnessMap','metalnessMap','normalMap'])if(mt[k]){mt[k].anisotropy=Math.min(8,ren.capabilities.getMaxAnisotropy());mt[k].needsUpdate=true;}}});scene.add(obj);pick.push(obj);
+   const ph=placeholders.get(b.id);if(ph){scene.remove(ph);placeholders.delete(b.id);const pi=pick.indexOf(ph);if(pi>=0)pick.splice(pi,1);}}
  }catch(e){modelFail++;}
  modelDone++;st.textContent=`坐标 ${buildings.size} 条 · 模型成功 ${modelDone-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个失败保留占位`:''}`;});
 st.textContent=`完成：${buildings.size} 条坐标 · 模型成功 ${assets.length-modelFail}/${assets.length}，失败 ${modelFail}${modelFail?` · ${modelFail} 个拉取失败保留占位，刷新可重试`:''}（modular/enterable 程序化房子）`;
