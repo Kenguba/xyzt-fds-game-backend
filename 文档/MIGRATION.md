@@ -105,7 +105,27 @@ bash scripts/backup.sh
 - 回滚预案：若新版本启动或运行异常，立即停服 → 切回 `42d68e0` 二进制 → `pg_restore` 或直接继续使用未动过的 `world_objects`＋恢复 `data/ledger.log`，分钟级无损回滚
 - 旧表退役：新架构稳定运行过观察期（例如 7 天且完成至少一次离线校验）后，在后续独立变更中先执行 `ALTER TABLE world_objects RENAME TO world_objects_legacy_bak;`，再经 ken 确认后择机清理
 
+## 八、生产 Docker 实况与换机（2026-12-15 实查，现行口径）
+
+生产不是 §二的裸装形态：新加坡机以 Docker Compose 运行，§二至 §四保留为裸装备选与历史口径，不删；换机以本节为准，验收清单 §五的 8080 改读宿主机 4411。
+
+| 项 | 现行值 |
+|---|---|
+| 宿主机目录 | `/srv/deploy/xyzt-backend` |
+| 后端容器 / 镜像 | `xyzt-fds-game-backend` / `xyzt-fds-game-backend:latest`（compose 本地构建），`restart: unless-stopped` |
+| 端口映射 | `127.0.0.1:4411 -> 8080`，只绑本机；公网经竞速服务转发，不直接对外 |
+| 数据库容器 | `xyzt-postgres`（`postgres:16-alpine`），5432 只在 compose 内网，不映射宿主机端口 |
+| 网络 | `xyzt-backend_default`；竞速容器 `xyzt-race-game` 同时接入此网，以容器名直连后端（账号/战绩转发） |
+| 数据挂载 | `./pgdata -> /var/lib/postgresql/data`；`./data -> /app/data`；`./frontend -> /app/frontend:ro`；`./keys -> /app/keys:ro` |
+| 环境变量（只登记名） | 宿主机 `.env`（600，不入仓）：`POSTGRES_PASSWORD`、`XYZTD_SERVICE_TOKEN`；compose 内注入 `XYZTD_PG_CONNINFO`（host=postgres）、`XYZTD_RSA_PRIVATE_KEY_FILE=/app/keys/rsa_private.pem`；库名/用户 `xyzt`/`xyzt` |
+
+换机步骤：旧机停服后整目录打包 `/srv/deploy/xyzt-backend`（含 `pgdata/`、`data/`、`frontend/`、`keys/`、compose 与 Dockerfile；`.env` 与 `keys/` 单独安全传输）→ 新机装 Docker + Compose 并落位同路径 → `docker compose up -d --build` → 竞速服务 compose 的外部网 `xyzt-backend_default` 与后端地址同步改指新机 → 验收：`curl 127.0.0.1:4411/api/ping` 通、容器日志 `[db] connected`、账号表行数与旧机一致、竞速登录/战绩转发通。PG 大版本变化时改走 §六 dump/restore，不直接拷 `pgdata/`。回滚：旧机整目录与容器保留到新机验收通过，竞速转发改回旧机即回滚。
+
+同机邻居端口（换机勿漏、勿撞）：竞速 4399-4401、kv-backup 4421、word 8009、jpcard-backend 8011、eg 18010；整机端口总表见竞速仓 `文档/部署与迁移.md`「整机端口总表」。
+
 ## 变更记录
 
 - 2026-12-09 初版：PostgreSQL 16 一步到位落地；部署/备份/恢复三脚本与本规范建立（Muse 建，ken 定选型）
 - 2026-12-10 协议稿 v1.1 落文档：新增 §七五阶段迁移计划（停服冷备、幂等扩表、xyzt-migrate-v1、5 项门禁、回滚预案、旧表退役），fail-closed 写死、降级纯账本废止；§一／§三／§四／§五按方案丙原位改口径（Muse 落，开发 v1.1 草案为准）
+- 2026-12-15 新增 §八生产 Docker 实况与换机：compose 双容器、4411 映射、xyzt-postgres 内网、pgdata/data/frontend/keys 挂载、.env 变量名、竞速经 xyzt-backend_default 直连；§二至 §四标注为裸装备选（ken 令整机 Docker/端口/配置写全备一键迁移）
+- 2026-12-15 补模型模板创建接口 `POST /api/buildings/templates`（管理员，落 model_templates 后热加载内存），打通 template_id 复用放置；前端建筑坐标映射导入后端 buildings

@@ -50,6 +50,14 @@
 - 资源：并发连接上限 128 超限 503；Argon2id 并发上限 4 路、排队超 1.5 秒回 503 且不计锁定；整请求总超时 15 秒回 408；请求头上限 16KiB、请求体上限 1MB 超限回 413，`Content-Length` 非纯数字回 400
 - 数据库：断线自动 PQreset 重连（非事务重试一次）；过期会话每小时惰性逻辑删除清理
 
+## 模块 3：建筑与模型模板
+
+- `POST /api/buildings/templates`（Bearer + 管理员，非管理员 403）：body `{template_id>0, version?>=1, parts:[{shape_type,cx_mm,cy_mm,cz_mm,hx_mm,hy_mm,hz_mm,yaw_mdeg?,layer?,flags?,mask?}]}`，parts 与放置接口同格式；服务端建 CubeTree、落 `model_templates`（root_side_mm 取根节点边长、tree_hash 为 cube_tree_blob 的 SHA-256）并立即热加载进内存，返回 `{ok,template_id,version,root_side_mm}`；同 template_id 重复提交为更新
+- `POST /api/buildings`（Bearer）：body `{map_id?,group_id?,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,yaw_mdeg,scale_permille,parts?}`；template_id>0 复用已注册模板（未注册 404），template_id=0 须带 parts 自定义构件
+- `GET /api/buildings?map_id=&cx=&cy=&cz=`：按 Chunk 查建筑（含 HOME/OVERLAP）
+- `DELETE /api/buildings/<id>`（Bearer，owner 校验）：逻辑删除
+- `POST /api/assets/register`（Bearer + 管理员）：注册模型资产文件（template_id/lod/version/sha256/format），文件须预放资产目录且哈希一致
+
 ## 静态页
 
 - `GET /` 与 `/index.html` → frontend/index.html 演示前端

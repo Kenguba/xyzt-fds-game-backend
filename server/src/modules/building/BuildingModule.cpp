@@ -27,6 +27,7 @@
 #include "modules/building/BuildingIndex.h"
 #include "net/HttpServer.h"
 #include "util/Clock.h"
+#include "util/Crypto.h"
 #include "util/Json.h"
 
 namespace {
@@ -345,6 +346,70 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
             PQclear(res);
         }
         Reply(fd, 200, BuildingJson(copyForResp, false, true));
+    });
+
+    // POST /api/buildings/templates — 管理员创建/更新模型模板，落库后立即热加载进内存
+    http.Route("POST", "/api/buildings/templates", false, [&db, state](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        AccountRecord me;
+        if (int rc = auth::Authenticate(db, r, me))
+            return Err(fd, rc, rc == 403 ? "account unavailable" : "unauthorized");
+        if (!me.isAdmin) return Err(fd, 403, "admin_required");
+        int64_t tid = 0, ver = 1;
+        std::string partsRaw;
+        bool hasParts = false, badField = false;
+        if (!FlatJson::Parse(r.body, [&](std::string_view k, std::string_view v, bool isStr) {
+                if (k == "parts") {
+                    if (isStr) badField = true;
+                    else { partsRaw = std::string(v); hasParts = true; }
+                    return;
+                }
+                if (isStr) { badField = true; return; }
+                int64_t val = 0;
+                if (!FlatJson::StrictInt64(v, val)) { badField = true; return; }
+                if (k == "template_id" && val >= 1 && val <= 2147483647LL) tid = val;
+                else if (k == "version" && val >= 1 && val <= 2147483647LL) ver = val;
+                else badField = true;
+            }) || badField || !tid || !hasParts)
+            return Err(fd, 400, "invalid template field");
+        std::vector<PartSpec> parts;
+        if (!ParsePartsArray(partsRaw, parts) || parts.empty())
+            return Err(fd, 400, "invalid parts array");
+        CubeTree tree;
+        std::string berr;
+        if (!xyzt::core::BuildCubeTree(parts, tree, berr))
+            return Err(fd, 400, berr);
+        if (tree.nodes.empty() || tree.nodes[0].half_side_mm == 0)
+            return Err(fd, 400, "invalid template tree");
+        const int64_t rootSide = static_cast<int64_t>(tree.nodes[0].half_side_mm) * 2;
+        std::vector<uint8_t> blob = xyzt::core::EncodeCubeTreeBlob(tree);
+        uint8_t digest[32];
+        crypto::Sha256 h;
+        h.Update(blob.data(), blob.size());
+        h.Final(digest);
+        std::vector<uint8_t> hash(digest, digest + 32);
+        auto* meta = db.Router().Route(DbRole::Meta);
+        if (!meta) return Err(fd, 503, "meta db unavailable");
+        {
+            std::lock_guard<std::mutex> g(meta->Mutex());
+            PGresult* res = meta->Query(
+                "INSERT INTO model_templates(template_id,version,root_side_mm,cube_tree_blob,tree_hash,updated_at) "
+                "VALUES($1,$2,$3,$4::bytea,$5::bytea,now()) "
+                "ON CONFLICT(template_id) DO UPDATE SET version=EXCLUDED.version,"
+                "root_side_mm=EXCLUDED.root_side_mm,cube_tree_blob=EXCLUDED.cube_tree_blob,"
+                "tree_hash=EXCLUDED.tree_hash,updated_at=now()",
+                {std::to_string(tid), std::to_string(ver), std::to_string(rootSide),
+                 ToPgByteaHex(blob), ToPgByteaHex(hash)});
+            if (!res) return Err(fd, 500, "meta db error");
+            PQclear(res);
+        }
+        {
+            std::lock_guard<std::mutex> tl(state->tplMu);
+            state->templates[static_cast<int32_t>(tid)] = tree;
+        }
+        Reply(fd, 200, "{\"ok\":true,\"template_id\":" + std::to_string(tid) +
+                       ",\"version\":" + std::to_string(ver) +
+                       ",\"root_side_mm\":" + std::to_string(rootSide) + "}");
     });
 
     // GET /api/buildings?map_id=0&cx=0&cy=0&cz=0 — 查询单 Chunk 登记建筑（含 HOME/OVERLAP）
