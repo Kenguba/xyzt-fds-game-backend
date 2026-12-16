@@ -13040,6 +13040,44 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
   }catch(_e){ st.phase = 'ready_partial'; st.pct = 100; st.ready = true; }
 })();
 
+
+// ===== 跟随宠物 pet_001：后端动态加载，后端换模型刷新自动跟 =====
+(async()=>{
+  try{
+    const r=await fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'});
+    const d=await r.json();
+    const pet=(d.living_models||[]).find(x=>x.model_code==='pet_001');
+    if(!pet||!pet.resource_manifest||!pet.resource_manifest.glb) return;
+    const gltf=await loader.loadAsync(pet.resource_manifest.glb);
+    const obj=gltf.scene;
+    const box=new THREE.Box3().setFromObject(obj);
+    const h=Math.max(0.01,box.max.y-box.min.y);
+    const sc=(pet.height_m||0.45)/h; obj.scale.setScalar(sc);
+    obj.position.y=-box.min.y*sc;
+    const holder=new THREE.Group(); holder.add(obj); scene.add(holder);
+    window.__petFollow={code:'pet_001',name:pet.name,source:'backend',holder};
+    let mixer=null;
+    if(gltf.animations&&gltf.animations.length){
+      mixer=new THREE.AnimationMixer(obj);
+      const clip=gltf.animations.find(a=>/walk|run|idle/i.test(a.name))||gltf.animations[0];
+      mixer.clipAction(clip).play();
+    }
+    const clock=new THREE.Clock(); let px=heroState.pos.x,pz=heroState.pos.z;
+    (function tickPet(){
+      requestAnimationFrame(tickPet);
+      const dt=Math.min(0.05,clock.getDelta()), t=clock.elapsedTime;
+      const back=1.1, side=0.55;
+      const tx=heroState.pos.x-Math.sin(heroState.heading)*back+Math.cos(heroState.heading)*side;
+      const tz=heroState.pos.z-Math.cos(heroState.heading)*back-Math.sin(heroState.heading)*side;
+      const k=1-Math.pow(0.0015,dt);
+      px+=(tx-px)*k; pz+=(tz-pz)*k;
+      holder.position.set(px,heroState.pos.y+Math.abs(Math.sin(t*3.2))*0.03,pz);
+      const dx=tx-px,dz=tz-pz;
+      if(dx*dx+dz*dz>0.002) holder.rotation.y=Math.atan2(dx,dz);
+      if(mixer) mixer.update(dt*(heroState.speed>0.3?1.4:0.6));
+    })();
+  }catch(e){ console.warn('跟随宠物加载失败',e); window.__petFollow={source:'offline-fallback',error:String(e)}; }
+})();
 renderer.setAnimationLoop(renderLoop);
 window.__pauseRender = () => { renderer.setAnimationLoop(null); renderer.render(scene, camera); };
 window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
