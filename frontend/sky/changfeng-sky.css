@@ -635,6 +635,8 @@
 }
 #cf-sky-root.cf-ground {
   z-index: 1;
+  opacity: 0 !important;
+  visibility: hidden !important;
   pointer-events: none;
 }
 #cf-sky-root.cf-flight {

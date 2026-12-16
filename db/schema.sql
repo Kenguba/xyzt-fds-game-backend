@@ -505,3 +505,43 @@ CREATE TABLE IF NOT EXISTS script_zones (
  CHECK(center_x_mm BETWEEN min_x_mm AND max_x_mm AND center_z_mm BETWEEN min_z_mm AND max_z_mm)
 );
 CREATE INDEX IF NOT EXISTS idx_script_zones_map ON script_zones(map_id,priority DESC,id) WHERE deleted_at IS NULL;
+
+-- 玩家可选人物模型正本表（后端权威名单与基础属性，新增角色只加表记录与资源）
+CREATE TABLE IF NOT EXISTS character_models (
+ code TEXT PRIMARY KEY CHECK(code ~ '^[a-z0-9_]{1,32}$'),
+ name TEXT NOT NULL CHECK(octet_length(name) BETWEEN 1 AND 64),
+ model_asset TEXT NOT NULL CHECK(octet_length(model_asset) BETWEEN 1 AND 256),
+ script_id TEXT NOT NULL DEFAULT '',
+ script_ver TEXT NOT NULL DEFAULT '',
+ textures_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+ animations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+ unified_model_key TEXT NOT NULL CHECK(octet_length(unified_model_key) BETWEEN 1 AND 64),
+ height_m REAL NOT NULL DEFAULT 1.72 CHECK(height_m > 0.2 AND height_m < 20.0),
+ scale REAL NOT NULL DEFAULT 1.0 CHECK(scale > 0.05 AND scale < 20.0),
+ base_hp INT NOT NULL DEFAULT 100 CHECK(base_hp BETWEEN 1 AND 100000),
+ move_speed REAL NOT NULL DEFAULT 3.2 CHECK(move_speed > 0),
+ run_speed REAL NOT NULL DEFAULT 6.2 CHECK(run_speed > 0),
+ fly_speed REAL NOT NULL DEFAULT 38.0 CHECK(fly_speed > 0),
+ jump_speed REAL NOT NULL DEFAULT 6.4 CHECK(jump_speed > 0),
+ sort_order INT NOT NULL DEFAULT 0,
+ enabled BOOLEAN NOT NULL DEFAULT TRUE,
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 玩家角色状态持久化表（按账号存当前选角、坐标、朝向、血量、成长与外观，不破坏既有 saves）
+CREATE TABLE IF NOT EXISTS player_characters (
+ account_id BIGINT PRIMARY KEY REFERENCES accounts(uid) ON DELETE CASCADE,
+ character_code TEXT NOT NULL DEFAULT 'soldier' REFERENCES character_models(code),
+ pos_x DOUBLE PRECISION NOT NULL DEFAULT -20.0,
+ pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+ pos_z DOUBLE PRECISION NOT NULL DEFAULT 3.4,
+ heading DOUBLE PRECISION NOT NULL DEFAULT 1.57079632679,
+ hp INT NOT NULL DEFAULT 100 CHECK(hp >= 0),
+ max_hp INT NOT NULL DEFAULT 100 CHECK(max_hp > 0),
+ level INT NOT NULL DEFAULT 1 CHECK(level >= 1),
+ exp BIGINT NOT NULL DEFAULT 0 CHECK(exp >= 0),
+ appearance_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+ last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_player_characters_code ON player_characters(character_code);

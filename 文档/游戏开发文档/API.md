@@ -90,3 +90,9 @@
 - `GET /api/terrain?map_id=0`：地形与水域参数区只读拉取（ReadPull），上限 200 区，返回 `{map_id, formula_ver:1, count, zones:[...]}`，与 `server/src/core/TerrainV1.h` 全 `int64` 确定性 `TerrainY`/`EvaluateWaterState` 同口径。
 - `POST /api/buildings` 水域禁放（map_id=0）：旋转后世界 AABB 与海面 x[176,476]m z[-254,86]m、河流 x[133,155]m z[-370,370]m、泳池 x[-209,-183]m z[-90.5,-77.5]m、景观湖 x[-105,-79]m z[84,104]m 任一重叠回 400 `water_placement_forbidden`（贴边相切放行，存量加载不受影响）。内部空间子树拉取 spaces/props 分别 LIMIT 2000/5000，props 只返回递归命中空间的，软删中间空间后深层 props 不泄漏；写入校验根建筑未软删。
 - `GET /api/script-zones?map_id=0`：天空/程序化脚本区域映射只读拉取（ReadPull，上限 200 区，不涉及模型模板）。返回 `{map_id, count, zones:[{id, zone_key, zone_type, min_x_mm, max_x_mm, min_y_mm, max_y_mm, min_z_mm, max_z_mm, center_x_mm, center_y_mm, center_z_mm, altitude_layer, script_id, script_ver, entry_url, css_url, entry_export, sha256, load_dist_mm, unload_dist_mm, load_min_y_mm, unload_min_y_mm, priority, params}]}`，前端按 `entry_url`/`css_url`/`entry_export` 在靠近阈值内挂载脚本、超出 `unload_dist_mm` 卸载。
+
+## 人物模型与玩家角色属性接口（2026-12-16 新增）
+
+- `GET /api/characters`：公开只读（`Cache-Control: public, max-age=60`），返回后端 `character_models` 表全部启用主角清单（`code / name / model_asset / script_id / script_ver / textures / animations / unified_model_key / height_m / scale / base_hp / move_speed / run_speed / fly_speed / jump_speed / sort_order`）。前端选角器与基础属性均以此为正本。
+- `GET /api/player/character`：需 Bearer 鉴权（同账号会话，只读本人），返回当前账号在 `player_characters` 中的角色状态（首次自动初始化为 `soldier`、满血 100、横滨出生点 `(-20, 0, 3.4)`）。
+- `PUT /api/player/character`：需 Bearer 鉴权（只写本人），提交 `character_code / pos_x / pos_y / pos_z / heading / hp / level / exp / appearance`，校验 `character_code` 存在于 `character_models` 后落库持久化并返回最新状态。

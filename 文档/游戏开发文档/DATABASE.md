@@ -106,3 +106,8 @@
 - 防环：新建子空间父级必已存在、更新不改父级，链天然无环；子树递归 CTE 截断 64 层兜底（含 prop→space→space）。相对坐标逐层叠加，整栋挪动子级跟随。
 - CHECK 收紧（schema.sql 存量幂等补约束 ck_spaces_v2/ck_props_v2/ck_roads_v2）：kind 模式、template_id≥0、rel 域、params 为 ≤4096B JSON 对象、rev/owner 域、space 父级与 parent_space_id 一致；路段非零长、宽 1000–30000mm、坐标域。
 - 横滨 Y2–Y4 扩展（幂等迁移）：`road_segments` 补 `y1_mm/y2_mm/deck_h_mm(200..8000)/pier_spacing_mm(0..120000)`，扩 `kind` 含 `elevated_bridge/ramp`，约束非桥/匝道须 `y1_mm=y2_mm=0`；新增 `terrain_zones` 参数表（`formula_ver=1`、优先级索引、水域 `river/sea/harbor/pool/lake` 硬约束 `water_surface_mm - water_bed_mm >= 2000`），配套种子 `db/seed_roads.sql`、`db/seed_terrain.sql`、`db/seed_yokohama_y1.sql`。
+
+## 人物模型与玩家角色表（2026-12-16 新增）
+
+- `character_models`（Meta 正本）：存储全部可选主角的模型资产、脚本标识与版本、贴图/动作包、地面与飞行统一模型标识 `unified_model_key`、身高缩放及基础属性（`base_hp / move_speed / run_speed / fly_speed / jump_speed`）。幂等种子脚本见 `db/seed_characters.sql`。
+- `player_characters`（Save 正本）：按 `account_id` 持久化玩家当前选角 `character_code`、世界坐标 `(pos_x, pos_y, pos_z)`、朝向 `heading`、血量 `hp / max_hp`、等级/经验 `level / exp`、外观 JSON 及 `last_seen_at`；不影响既有 `saves` 存档表。

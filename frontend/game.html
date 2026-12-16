@@ -22,11 +22,16 @@
   #telemetryBar{font-size:12px;color:#334;background:#eef3f7;padding:6px 10px;border-radius:8px;margin-bottom:8px;font-family:monospace}
   button{border:0;border-radius:999px;padding:8px 13px;background:#1769aa;color:#fff;font-size:13px;font-weight:650}
   button.secondary{background:#e7eef4;color:#24465f}
-  #progressWrap{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:6;width:min(88vw,460px);padding:11px 14px;border-radius:16px;background:rgba(18,31,43,.86);color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.22);transition:opacity .35s ease}
+  #progressWrap{position:fixed;inset:0;z-index:55;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:radial-gradient(circle at 50% 34%,#14283e 0%,#09121e 68%,#050910 100%);color:#eef5fc;transition:opacity .4s ease}
   #progressWrap.hidden{opacity:0!important;pointer-events:none}
-  #progressText{font-size:13px;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .bar{height:7px;border-radius:99px;background:rgba(255,255,255,.24);overflow:hidden}
-  #barFill{height:100%;width:0;background:#ffca28;border-radius:99px;transition:width .25s ease}
+  .load-card{width:min(90vw,440px);padding:22px 24px;border-radius:18px;background:rgba(13,24,38,.88);border:1px solid rgba(226,174,77,.32);box-shadow:0 18px 48px rgba(0,0,0,.45)}
+  .load-title{font-size:18px;font-weight:750;letter-spacing:.04em;color:#f5d078;margin:0 0 4px}
+  .load-sub{font-size:12px;color:#9eb5cb;margin:0 0 14px}
+  .load-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  #progressText{font-size:13px;color:#dbe8f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #progressPct{font-size:13px;font-weight:750;color:#ffca28;font-variant-numeric:tabular-nums;flex:none}
+  .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+  #barFill{height:100%;width:0;background:linear-gradient(90deg,#2ec4f1,#ffca28);border-radius:99px;transition:width .25s ease}
   #error{position:fixed;right:12px;bottom:18px;z-index:7;max-width:76vw;padding:10px 12px;border-radius:12px;background:#fff1f0;color:#8c1d18;font-size:12px;display:none}
   #stats{font-size:12px;color:#5b6b7a;margin-top:4px}
   #manifest{position:fixed;inset:0;z-index:9;background:rgba(10,18,26,.55);display:none;align-items:flex-end;justify-content:center}
@@ -41,19 +46,19 @@
   .dragon-eye-frame{position:absolute;inset:0;width:100%;height:100%;transition:opacity .12s ease-out}
   .dragon-eye-frame.slow{transition:opacity .38s ease-in-out}
   #fdsGate.hidden{display:none}
-  .gate-card{width:min(94vw,420px);max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border-radius:16px;padding:16px 18px 14px;box-shadow:0 16px 48px rgba(0,0,0,.35);color:#17212b;font-size:13px}
-  .gate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-  .gate-card h2{margin:0;font-size:16px;color:#103a5c}
-  .gate-close{padding:5px 10px;font-size:12px;background:#eef3f7;color:#304556;border-radius:999px}
-  .gate-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;margin-bottom:10px}
-  .gate-badge.on{background:#e3f7eb;color:#147a3f}.gate-badge.off{background:#fff3e0;color:#b25e09}
-  .gate-guest-cta{width:100%;padding:11px 14px;font-size:15px;font-weight:700;background:#1d9e57;color:#fff;border-radius:11px;margin-bottom:10px}
-  .gate-sep{font-size:11px;color:#6c7e8e;text-align:center;margin:4px 0 8px}
-  .gate-row{margin-bottom:8px}.gate-row label{display:block;font-size:11px;color:#4a5c6d;margin-bottom:3px}
-  .gate-row input,.gate-row select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cfdbe4;border-radius:10px;font-size:13px}
+  .gate-card{width:min(92vw,420px);max-height:86dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(13,24,38,.94);border:1px solid rgba(226,174,77,.32);border-radius:18px;padding:18px 20px 16px;box-shadow:0 20px 56px rgba(0,0,0,.5);color:#e9f2fb;font-size:13px}
+  .gate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .gate-card h2{margin:0;font-size:16px;color:#f5d078;letter-spacing:.02em}
+  .gate-close{padding:5px 11px;font-size:12px;background:rgba(255,255,255,.1);color:#c9dced;border-radius:999px}
+  .gate-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;margin-bottom:10px}
+  .gate-badge.on{background:rgba(29,158,87,.22);color:#6ee7a8;border:1px solid rgba(110,231,168,.3)}.gate-badge.off{background:rgba(229,178,76,.18);color:#ffd17a;border:1px solid rgba(255,209,122,.3)}
+  .gate-guest-cta{width:100%;padding:12px 14px;font-size:15px;font-weight:750;background:linear-gradient(135deg,#1d9e57,#158044);color:#fff;border-radius:12px;margin-bottom:10px;box-shadow:0 6px 18px rgba(29,158,87,.32)}
+  .gate-sep{font-size:11px;color:#8fa6bd;text-align:center;margin:6px 0 10px}
+  .gate-row{margin-bottom:9px}.gate-row label{display:block;font-size:11px;color:#a7bdd3;margin-bottom:4px}
+  .gate-row input,.gate-row select{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid rgba(255,255,255,.16);background:rgba(6,13,22,.72);color:#eef5fc;border-radius:10px;font-size:13px}
   .gate-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-  .gate-msg{margin-top:8px;font-size:12px;color:#8c1d18;min-height:16px}
-  .gate-kv{background:#f3f7fa;border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.6;margin:8px 0}
+  .gate-msg{margin-top:8px;font-size:12px;color:#ff8a80;min-height:16px}
+  .gate-kv{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#dbe8f5;border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.6;margin:8px 0}
   .gate-adv{margin-top:10px;padding-top:8px;border-top:1px solid #e6ebef;font-size:12px;color:#4a5c6d}
   .gate-adv summary{cursor:pointer;font-weight:600;user-select:none}
   #joy{position:fixed;left:18px;bottom:86px;z-index:8;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.65);box-shadow:0 6px 20px rgba(0,0,0,.18);touch-action:none;display:none}
@@ -71,7 +76,6 @@
     #actBtns{right:18px;bottom:18px;grid-template-columns:repeat(4,48px);gap:8px}
     #actBtns button{width:48px;height:48px;font-size:13px}
     #btnVehicle{bottom:26px}
-    #progressWrap{bottom:10px;width:min(52vw,420px);padding:8px 12px}
   }
   #actBtns button,.actions button,#btnVehicle{opacity:.8}
   #actBtns button.dragging{opacity:1;box-shadow:0 0 0 3px #ffca28,0 10px 26px rgba(0,0,0,.35);z-index:20;position:relative}
@@ -227,17 +231,17 @@
   <button id="btnFlyToggle" class="fly-keep" type="button" title="起飞 / 着陆">✈ 起飞</button>
 </div>
 <div id="heroPicker" role="dialog" aria-label="选择主角">
-  <button class="hp-btn active" type="button" data-hero="soldier">士兵</button>
-  <button class="hp-btn" type="button" data-hero="ranger">游侠</button>
-  <button class="hp-btn" type="button" data-hero="robert">罗伯特</button>
-  <button class="hp-btn" type="button" data-hero="yuki">雪女</button>
-  <button class="hp-btn" type="button" data-hero="sky_flyer">长风机甲</button>
+  <span id="heroPickerList" style="display:contents"></span>
   <button class="hp-close" type="button" id="heroPickerClose">收起</button>
 </div>
 <button id="btnVehicle" type="button">上车 (E)</button>
-<div id="progressWrap">
-  <div id="progressText">正在准备真实模型</div>
-  <div class="bar"><div id="barFill"></div></div>
+<div id="progressWrap" role="status" aria-live="polite">
+  <div class="load-card">
+    <div class="load-title">FDSGAME · 横滨大世界 × 长风云海</div>
+    <div class="load-sub">正在预加载主角模型、横滨城市建筑道路与天空资源</div>
+    <div class="load-row"><div id="progressText">正在拉取后端人物名单...</div><span id="progressPct">0%</span></div>
+    <div class="bar"><div id="barFill"></div></div>
+  </div>
 </div>
 <div id="error"></div>
 <script type="module">
@@ -258,6 +262,13 @@ import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1 } from '/shared
 
 const app = document.getElementById('app');
 const progressText = document.getElementById('progressText');
+const progressPct = document.getElementById('progressPct');
+function setLoadProgress(pct, label){
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  if(barFill) barFill.style.width = p + '%';
+  if(progressPct) progressPct.textContent = p + '%';
+  if(label && progressText) progressText.textContent = label;
+}
 const barFill = document.getElementById('barFill');
 const errorBox = document.getElementById('error');
 const scene = new THREE.Scene();
@@ -2747,8 +2758,7 @@ async function loadCharacters(){
     const gltf = await loader.loadAsync(heroSpec.url, (d)=>{
       heroBytes = Math.max(0, heroBytes + d);
       const pct = Math.min(18, Math.round(heroBytes / Math.max(1, heroSpec.bytes) * 18));
-      barFill.style.width = pct + '%';
-      progressText.textContent = `优先加载主角 ${(heroBytes/1048576).toFixed(2)}/${(heroSpec.bytes/1048576).toFixed(2)} MB`;
+      setLoadProgress(pct, `优先加载主角 ${(heroBytes/1048576).toFixed(2)}/${(heroSpec.bytes/1048576).toFixed(2)} MB`);
     }, { timeoutMs:15000, retries:2 });
     charTemplates.set(heroSpec.key, gltf);
     hero = makeCharacter('char_hero', 1.72, true);
@@ -3153,15 +3163,102 @@ async function loadCharacters(){
     return obj;
   }
   window.__heroSkyFlyer = makeSkyFlyerHero();
+  if(window.__upgradeChangfengBigMecha) window.__upgradeChangfengBigMecha();
 
-  const _heroRoster = [
-    ['soldier', ()=>window.__heroSoldier, '主角: 士兵', '士兵'],
-    ['ranger', ()=>window.__heroRanger, '主角: 游侠', '游侠'],
-    ['robert', ()=>window.__heroRobert, '主角: 罗伯特', '罗伯特'],
-    ['yuki', ()=>window.__heroYuki, '主角: 雪女', '雪女'],
-    ['sky_flyer', ()=>window.__heroSkyFlyer, '主角: 长风机甲', '长风机甲']
+  const _heroGetter = {
+    soldier: ()=>window.__heroSoldier,
+    ranger: ()=>window.__heroRanger,
+    robert: ()=>window.__heroRobert,
+    yuki: ()=>window.__heroYuki,
+    sky_flyer: ()=>window.__heroSkyFlyer
+  };
+  const _offlineRoster = [
+    { code:'soldier', name:'士兵', base_hp:100, move_speed:3.2, run_speed:6.2, fly_speed:38, jump_speed:6.4, height_m:1.72 },
+    { code:'ranger', name:'游侠', base_hp:100, move_speed:3.4, run_speed:6.6, fly_speed:38, jump_speed:6.6, height_m:1.72 },
+    { code:'robert', name:'罗伯特', base_hp:100, move_speed:3.2, run_speed:6.2, fly_speed:38, jump_speed:6.4, height_m:1.72 },
+    { code:'yuki', name:'雪女', base_hp:100, move_speed:3.3, run_speed:6.4, fly_speed:38, jump_speed:6.5, height_m:1.68 },
+    { code:'sky_flyer', name:'长风机甲', base_hp:120, move_speed:3.8, run_speed:7.2, fly_speed:52, jump_speed:7.2, height_m:2.45 }
   ];
+  let _heroRoster = [];
+  window.__charModels = [];
+  function _applyRoster(list){
+    const arr = Array.isArray(list) && list.length ? list : _offlineRoster;
+    window.__charModels = arr;
+    _heroRoster = arr.map(c => [c.code, _heroGetter[c.code] || (()=>window.__heroSoldier), '主角: ' + c.name, c.name, c]);
+    const box = document.getElementById('heroPickerList');
+    if(box){
+      box.innerHTML = arr.map(c => `<button class="hp-btn${c.code===window.__heroKind?' active':''}" type="button" data-hero="${c.code}">${c.name}</button>`).join('');
+    }
+    const cur = _heroRoster.find(x => x[0] === window.__heroKind) || _heroRoster[0];
+    if(cur){
+      const bh = document.getElementById('btnHero');
+      if(bh) bh.textContent = cur[2];
+    }
+  }
   window.__heroKind = 'soldier';
+  try{
+    const cached = JSON.parse(localStorage.getItem('fds_char_models_v1') || 'null');
+    _applyRoster(cached);
+  }catch(_e){ _applyRoster(_offlineRoster); }
+  (async ()=>{
+    try{
+      const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
+      const r = await fetch((base || '') + '/api/characters', { cache:'no-cache' });
+      if(r.ok){
+        const j = await r.json();
+        if(j && Array.isArray(j.characters) && j.characters.length){
+          _applyRoster(j.characters);
+          try{ localStorage.setItem('fds_char_models_v1', JSON.stringify(j.characters)); }catch(_e){}
+        }
+      }
+    }catch(_e){}
+  })();
+  let _lastCharSyncMs = 0;
+  window.__syncPlayerCharacter = async (force=false) => {
+    const net = window.__fdsNet;
+    const tok = net && typeof net.getToken === 'function' ? net.getToken() : (localStorage.getItem('fds_token') || '');
+    if(!tok) return false;
+    const now = Date.now();
+    if(!force && now - _lastCharSyncMs < 4000) return false;
+    _lastCharSyncMs = now;
+    try{
+      const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
+      const r = await fetch((base || '') + '/api/player/character', {
+        method:'PUT',
+        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + tok },
+        body: JSON.stringify({
+          character_code: window.__heroKind,
+          pos_x: +heroState.pos.x.toFixed(3),
+          pos_y: +heroState.pos.y.toFixed(3),
+          pos_z: +heroState.pos.z.toFixed(3),
+          heading: +heroState.heading.toFixed(4),
+          hp: Math.round(heroHealth.hp)
+        })
+      });
+      return r.ok;
+    }catch(_e){ return false; }
+  };
+  window.__restorePlayerCharacter = async () => {
+    const net = window.__fdsNet;
+    const tok = net && typeof net.getToken === 'function' ? net.getToken() : (localStorage.getItem('fds_token') || '');
+    if(!tok) return null;
+    try{
+      const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
+      const r = await fetch((base || '') + '/api/player/character', { headers:{ 'Authorization':'Bearer ' + tok } });
+      if(!r.ok) return null;
+      const pc = await r.json();
+      if(pc && pc.character_code){
+        if(Number.isFinite(pc.pos_x) && Number.isFinite(pc.pos_z)){
+          heroState.pos.set(pc.pos_x, Number.isFinite(pc.pos_y) ? pc.pos_y : 0, pc.pos_z);
+          if(heroState.renderPos) heroState.renderPos.copy(heroState.pos);
+        }
+        if(Number.isFinite(pc.heading)) heroState.heading = pc.heading;
+        if(Number.isFinite(pc.hp)){ heroHealth.hp = pc.hp; heroHealth.dead = pc.hp <= 0; updateHpBar(); }
+        await window.__switchHero(pc.character_code, true);
+      }
+      return pc;
+    }catch(_e){ return null; }
+  };
   function _syncHeroPickerUi(){
     const picker = document.getElementById('heroPicker');
     if(!picker) return;
@@ -3205,7 +3302,9 @@ async function loadCharacters(){
     window.__heroKind = next[0];
     document.getElementById('btnHero').textContent = next[2];
     _syncHeroPickerUi();
+    if(next[4] && Number.isFinite(next[4].base_hp) && !heroHealth.dead && heroHealth.hp > next[4].base_hp){ heroHealth.hp = next[4].base_hp; updateHpBar(); }
     if(window.__skyFlight && window.__skyFlight.onHeroChanged) window.__skyFlight.onHeroChanged();
+    if(window.__syncPlayerCharacter) window.__syncPlayerCharacter(true);
     showToast('已切换: ' + next[2]);
     return window.__heroKind;
   };
@@ -5094,12 +5193,18 @@ function updateTraffic(dt){
 
 
 const progressWrap = document.getElementById('progressWrap');
-function hideProgressBar(delayMs=1400){
+async function hideProgressBar(delayMs=600){
+  try{
+    setLoadProgress(92, '正在完成角色模型与天空资源预缓存...');
+    await Promise.race([charsPromise, new Promise(r=>setTimeout(r, 8000))]);
+    if(window.__skyMountPromise) await Promise.race([window.__skyMountPromise, new Promise(r=>setTimeout(r, 6000))]);
+  }catch(_e){}
+  setLoadProgress(100, '加载完成 · 正在进入横滨大世界');
   setTimeout(()=>{
     if(!progressWrap) return;
     progressWrap.classList.add('hidden');
     setTimeout(()=>{ progressWrap.style.display = 'none'; window.__progressHidden = true; }, 380);
-  }, delayMs);
+  }, Math.min(delayMs, 650));
 }
 async function loadScene(){
   window.__progressHidden = false;
@@ -5110,8 +5215,7 @@ async function loadScene(){
       const bs = await Promise.race([window.__backendSync.syncBuildings(), new Promise(r=>setTimeout(()=>r(window.__backendSync.status()), 8000))]);
       if(bs && (bs.ok || bs.source === 'live_backend_db')){
         buildTreeDetails();
-        barFill.style.width = '100%';
-        progressText.textContent = `后端正本就绪 · ${bs.buildingsTotal || 342} 栋建筑 · ${bs.manifestTemplatesTotal || 97} 模型模板`;
+        setLoadProgress(88, `后端正本就绪 · ${bs.buildingsTotal || 342} 栋建筑 · ${bs.manifestTemplatesTotal || 97} 模型模板`);
         window.__previewReady = true;
         window.__previewFailures = [];
         hideProgressBar(900);
@@ -5164,7 +5268,7 @@ async function loadScene(){
     const pct = p0Done >= p0Total ? 100 : Math.min(98, Math.max(25, Math.round(25 + p0Ratio * 73)));
     window.__loadProgress.p0Pct = Math.round(p0Ratio * 100);
     window.__loadProgress.overallPct = overall;
-    barFill.style.width = pct + '%';
+    setLoadProgress(pct);
     const failNote = failures.length ? ` · ${failures.length} 跳过` : '';
     progressText.textContent = pct >= 100
       ? `P0 就绪可玩 · 后台空闲流式加载中 (${done}/${entries.length})`
@@ -5298,7 +5402,7 @@ async function loadScene(){
   _streamCoreModels(true);
   setInterval(() => _streamCoreModels(false), 1000);
 
-  barFill.style.width = '100%';
+  setLoadProgress(100);
   progressText.textContent = failures.length
     ? `加载完成 · ${placedCount} 处模型 · ${failures.length} 类失败已跳过`
     : `加载完成 · ${placedCount} 处真实模型 · ${(totalBytes/1048576).toFixed(1)} MB`;
@@ -8943,7 +9047,7 @@ window.__portPerf = function(){
       buildBody(){ _attachOrigProgressive(this, 'buildRocket'); },
       anim(g,t,dt){ if(g.userData.origUpdate) g.userData.origUpdate(t, dt, camera); }
     },
-    { id:'pandora', name:'潘多拉悬浮山', kind:'sky', cx:168, cz:226, size:44, baseY:80, deckY:80.15, deckHalf:21.4, loadR:140, unloadR:180,
+    { id:'pandora', name:'潘多拉悬浮山', kind:'sky', cx:360, cz:420, size:44, baseY:140, deckY:140.15, deckHalf:21.4, loadR:140, unloadR:180,
       spawnX:0, spawnZ:19.5, camYaw:0, camPitch:0.18, camDist:14.0,
       buildShell(){ return mountShell(this, {frameColor:0x34d399, deckOpacity:0.18}); },
       buildBody(){ _attachOrigProgressive(this, 'buildPandora'); },
@@ -9836,6 +9940,7 @@ window.__portPerf = function(){
   });
   document.getElementById('gateStartBtn')?.addEventListener('click', ()=>{
     state.enteredWorld = true; gate.classList.add('hidden');
+    if(window.__restorePlayerCharacter) window.__restorePlayerCharacter();
     chunkSync.update(heroState.pos.x, heroState.pos.z);
     showToast((state.online && (!state.isGuest || state.guestSynced)) ? '已进入世界（在线模式）' : '已进入世界（游客/本地模式）');
   });
@@ -10916,8 +11021,8 @@ const _skyManager = new ScriptZoneManager({
         if(hero && hero.holder) hero.holder.visible = true;
       }
     } else {
-      scene.background = null;
-      renderer.setClearColor(0x000000, 0);
+      scene.background = new THREE.Color(0x9bc4e2);
+      renderer.setClearColor(0x9bc4e2, 1);
       camera.fov = _skySavedFov;
       camera.up.set(0, 1, 0);
       camera.updateProjectionMatrix();
@@ -10936,7 +11041,9 @@ const _skyManager = new ScriptZoneManager({
 });
 window.__skyManager = _skyManager;
 window.__scriptZones = _skyManager.instances;
-_skyManager.loadAndMount({
+scene.background = new THREE.Color(0x9bc4e2);
+renderer.setClearColor(0x9bc4e2, 1);
+window.__skyMountPromise = _skyManager.loadAndMount({
   initialMode: 'ground',
   clean: false,
   unifiedPad: true,
@@ -10957,8 +11064,49 @@ _skyManager.loadAndMount({
       hero.holder.position.copy(heroState.pos);
       hero.holder.rotation.set(0, heroState.heading, 0);
     }
+    if(window.__syncPlayerCharacter) window.__syncPlayerCharacter(true);
   }
+}).then(() => {
+  if(window.__upgradeChangfengBigMecha) window.__upgradeChangfengBigMecha();
 });
+
+window.__upgradeChangfengBigMecha = function(){
+  try{
+    if(!window.__heroSkyFlyer || window.__heroSkyFlyer._isChangfengBigMecha) return !!window.__heroSkyFlyer?._isChangfengBigMecha;
+    const sky = _skyManager.primarySky;
+    const bigMecha = sky && typeof sky.cloneMechaToScene === 'function' ? sky.cloneMechaToScene(THREE, 2.45) : null;
+    if(!bigMecha) return false;
+    const oldF = window.__heroSkyFlyer;
+    const wasActive = (hero === oldF);
+    const holder = new THREE.Group();
+    holder.name = 'HeroChangfengBigMecha';
+    holder.userData.dynamic = true;
+    holder.add(bigMecha);
+    holder.visible = wasActive && _skyManager.mode !== 'flight';
+    holder.position.copy(heroState.pos);
+    holder.rotation.set(0, heroState.heading, 0);
+    scene.add(holder);
+    if(oldF.holder && oldF.holder.parent) oldF.holder.parent.remove(oldF.holder);
+    let walkPhase = 0;
+    const upgraded = {
+      holder, mixer: null, actions: {}, current: null, _proceduralFlyer: true, _isChangfengBigMecha: true,
+      play(){},
+      updateFlyerAnim(dt, st){
+        const t = st.t || 0, spd = st.speed || 0, moving = spd > 0.25;
+        walkPhase += dt * (moving ? Math.min(12, 5.2 + spd * 1.05) : 1.8);
+        bigMecha.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.07 : Math.sin(t * 2.0) * 0.025;
+        bigMecha.rotation.z = moving ? Math.sin(walkPhase) * 0.04 : 0;
+        const rbs = bigMecha.userData.ribbons || [];
+        for(let i=0;i<rbs.length;i++){
+          rbs[i].rotation.x = 0.14 + Math.sin(t * (moving ? 6.5 : 2.6) + i * 1.4) * (moving ? 0.24 : 0.08);
+        }
+      }
+    };
+    window.__heroSkyFlyer = upgraded;
+    if(wasActive) hero = upgraded;
+    return true;
+  }catch(e){ console.warn('Changfeng big mecha ground clone skipped', e); return false; }
+};
 
 window.__skyFlight = {
   isActive: () => _skyManager.mode === 'flight',

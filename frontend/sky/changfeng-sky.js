@@ -200,6 +200,12 @@ export async function mountSkyZone(ctx = {}) {
     ctx.onLandingState?.(cityLanding);
   }
 
+  function computeSkyVis() {
+    const wy = stage.s.p.y + yOffset;
+    const t = Math.max(0, Math.min(1, (wy - 55) / (220 - 55)));
+    return t * t * (3 - 2 * t);
+  }
+
   function getPilotWorld() {
     const p = stage.s.p;
     const wy = p.y + yOffset;
@@ -213,6 +219,7 @@ export async function mountSkyZone(ctx = {}) {
     root.classList.toggle('cf-hero-flight', mode === 'flight' && !useMecha);
     if (stage.P?.u?.bay?.value) {
       stage.P.u.bay.value.x = (mode === 'flight' && useMecha) ? 1 : 0;
+      stage.P.u.bay.value.y = mode === 'flight' ? computeSkyVis() : 0;
     }
   }
 
@@ -294,8 +301,10 @@ export async function mountSkyZone(ctx = {}) {
     if (disposed || !loaded) return null;
     if (mode === 'flight') {
       const bayActive = !!stage.hangar?.active;
+      const skyVis = computeSkyVis();
       if (stage.P?.u?.bay?.value) {
         stage.P.u.bay.value.x = (bayActive || !useMecha) ? 0 : 1;
+        if (!bayActive) stage.P.u.bay.value.y = skyVis;
       }
       if (cityLanding && extInput && (Math.abs(extInput.turn || 0) > 0.25 || (extInput.gas || 0) > 0.25 || (extInput.lift || 0) > 0.1 || extInput.boost)) {
         setCityLanding(false);
@@ -332,35 +341,9 @@ export async function mountSkyZone(ctx = {}) {
       };
     }
 
-    // Ground mode: Changfeng sky canvas stays behind city canvas, synced 1:1 with ground camera
-    if (stage.P?.u?.bay?.value) stage.P.u.bay.value.x = 0;
-    let camSteady = false;
-    if (extCam) {
-      const q = extCam.quaternion;
-      const dot = q.x * _prevQx + q.y * _prevQy + q.z * _prevQz + q.w * _prevQw;
-      camSteady = Math.abs(dot) > 0.99998;
-      _prevQx = q.x; _prevQy = q.y; _prevQz = q.z; _prevQw = q.w;
-      const eye = stage.P.eye;
-      const ox = stage.origin?.x || 0;
-      const oy = stage.origin?.y || 0;
-      const oz = stage.origin?.z || 0;
-      eye.position.set(extCam.position.x - ox, extCam.position.y - yOffset - oy, extCam.position.z - oz);
-      eye.quaternion.copy(extCam.quaternion);
-      if (extCam.fov && eye.fov !== extCam.fov) eye.fov = extCam.fov;
-      if (extCam.aspect && Math.abs(eye.aspect - extCam.aspect) > 1e-4) eye.aspect = extCam.aspect;
-      eye.updateProjectionMatrix();
-      eye.updateMatrixWorld();
-    }
-    stage.s.clock += Math.min(0.1, Math.max(0, dt || 0));
-    _groundFrame++;
-    if (camSteady && (_groundFrame & 1) === 1 && _groundFrame > 4) {
-      return { mode: 'ground', hangarActive: false, skippedFrame: true };
-    }
-    const prevFP = stage.s.firstPerson;
-    stage.s.firstPerson = true;
-    stage.P.draw(stage.scene, stage.origin, stage.hero, stage.weather, stage.s.clock + 4.68, stage.s);
-    stage.s.firstPerson = prevFP;
-    return { mode: 'ground', hangarActive: false };
+    // Ground mode: progressive sky stays hidden & paused (0 GPU draw, 0 flight audio on ground)
+    if (stage.P?.u?.bay?.value) { stage.P.u.bay.value.x = 0; stage.P.u.bay.value.y = 0; }
+    return { mode: 'ground', hangarActive: false, skyHidden: true };
   }
 
   function dispose() {
@@ -383,6 +366,9 @@ export async function mountSkyZone(ctx = {}) {
     enterFlight,
     exitFlight,
     setHeroVisual,
+    cloneMechaToScene: (T, h) => stage.cloneMechaToScene?.(T, h) || null,
+    getSkyVis: computeSkyVis,
+    get audioPaused() { return !!stage.audioPaused; },
     requestCityLanding,
     get cityLanding() { return cityLanding; },
     getPilotWorld,

@@ -34,6 +34,18 @@ struct RaceResult {
     long long finishTimeMs = 0, createdAt = 0;  // epoch 秒
 };
 
+struct CharacterModelRecord {
+    std::string code, name, modelAsset, scriptId, scriptVer, texturesJson, animationsJson, unifiedModelKey;
+    double heightM = 1.72, scale = 1.0, moveSpeed = 3.2, runSpeed = 6.2, flySpeed = 38.0, jumpSpeed = 6.4;
+    int baseHp = 100, sortOrder = 0;
+};
+struct PlayerCharacterRecord {
+    long long accountId = 0, exp = 0;
+    std::string characterCode = "soldier", appearanceJson = "{}", lastSeenAt;
+    double posX = -20.0, posY = 0.0, posZ = 3.4, heading = 1.57079632679;
+    int hp = 100, maxHp = 100, level = 1;
+};
+
 class Database {
 public:
     ~Database() = default;
@@ -88,6 +100,9 @@ public:
     bool UpsertModelAsset(const ModelAssetRecord& a);
     bool ListModelAssets(const std::vector<int>& tids,int lod,std::vector<ModelAssetRecord>& out);
     bool ListParcelTemplateIds(int mid,long long x0,long long x1,long long z0,long long z1,std::vector<int>& out);
+    bool ListCharacterModels(std::vector<CharacterModelRecord>& out);
+    bool GetOrInitPlayerCharacter(long long uid, PlayerCharacterRecord& out);
+    int UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io);
     bool Stats(long long& accounts, long long& results);    // 两趟：Account 计数 + Save 战绩求和
 
 private:

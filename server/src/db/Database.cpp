@@ -664,3 +664,78 @@ bool Database::ListParcelTemplateIds(int m,long long x0,long long x1,long long z
  for(int i=0;i<PQntuples(r);++i)o.push_back(std::atoi(PQgetvalue(r,i,0)));
  PQclear(r);return true;
 }
+
+bool Database::ListCharacterModels(std::vector<CharacterModelRecord>& o) {
+    o.clear();
+    auto* s = router_.Route(DbRole::Meta);
+    if (!s) return false;
+    std::lock_guard<std::mutex> g(s->Mutex());
+    PGresult* r = s->Query(
+        "SELECT code,name,model_asset,script_id,script_ver,textures_json::text,animations_json::text,"
+        "unified_model_key,height_m,scale,base_hp,move_speed,run_speed,fly_speed,jump_speed,sort_order "
+        "FROM character_models WHERE enabled=TRUE ORDER BY sort_order ASC, code ASC LIMIT 64", {});
+    if (!r) return false;
+    auto G = [&](int i, int col) { return PQgetvalue(r, i, col); };
+    for (int i = 0; i < PQntuples(r); ++i) {
+        o.push_back({G(i,0), G(i,1), G(i,2), G(i,3), G(i,4), G(i,5), G(i,6), G(i,7),
+                     std::atof(G(i,8)), std::atof(G(i,9)), std::atof(G(i,11)), std::atof(G(i,12)),
+                     std::atof(G(i,13)), std::atof(G(i,14)), std::atoi(G(i,10)), std::atoi(G(i,15))});
+    }
+    PQclear(r);
+    return true;
+}
+
+bool Database::GetOrInitPlayerCharacter(long long uid, PlayerCharacterRecord& o) {
+    auto* s = router_.Route(DbRole::Save);
+    if (!s) return false;
+    std::string su = std::to_string(uid);
+    std::lock_guard<std::mutex> g(s->Mutex());
+    s->ExecOk(
+        "INSERT INTO player_characters(account_id,character_code,pos_x,pos_y,pos_z,heading,hp,max_hp,level,exp) "
+        "VALUES($1,'soldier',-20.0,0.0,3.4,1.57079632679,100,100,1,0) ON CONFLICT(account_id) DO NOTHING", {su});
+    PGresult* r = s->Query(
+        "SELECT account_id,character_code,pos_x,pos_y,pos_z,heading,hp,max_hp,level,exp,appearance_json::text,"
+        "to_char(last_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') "
+        "FROM player_characters WHERE account_id=$1", {su});
+    if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return false; }
+    auto G = [&](int col) { return PQgetvalue(r, 0, col); };
+    o = {std::atoll(G(0)), std::atoll(G(9)), G(1), G(10), G(11),
+         std::atof(G(2)), std::atof(G(3)), std::atof(G(4)), std::atof(G(5)),
+         std::atoi(G(6)), std::atoi(G(7)), std::atoi(G(8))};
+    PQclear(r);
+    return true;
+}
+
+int Database::UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io) {
+    auto* ms = router_.Route(DbRole::Meta);
+    auto* ss = router_.Route(DbRole::Save);
+    if (!ms || !ss) return -1;
+    int maxHp = 100;
+    {
+        std::lock_guard<std::mutex> g(ms->Mutex());
+        PGresult* mr = ms->Query("SELECT base_hp FROM character_models WHERE code=$1 AND enabled=TRUE", {io.characterCode});
+        if (!mr) return -1;
+        if (PQntuples(mr) == 0) { PQclear(mr); return 0; }
+        maxHp = std::atoi(PQgetvalue(mr, 0, 0));
+        PQclear(mr);
+    }
+    io.maxHp = maxHp > 0 ? maxHp : 100;
+    if (io.hp > io.maxHp) io.hp = io.maxHp;
+    if (io.hp < 0) io.hp = 0;
+    auto D = [](double v) { char b[48]; std::snprintf(b, sizeof(b), "%.6f", v); return std::string(b); };
+    std::lock_guard<std::mutex> g(ss->Mutex());
+    PGresult* r = ss->Query(
+        "INSERT INTO player_characters(account_id,character_code,pos_x,pos_y,pos_z,heading,hp,max_hp,level,exp,appearance_json,last_seen_at,updated_at) "
+        "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,NOW(),NOW()) "
+        "ON CONFLICT(account_id) DO UPDATE SET character_code=EXCLUDED.character_code,pos_x=EXCLUDED.pos_x,"
+        "pos_y=EXCLUDED.pos_y,pos_z=EXCLUDED.pos_z,heading=EXCLUDED.heading,hp=EXCLUDED.hp,max_hp=EXCLUDED.max_hp,"
+        "level=EXCLUDED.level,exp=EXCLUDED.exp,appearance_json=EXCLUDED.appearance_json,last_seen_at=NOW(),updated_at=NOW() "
+        "RETURNING to_char(last_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+        {std::to_string(uid), io.characterCode, D(io.posX), D(io.posY), D(io.posZ), D(io.heading),
+         std::to_string(io.hp), std::to_string(io.maxHp), std::to_string(io.level), std::to_string(io.exp),
+         io.appearanceJson.empty() ? "{}" : io.appearanceJson});
+    if (!r || PQntuples(r) == 0) { if (r) PQclear(r); return -1; }
+    io.lastSeenAt = PQgetvalue(r, 0, 0);
+    PQclear(r);
+    return 1;
+}
