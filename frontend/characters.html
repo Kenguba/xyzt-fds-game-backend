@@ -1,0 +1,50 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>角色模型 · FDSGAME</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1220;color:#e8eef7}
+header{padding:28px 20px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:26px}.sub{color:#93a4bd;margin-top:6px;font-size:14px}
+main{max-width:1100px;margin:auto;padding:12px 20px 40px}h2{font-size:19px;margin:26px 0 12px}.count{color:#7dd3fc;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.card{background:#131e33;border:1px solid #24365a;border-radius:14px;padding:16px}
+.name{font-size:18px;font-weight:700}.code{color:#7d8fb0;font-size:12px;margin:2px 0 10px;word-break:break-all}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#1d3a5f;color:#9fd0ff;font-size:12px;margin-bottom:10px}
+.rows{font-size:13px;color:#b9c7dd;line-height:1.9}.rows b{color:#fff;font-weight:600}
+.empty{color:#93a4bd;padding:20px 0}a{color:#7dd3fc}
+</style></head><body>
+<header><h1>角色模型</h1><div class="sub">数据来自后端模型库实时拉取 · <a href="/">返回游戏</a></div><div class="sub" id="status">加载中…</div></header>
+<main>
+<h2>玩家角色 <span class="count" id="c-player"></span></h2><div class="grid" id="player"></div>
+<h2>NPC 角色 <span class="count" id="c-npc"></span></h2><div class="grid" id="npc"></div>
+<h2>其他活体 <span class="count" id="c-other"></span></h2><div class="grid" id="other"></div>
+</main>
+<script>
+const TYPE={player:'玩家',npc:'NPC',hostile_zombie_fast:'敌对·快丧尸',hostile_zombie_slow:'敌对·慢丧尸',hostile_zombie_ability:'敌对·能力丧尸',animal:'动物',plant:'植物'};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function card(m){
+ const r=[];
+ if(m.height_m!=null)r.push('身高 <b>'+m.height_m+' m</b>');
+ if(m.weight_kg!=null)r.push('体重 <b>'+m.weight_kg+' kg</b>');
+ if(m.hp_max!=null)r.push('血量 <b>'+m.hp_max+'</b>');
+ if(m.move_speed!=null)r.push('移速 <b>'+m.move_speed+' m/s</b>');
+ if(m.run_speed)r.push('奔跑 <b>'+m.run_speed+' m/s</b>');
+ if(m.fly_speed)r.push('飞速 <b>'+m.fly_speed+' m/s</b>');
+ if(m.attack!=null)r.push('攻击 <b>'+m.attack+'</b>');
+ if(m.defense!=null)r.push('防御 <b>'+m.defense+'</b>');
+ if(m.base_level!=null)r.push('等级 <b>'+m.base_level+'</b>');
+ if(m.life_state)r.push('状态 <b>'+esc(m.life_state)+'</b>');
+ return '<div class="card"><div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type||'')+'</span><div class="rows">'+r.join('<br>')+'</div></div>';
+}
+(async()=>{
+ try{
+  const d=await (await fetch('https://api.game.jpedu.asia/api/models')).json();
+  const all=d.living_models||[];
+  const groups={player:[],npc:[],other:[]};
+  all.forEach(m=>groups[m.sub_type==='player'?'player':m.sub_type==='npc'?'npc':'other'].push(m));
+  for(const k of Object.keys(groups)){
+    document.getElementById(k).innerHTML=groups[k].length?groups[k].map(card).join(''):'<div class="empty">暂无</div>';
+    document.getElementById('c-'+k).textContent='· '+groups[k].length+' 个';
+  }
+  document.getElementById('status').textContent='后端模型库共 '+all.length+' 个活体模型，实时同步';
+ }catch(e){document.getElementById('status').textContent='后端拉取失败：'+e.message;}
+})();
+</script></body></html>
