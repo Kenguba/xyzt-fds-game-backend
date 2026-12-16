@@ -2889,6 +2889,19 @@ function makeFallbackHero(){
   return { holder, mixer, actions:{}, play(){}, playOnce(){ return 0; }, get current(){ return null; }, _fallback:true };
 }
 async function loadCharacters(){
+  // 模型路径动态从后端拿：后端换模型前端自动替换，写死清单只作断网兜底
+  try{
+    const _r = await fetch('https://api.game.jpedu.asia/api/characters', { cache:'no-cache' });
+    if(_r.ok){
+      const _d = await _r.json();
+      const _map = { char_hero:'soldier', char_ranger:'ranger', char_robert:'robert', char_woman:'yuki' };
+      for(const c of CHARACTERS){
+        const rec = (_d.characters||[]).find(x => x.code === _map[c.key]);
+        if(rec && rec.model_asset && !String(rec.model_asset).startsWith('script:')) c.url = rec.model_asset;
+      }
+      window.__charModelSource = 'backend';
+    }
+  }catch(_e){ window.__charModelSource = 'offline-fallback'; }
   // R31 优先级：先独享带宽拉取主角士兵，立即可见可操作，不再被其余 8 个角色(3.6MB)或 134 个远景模型阻塞
   const heroSpec = CHARACTERS[0];
   let heroBytes = 0;
@@ -3167,68 +3180,8 @@ async function loadCharacters(){
     bigMecha.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
     holder.add(bigMecha);
     const rig = bigMecha.userData.rig || {};
-    // 找回原版长风机甲特效（对照历史提交 7f86bfb changfeng-engine.js a3/bg/t3：双主喷口多层等离子尾焰+激波环+四处姿态喷口+胸背反应堆核心辉光环+四翼翼尖/双喷口能量尾迹+加速风线，复用 SharedResourcePool）
-    const flightFx = new THREE.Group();
-    flightFx.name = 'MechaFlightFx';
-    flightFx.visible = true;
-    const fxCoreMat = _sharedPool.getMaterial('mecha_fx_core', () => new THREE.MeshBasicMaterial({ color:0xeafdff, transparent:true, opacity:0.96, blending:THREE.AdditiveBlending, depthWrite:false }));
-    const fxOuterMat = _sharedPool.getMaterial('mecha_fx_outer', () => new THREE.MeshBasicMaterial({ color:0x29b6ff, transparent:true, opacity:0.68, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false }));
-    const fxRingMat = _sharedPool.getMaterial('mecha_fx_ring', () => new THREE.MeshBasicMaterial({ color:0x7ae8ff, transparent:true, opacity:0.76, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false }));
-    const fxTrailMat = new THREE.MeshBasicMaterial({ color:0x5ce1ff, transparent:true, opacity:0.46, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
-    const fxStreakMat = _sharedPool.getMaterial('mecha_fx_streak', () => new THREE.MeshBasicMaterial({ color:0xd8f8ff, transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false }));
-    const jetGeoOuter = _sharedPool.getGeometry('mecha_jet_outer', () => { const g = new THREE.ConeGeometry(0.18, 1.85, 12, 1, true); g.translate(0, -0.925, 0); g.rotateX(-Math.PI * 0.5); return g; });
-    const jetGeoInner = _sharedPool.getGeometry('mecha_jet_inner', () => { const g = new THREE.ConeGeometry(0.095, 1.25, 10, 1, true); g.translate(0, -0.625, 0); g.rotateX(-Math.PI * 0.5); return g; });
-    const nozzleGeo = _sharedPool.getGeometry('mecha_nozzle_sph', () => new THREE.SphereGeometry(0.125, 10, 8));
-    const shockRingGeo = _sharedPool.getGeometry('mecha_shock_ring', () => new THREE.TorusGeometry(0.12, 0.018, 8, 16));
-    const ventGeo = _sharedPool.getGeometry('mecha_vent_cone', () => { const g = new THREE.ConeGeometry(0.055, 0.52, 8, 1, true); g.translate(0, -0.26, 0); g.rotateX(-Math.PI * 0.5); return g; });
-    const thrusters = [];
-    for(const sx of [-1, 1]){
-      const tg = new THREE.Group();
-      tg.position.set(sx * 0.22, 1.48, -0.34);
-      tg.rotation.set(-0.28, sx * 0.05, 0);
-      const nz = new THREE.Mesh(nozzleGeo, fxCoreMat);
-      const inner = new THREE.Mesh(jetGeoInner, fxCoreMat);
-      const outer = new THREE.Mesh(jetGeoOuter, fxOuterMat);
-      const ring1 = new THREE.Mesh(shockRingGeo, fxRingMat); ring1.position.z = -0.34;
-      const ring2 = new THREE.Mesh(shockRingGeo, fxRingMat); ring2.position.z = -0.74; ring2.scale.setScalar(0.76);
-      tg.add(nz, inner, outer, ring1, ring2);
-      flightFx.add(tg);
-      thrusters.push({ tg, nz, inner, outer, ring1, ring2, sx });
-    }
-    const vents = [];
-    for(const [vx, vy, vz] of [[-0.46, 1.72, -0.24], [0.46, 1.72, -0.24], [-0.34, 1.08, -0.26], [0.34, 1.08, -0.26]]){
-      const vm = new THREE.Mesh(ventGeo, fxOuterMat);
-      vm.position.set(vx, vy, vz);
-      vm.rotation.set(-0.35, vx < 0 ? -0.18 : 0.18, 0);
-      flightFx.add(vm);
-      vents.push(vm);
-    }
-    const coreGlow = new THREE.Mesh(_sharedPool.getGeometry('mecha_core_sph', () => new THREE.SphereGeometry(0.145, 12, 10)), fxCoreMat);
-    coreGlow.position.set(0, 1.64, -0.28);
-    const coreHalo = new THREE.Mesh(_sharedPool.getGeometry('mecha_core_halo', () => new THREE.TorusGeometry(0.22, 0.022, 8, 24)), fxRingMat);
-    coreHalo.position.set(0, 1.64, -0.29);
-    const chestCore = new THREE.Mesh(_sharedPool.getGeometry('mecha_chest_sph', () => new THREE.SphereGeometry(0.095, 10, 8)), fxCoreMat);
-    chestCore.position.set(0, 1.62, 0.24);
-    flightFx.add(coreGlow, coreHalo, chestCore);
-    const trailGeo = _sharedPool.getGeometry('mecha_wing_trail', () => { const g = new THREE.ConeGeometry(0.068, 2.35, 8, 1, true); g.translate(0, -1.175, 0); g.rotateX(-Math.PI * 0.5); return g; });
-    const wingTrails = [];
-    for(const [wx, wy] of [[-1.36, 1.84], [1.36, 1.84], [-1.22, 1.36], [1.22, 1.36], [-0.22, 1.48], [0.22, 1.48]]){
-      const tr = new THREE.Mesh(trailGeo, fxTrailMat);
-      tr.position.set(wx, wy, -0.24);
-      flightFx.add(tr);
-      wingTrails.push(tr);
-    }
-    const streakGeo = _sharedPool.getGeometry('mecha_boost_streak', () => new THREE.BoxGeometry(0.022, 0.022, 2.4));
-    const boostStreaks = [];
-    for(let i = 0; i < 8; i++){
-      const ang = (i / 8) * Math.PI * 2;
-      const stM = new THREE.Mesh(streakGeo, fxStreakMat);
-      stM.position.set(Math.cos(ang) * 1.45, 1.45 + Math.sin(ang) * 0.85, -0.8 - (i % 3) * 0.55);
-      stM.visible = false;
-      flightFx.add(stM);
-      boostStreaks.push(stM);
-    }
-    bigMecha.add(flightFx);
+    // 复用引擎 cloneMechaToScene 同源原版特效（bg 等离子喷口焰 + Jn 辉光 + kind 反应堆/翼缘自发光 + 翼尖尾迹/风线）
+    const updateEngineFx = typeof bigMecha.userData?.updateMechaFx === 'function' ? bigMecha.userData.updateMechaFx : null;
     const dims = bigMecha.userData.dims || { height:2.45, radius:0.82, spanFolded:1.64, spanOpen:2.96 };
     const restHipsY = rig.hips ? rig.hips.position.y : 1.25;
     const anim = { state:'Idle', once:null, onceT:0, onceDur:0, walkPhase:0, wingOpen:0, speed:0 };
@@ -3361,55 +3314,10 @@ async function loadCharacters(){
       const previewMode = !!st.preview;
       const aliveFx = cur !== 'Death';
       const showFlightFx = (flying || cur === 'Takeoff') && aliveFx;
-      flightFx.visible = aliveFx;
-      let tScale = 0;
-      if(aliveFx){
-        const spdN = Math.min(2.0, spd / 24);
-        const boostOn = !!(_flyPad && _flyPad.boost) || !!st.boost;
-        const boostK = boostOn ? 1.68 : 1.0;
-        const pulse = 0.92 + 0.16 * Math.sin(t * 12);
-        coreGlow.visible = true; coreHalo.visible = true; chestCore.visible = true;
-        coreGlow.scale.setScalar((showFlightFx ? 1.05 * boostK : (previewMode ? 0.68 : 0.62)) * pulse);
-        coreHalo.scale.setScalar((showFlightFx ? 1.12 * boostK : (previewMode ? 0.72 : 0.65)) * (0.95 + 0.12 * Math.sin(t * 9)));
-        coreHalo.rotation.z = t * (showFlightFx ? 2.8 : 1.1);
-        chestCore.scale.setScalar((showFlightFx ? 1.12 : 0.92) * pulse);
-        tScale = showFlightFx ? (0.92 + spdN * 0.95) * boostK : (previewMode ? (0.48 + (spd > 1 ? 0.36 : 0)) : (spd > 1.5 ? 0.34 : 0.18));
-        for(let i = 0; i < thrusters.length; i++){
-          const th = thrusters[i];
-          const flick = 0.88 + 0.18 * Math.sin(t * 36 + i * 2.1);
-          const showPlume = showFlightFx || previewMode || spd > 1.2;
-          th.nz.visible = true;
-          th.nz.scale.setScalar((showFlightFx ? 0.95 : (previewMode ? 0.62 : 0.55)) * (0.94 + 0.1 * flick));
-          th.outer.visible = showPlume;
-          th.inner.visible = showPlume;
-          th.ring1.visible = showFlightFx || previewMode;
-          th.ring2.visible = showFlightFx;
-          th.outer.scale.set(0.95 + 0.12 * boostK, 0.95 + 0.12 * boostK, Math.max(0.22, tScale * flick));
-          th.inner.scale.set(1.0, 1.0, Math.max(0.2, tScale * (0.95 + 0.2 * flick)));
-          th.ring1.scale.setScalar((showFlightFx ? 1.05 * boostK : 0.72) * flick);
-          th.ring2.scale.setScalar((0.82 * boostK) * (0.9 + 0.15 * Math.cos(t * 30 + i)));
-        }
-        for(let i = 0; i < vents.length; i++){
-          const vm = vents[i];
-          vm.visible = showFlightFx || previewMode || spd > 2.0;
-          const vS = showFlightFx ? (0.8 + spdN * 0.65) * boostK : (previewMode ? 0.55 : 0.32);
-          vm.scale.set(1, 1, vS * (0.9 + 0.16 * Math.sin(t * 28 + i)));
-        }
-        const showTrails = showFlightFx || previewMode;
-        const trailLen = showFlightFx ? Math.max(0.45, (0.55 + spdN * 1.15) * boostK) : (previewMode ? 0.42 : 0);
-        fxTrailMat.opacity = showFlightFx ? Math.min(0.78, 0.24 + spdN * 0.36 * boostK) : (previewMode ? 0.36 : 0);
-        for(let i = 0; i < wingTrails.length; i++){
-          wingTrails[i].visible = showTrails;
-          if(showTrails) wingTrails[i].scale.set(1, 1, trailLen * (0.92 + 0.12 * Math.sin(t * 24 + i)));
-        }
-        for(let i = 0; i < boostStreaks.length; i++){
-          const stM = boostStreaks[i];
-          stM.visible = showFlightFx && (boostOn || spd > 18);
-          if(stM.visible){
-            stM.position.z = -0.5 - ((t * 14 + i * 0.7) % 3.4);
-          }
-        }
-      }
+      const boostOn = !!(_flyPad && _flyPad.boost) || !!st.boost;
+      const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
+      const fxOut = updateEngineFx ? updateEngineFx({ mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx }) : { active: showFlightFx, thrusterScale: 0 };
+      const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
         wingOpen: +anim.wingOpen.toFixed(2),

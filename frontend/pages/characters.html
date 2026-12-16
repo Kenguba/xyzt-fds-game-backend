@@ -83,46 +83,20 @@ function makeViewer(el,m){
  el.addEventListener('pointerup',()=>rDrag=false);
  el.addEventListener('dblclick',()=>{zoom=zoom>1.4?1:2.2;});
  const v={el,renderer,scene,cam,holder,alive:true,
-  tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(v.baseDist) cam.position.z=v.baseDist/zoom; if(mixer)mixer.update(dt); if(v.fx){const p=1+Math.sin(performance.now()*0.006)*0.12; v.fx.scale.set(1,p,1);}
+  tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(v.baseDist) cam.position.z=v.baseDist/zoom; if(mixer)mixer.update(dt); if(v.mechaFx)v.mechaFx({mode:"preview",time:performance.now()*0.001,alive:true});
    const w=el.clientWidth,h=el.clientHeight; if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
    renderer.render(scene,cam); }};
  viewers.push(v);
  (async()=>{
   try{
    let obj,anims=[];
-   if(m.model_code==='sky_flyer'){ obj=await loadMecha();
-     const fx=new THREE.Group(); fx.name='MechaFlightFx';
-     const coreMat=new THREE.MeshBasicMaterial({color:0xeafdff,transparent:true,opacity:0.96,blending:THREE.AdditiveBlending,depthWrite:false});
-     const outerMat=new THREE.MeshBasicMaterial({color:0x29b6ff,transparent:true,opacity:0.68,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
-     const ringMat=new THREE.MeshBasicMaterial({color:0x7ae8ff,transparent:true,opacity:0.76,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
-     const trailMat=new THREE.MeshBasicMaterial({color:0x5ce1ff,transparent:true,opacity:0.18,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
-     const cone=(r,l)=>{const g=new THREE.ConeGeometry(r,l,12,1,true);g.translate(0,-l/2,0);g.rotateX(-Math.PI*0.5);return g;};
-     for(const sx of [-1,1]){
-       const tg=new THREE.Group(); tg.position.set(sx*0.22,1.48,-0.34); tg.rotation.set(-0.28,sx*0.05,0); tg.scale.set(0.75,0.75,0.38);
-       tg.add(new THREE.Mesh(new THREE.SphereGeometry(0.125,10,8),coreMat));
-       tg.add(new THREE.Mesh(cone(0.095,1.25),coreMat));
-       tg.add(new THREE.Mesh(cone(0.18,1.85),outerMat));
-       const r1=new THREE.Mesh(new THREE.TorusGeometry(0.12,0.018,8,16),ringMat); r1.position.z=-0.34; tg.add(r1);
-       const r2=r1.clone(); r2.position.z=-0.74; r2.scale.setScalar(0.76); tg.add(r2);
-       fx.add(tg);
-     }
-     for(const [vx,vy,vz] of [[-0.46,1.72,-0.24],[0.46,1.72,-0.24],[-0.34,1.08,-0.26],[0.34,1.08,-0.26]]){
-       const vm=new THREE.Mesh(cone(0.055,0.52),outerMat); vm.position.set(vx,vy,vz); vm.rotation.set(-0.35,vx<0?-0.18:0.18,0); fx.add(vm);
-     }
-     const coreGlow=new THREE.Mesh(new THREE.SphereGeometry(0.145,12,10),coreMat); coreGlow.position.set(0,1.64,-0.28); fx.add(coreGlow);
-     const coreHalo=new THREE.Mesh(new THREE.TorusGeometry(0.22,0.022,8,24),ringMat); coreHalo.position.set(0,1.64,-0.29); fx.add(coreHalo);
-     const chestCore=new THREE.Mesh(new THREE.SphereGeometry(0.095,10,8),coreMat); chestCore.position.set(0,1.62,0.24); fx.add(chestCore);
-     for(const [wx,wy] of [[-1.36,1.84],[1.36,1.84],[-1.22,1.36],[1.22,1.36],[-0.22,1.48],[0.22,1.48]]){
-       const tr=new THREE.Mesh(cone(0.068,2.35),trailMat); tr.position.set(wx,wy,-0.24); tr.scale.z=0.35; fx.add(tr);
-     }
-     obj.add(fx); v.fx=fx;
-   }
-   else{ const g=await loadGLB(MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
+   if(m.model_code==='sky_flyer'){ obj=await loadMecha(); v.mechaFx=obj.userData?.updateMechaFx||null; if(v.mechaFx)v.mechaFx({mode:'preview',time:0,alive:true}); }
+   else{ const g=await loadGLB((m.resource_manifest&&m.resource_manifest.glb)||MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
    if(m.model_code.startsWith('zombie')) obj.traverse(o=>{if(o.isMesh&&o.material){o.material=o.material.clone();o.material.color?.multiply(new THREE.Color(0.55,0.95,0.55));}});
    holder.add(obj); obj.updateMatrixWorld(true);
    const box=new THREE.Box3(); const bv=new THREE.Vector3(); let bones=0;
    obj.traverse(o=>{ if(o.isBone){ o.getWorldPosition(bv); box.expandByPoint(bv); bones++; } });
-   if(!bones) box.setFromObject(obj,true); else { box.min.y-=0.05; box.max.y+=0.28; box.min.x-=0.45; box.max.x+=0.45; box.min.z-=0.35; box.max.z+=0.35; }
+   if(!bones){ obj.traverse(o=>{if(o.isMesh&&!o.userData?.isMechaFx)box.expandByObject(o);}); if(box.isEmpty())box.setFromObject(obj,true); } else { box.min.y-=0.05; box.max.y+=0.28; box.min.x-=0.45; box.max.x+=0.45; box.min.z-=0.35; box.max.z+=0.35; }
    const size=box.getSize(new THREE.Vector3()); const center=box.getCenter(new THREE.Vector3());
    const targetH=m.height_m||size.y; const s=targetH/Math.max(size.y,0.001); obj.scale.setScalar(s);
    obj.position.set(-center.x*s,-center.y*s,-center.z*s);
