@@ -637,12 +637,12 @@ export class CanonicalBackendMap {
         if (!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]);
         trim.get(o.r.id)[o.e - 1] = R;
       }
+      const yAt = (o, l) => { const cy = o.e === 1 ? o.r.y1_mm : o.r.y2_mm; return (cy + ((o.e === 1 ? o.r.y2_mm : o.r.y1_mm) - cy) * R / l) / 1000; };
       arcs.push({
         p0: [corner[0] + u[0] * R, corner[1] + u[1] * R],
         c: corner,
         p1: [corner[0] + v[0] * R, corner[1] + v[1] * R],
-        y0: (a.e === 1 ? a.r.y1_mm : a.r.y2_mm) / 1000,
-        y1: (b.e === 1 ? b.r.y1_mm : b.r.y2_mm) / 1000,
+        y0: yAt(a, u[2]), y1: yAt(b, v[2]), // 弧端取裁剪点坡面高, 非转角高
         yc: Math.max(a.e === 1 ? a.r.y1_mm : a.r.y2_mm, b.e === 1 ? b.r.y1_mm : b.r.y2_mm) / 1000,
         w: (a.r.width_mm + b.r.width_mm) / 2000,
         deckH: Math.max(a.r.deck_h_mm || 1200, b.r.deck_h_mm || 1200) / 1000,
