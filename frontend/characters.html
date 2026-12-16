@@ -75,14 +75,32 @@ function makeViewer(el,m){
  el.addEventListener('pointerup',()=>rDrag=false);
  el.addEventListener('dblclick',()=>{zoom=zoom>1.4?1:2.2;});
  const v={el,renderer,scene,cam,holder,alive:true,
-  tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(v.baseDist) cam.position.z=v.baseDist/zoom; if(mixer)mixer.update(dt);
+  tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(v.baseDist) cam.position.z=v.baseDist/zoom; if(mixer)mixer.update(dt); if(v.fx){const p=1+Math.sin(performance.now()*0.006)*0.12; v.fx.scale.set(1,p,1);}
    const w=el.clientWidth,h=el.clientHeight; if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
    renderer.render(scene,cam); }};
  viewers.push(v);
  (async()=>{
   try{
    let obj,anims=[];
-   if(m.model_code==='sky_flyer'){ obj=await loadMecha(); }
+   if(m.model_code==='sky_flyer'){ obj=await loadMecha();
+     const fx=new THREE.Group(); fx.name='MechaFlightFx';
+     const glow=(c,o)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false});
+     const core=new THREE.Mesh(new THREE.SphereGeometry(0.16,24,24),glow(0x66d9ff,0.85)); core.position.set(0,1.55,0.34); fx.add(core);
+     const halo=new THREE.Mesh(new THREE.TorusGeometry(0.26,0.035,12,40),glow(0x33bbff,0.7)); halo.position.copy(core.position); fx.add(halo);
+     for(const sx of [-0.42,0.42]){
+       const outer=new THREE.Mesh(new THREE.ConeGeometry(0.20,1.15,24,1,true),glow(0x2288ff,0.45));
+       outer.position.set(sx,0.95,-0.30); outer.rotation.x=Math.PI; fx.add(outer);
+       const inner=new THREE.Mesh(new THREE.ConeGeometry(0.11,0.85,24,1,true),glow(0xbfefff,0.8));
+       inner.position.set(sx,1.02,-0.30); inner.rotation.x=Math.PI; fx.add(inner);
+       const nozzle=new THREE.Mesh(new THREE.SphereGeometry(0.13,20,20),glow(0x99e6ff,0.9));
+       nozzle.position.set(sx,1.52,-0.30); fx.add(nozzle);
+     }
+     for(const sx of [-1.15,1.15]){
+       const trail=new THREE.Mesh(new THREE.ConeGeometry(0.05,1.5,12,1,true),glow(0x55ccff,0.35));
+       trail.position.set(sx,1.15,-0.55); trail.rotation.x=Math.PI/2.4; fx.add(trail);
+     }
+     obj.add(fx); v.fx=fx;
+   }
    else{ const g=await loadGLB(MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
    if(m.model_code.startsWith('zombie')) obj.traverse(o=>{if(o.isMesh&&o.material){o.material=o.material.clone();o.material.color?.multiply(new THREE.Color(0.55,0.95,0.55));}});
    holder.add(obj); obj.updateMatrixWorld(true);
