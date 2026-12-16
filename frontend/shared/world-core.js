@@ -1691,7 +1691,7 @@ export const CANONICAL_9_STATES = Object.freeze(
 export const MODEL_MOUNT_PLANS = Object.freeze({
   soldier:      ['idle','walk','run','sprint','jump','fall','land','crouch','roll','attack','attack2','block','shoot','hit','death','climb','ladder','swim','pickup','push','door','wave'],
   ranger:       ['idle','walk','run','sprint','jump','fall','land','crouch','roll','attack','attack2','block','shoot','hit','death','climb','ladder','meditate','wave'],
-  robert:       ['idle','walk','run','jump','fall','land','crouch','hit','death','climb','ladder','swim','sit','wave','dance','pickup','push','door'],
+  robert:       ['idle','walk','run','jump','fall','land','crouch','hit','death','climb','ladder','swim','ride','sit','wave','dance','pickup','push','door'],
   yuki:         ['idle','walk','run','jump','fall','land','crouch','block','cast','hit','death','climb','ladder','sit','meditate','wave','pickup','door'],
   sky_flyer:    ['idle','walk','run','jump','fall','land','attack','attack2','block','shoot','cast','hit','death','fly'],
   runner_woman: ['idle','walk','run','sprint','jump','fall','land','crouch','roll','hit','death','climb','ladder','swim','sit','wave','dance'],

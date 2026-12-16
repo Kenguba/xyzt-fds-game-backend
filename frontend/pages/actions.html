@@ -1,371 +1,404 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>动作库 · FDSGAME</title>
+<title> · FDSGAME</title>
 <style>
-:root{
-  --bg:#0c0e12;--panel:rgba(21,24,32,.86);--card:#181c25;--card-hover:#202634;
-  --border:rgba(255,255,255,.08);--border-strong:rgba(255,255,255,.14);
-  --text:#f3f5f8;--text-sub:#949ba8;--text-muted:#646c7a;--accent:#3b82f6;
-}
-*{box-sizing:border-box}
-html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font-family:"Inter",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration:none}
-a:hover{text-decoration:underline}
-main{width:100%;height:100dvh;padding:12px;display:grid;grid-template-columns:23% 53% 24%;gap:12px;align-items:stretch}
-.side{height:100%;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:14px 12px;backdrop-filter:blur(10px);box-shadow:0 12px 32px rgba(0,0,0,.36)}
-.side-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border)}
-.side h3{margin:0;font-size:15px;font-weight:600;letter-spacing:.12em;color:var(--text)}
-.side-count{font-size:11px;color:var(--text-muted);font-family:ui-monospace,monospace}
-.scroll-list{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
-#tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;align-content:start}
-#stageActions{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;align-content:start}
-.tab,.act{border:1px solid var(--border);background:var(--card);color:#dfe3ec;padding:7px 6px;border-radius:10px;font-size:12px;font-weight:500;cursor:pointer;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .16s ease}
-.tab:hover,.act:not(:disabled):hover{background:var(--card-hover);border-color:rgba(59,130,246,.55);color:#fff;transform:translateY(-1px)}
-.tab.active,.act.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(59,130,246,.32)}
-.act.noplan{opacity:.38}
-.act:disabled{opacity:.25;cursor:not-allowed}
-.badge-type{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:600;margin-left:6px;vertical-align:middle}
-.badge-glb{background:rgba(59,130,246,.16);color:#93c5fd;border:1px solid rgba(59,130,246,.3)}
-.badge-jsd{background:rgba(201,168,106,.16);color:#e7cf9d;border:1px solid rgba(201,168,106,.35)}
-.info{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--text-sub);line-height:1.7;text-align:left}
-.info b{color:var(--text);font-weight:600}
-.info-links{margin-top:6px;display:flex;gap:12px;flex-wrap:wrap}
-.stage-wrap{position:relative;height:100%;min-height:0;border-radius:18px;border:1px solid var(--border);background:radial-gradient(circle at 50% 34%,#1c2230 0%,#11151d 55%,#0b0d12 100%);overflow:hidden;box-shadow:0 20px 54px rgba(0,0,0,.45)}
-.view{width:100%;height:100%;position:relative;touch-action:none;cursor:grab}
-.view:active{cursor:grabbing}
+*{box-sizing:border-box}html,body{width:100%;height:100%}body{margin:0;overflow:hidden;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#101012;color:#f5f5f7;text-align:center}
+header{padding:22px 20px 4px;max-width:1100px;margin:auto;text-align:center}h1{margin:0;font-size:28px;letter-spacing:6px;color:#f5f5f7}.sub{color:#a1a1a6;margin-top:6px;font-size:12px;line-height:1.7;text-align:center}a{color:#2997ff;text-decoration:none}
+.tabs{max-width:1100px;margin:10px auto 0;padding:0 20px;display:flex;gap:5px;flex-wrap:wrap}
+.tab{border:1px solid #38383a;background:#1c1c1e;color:#e5e5ea;padding:4px 10px;border-radius:999px;font-size:12px;cursor:pointer}
+.tab.active{background:#2997ff;border-color:#2997ff;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(41,151,255,.30)}
+main{width:100%;height:100dvh;margin:0;padding:1vh 1vw;box-sizing:border-box}
+.layout{display:grid;grid-template-columns:26% 52% 22%;gap:0;align-items:stretch;justify-content:center;width:100%;height:100%}
+#tabs{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(4.5em,100%),1fr));gap:5px;width:100%;align-items:stretch}
+#tabs .tab{width:100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side{height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:5px;align-items:center;text-align:center;background:rgba(28,28,30,.78);border:1px solid #2c2c2e;border-radius:16px;padding:1.4vh 4%;box-shadow:0 10px 30px rgba(0,0,0,.35);backdrop-filter:blur(6px)}
+.side h3{margin:2px 0 8px;font-size:20px;font-weight:700;letter-spacing:4px;text-align:center;width:100%;color:#f5f5f7}
+.side .tab,.side .act{width:100%;text-align:center;transition:all .18s}.side .tab:hover,.side .act:not(:disabled):hover{border-color:#2997ff;transform:translateY(-1px)}.info{margin-top:10px;padding-top:10px;border-top:1px dashed #38383a;font-size:11px;color:#a1a1a6;line-height:1.8;text-align:center;word-break:break-all;width:100%}.info b{color:#f5f5f7}
+#stageActions{flex-direction:column;margin-top:0}
+@media(min-width:768px){.layout{grid-template-columns:26% 52% 22%}#tabs{gap:6px}#tabs .tab{font-size:12px;padding:6px 4px}}
+@media(min-width:1280px){.layout{grid-template-columns:25% 53% 22%}#tabs{gap:8px}#tabs .tab{font-size:14px;padding:9px 6px}.side .act{font-size:13px;padding:7px 8px}.side h3{font-size:22px}.info{font-size:12px}}
+@media(max-width:640px){.layout{grid-template-columns:28% 52% 20%}main{padding:1vh 1vw 2.5vh}.tab,.act{font-size:11px;padding:4px 3px}#tabs{gap:4px}.side{padding:1.2vh 3%;border-radius:12px}.info{font-size:10px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:14px;padding:14px}
+.view{height:260px;border-radius:18px;border:1px solid rgba(255,255,255,.08);box-shadow:0 18px 50px rgba(0,0,0,.35);background:radial-gradient(circle at 50% 30%,#23272e,#111318 78%);position:relative;overflow:hidden;touch-action:none;cursor:grab;margin:auto}
 .view canvas{width:100%;height:100%;display:block}
-.stage-hud{position:absolute;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;z-index:2;gap:8px}
-.pill{background:rgba(12,14,18,.74);border:1px solid var(--border-strong);backdrop-filter:blur(8px);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--text-sub)}
-.pill b{color:var(--text);font-weight:600}
-.stage-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(12,14,18,.74);border:1px solid var(--border);border-radius:999px;padding:5px 14px;font-size:11px;color:var(--text-sub);pointer-events:none;white-space:nowrap}
-.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;background:rgba(12,14,18,.35)}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a1a1a6;font-size:13px;text-align:center;padding:10px}
+.name{font-size:18px;font-weight:700;margin-top:12px}.code{color:#6e6e73;font-size:12px;margin:2px 0 8px;word-break:break-all}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#2c2c2e;color:#2997ff;font-size:12px;margin-bottom:8px}
+.tag.wait{background:#2c2c2e;color:#a1a1a6}
+.rows{font-size:13px;color:#a1a1a6;line-height:1.9;word-break:break-all}.rows b{color:#fff}
 #cf-sky-root{position:fixed!important;left:-9999px!important;top:0!important;width:10px!important;height:10px!important;overflow:hidden!important;pointer-events:none!important}
-@media(max-width:900px){main{grid-template-columns:25% 49% 26%;gap:8px;padding:8px}.side{padding:10px 8px}}
-@media(max-width:640px){main{grid-template-columns:26% 48% 26%;gap:6px;padding:6px}.tab,.act{font-size:11px;padding:5px 4px}#tabs,#stageActions{grid-template-columns:1fr}.side h3{font-size:13px}}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:99;display:none;align-items:center;justify-content:center;padding:14px}
+.modal.open{display:flex}
+.modal-box{background:#1c1c1e;border:1px solid #38383a;border-radius:16px;width:min(920px,96vw);max-height:94vh;overflow:auto;padding:16px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modal-title{font-size:20px;font-weight:700}
+.modal-close{border:1px solid #38383a;background:#2c2c2e;color:#fff;border-radius:999px;padding:8px 16px;cursor:pointer;font-size:15px}
+.modal-view{height:min(56vh,520px);margin-top:12px}
+.modal-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}#stageActions{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(5em,100%),1fr));gap:5px;width:100%;margin-top:0}#stageActions .act{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act{border:1px solid #38383a;background:#1c1c1e;color:#e5e5ea;padding:4px 10px;border-radius:999px;cursor:pointer;font-size:12px}
+.act.active{background:#2997ff;border-color:#2997ff;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(41,151,255,.30)}
+.act:disabled{opacity:.45;cursor:not-allowed}
+.act.plan{border-color:#2997ff;color:#f5f5f7}
+.act.noplan{opacity:.28}
+.act .st{display:block;font-size:9px;color:#a1a1a6;margin-top:1px}
+.act.plan .st{color:#2997ff}
+.legend{font-size:10px;color:#a1a1a6;line-height:1.7;text-align:center;width:100%;margin-bottom:6px}
+.card{cursor:pointer}
+.prop-note{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(28,28,30,.82);border:1px solid #38383a;color:#f5f5f7;border-radius:999px;padding:5px 14px;font-size:12px;letter-spacing:1px;pointer-events:none;white-space:nowrap;backdrop-filter:blur(6px);z-index:3}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
-<main>
-  <aside class="side">
-    <div class="side-head"><h3>角色</h3><span class="side-count" id="charCount">--</span></div>
-    <nav class="scroll-list" id="tabs"></nav>
-    <div class="info">
-      <div id="stageSub">加载中…</div>
-      <div id="mountSummary">动作库共 28 个</div>
-      <div id="status">正在连接后端正本…</div>
-      <div class="info-links"><a href="/home">首页</a><a href="/characters">角色模型</a><a href="/">返回游戏</a></div>
-    </div>
-  </aside>
-  <section class="stage-wrap">
-    <div class="stage-hud">
-      <div class="pill" id="hudChar"><b>动作库展台</b></div>
-      <div class="pill" id="hudAnim">状态：待机</div>
-    </div>
-    <div class="view" id="stage"><div class="loading">模型与 28 动作库加载中…</div></div>
-    <div class="stage-hint" id="stageHint">左键拖拽同步旋转角色与底座 · 滚轮 / 双指缩放 · 双击切换近景</div>
-  </section>
-  <aside class="side">
-    <div class="side-head"><h3>28 动作库</h3><span class="side-count" id="actCount">--</span></div>
-    <div class="scroll-list" id="stageActions"></div>
-  </aside>
-</main>
+<main><div class="layout"><aside class="side"><h3>角色</h3><nav id="tabs" style="display:flex;flex-direction:column;gap:5px;width:100%;align-items:center"></nav><div class="info"><div id="stageSub"></div><div>每个模型拉它自己挂载的动作</div><div>数据来自后端 · 实时同步</div><div id="status">加载中…</div><div><a href="/characters">角色模型</a> · <a href="/">返回游戏</a></div></div></aside><section style="text-align:center;padding:0 1vw;height:100%"><div class="view" id="stage" style="height:100%"></div></section><aside class="side"><h3>动作</h3><div class="legend" id="mountSummary"></div><div class="modal-actions" id="stageActions"></div></aside></div></main>
+<div class="modal" id="modal"><div class="modal-box"><div class="modal-head"><div class="modal-title" id="modalTitle"></div><button class="modal-close" id="modalClose">关闭 ✕</button></div><div class="view modal-view" id="modalView"><div class="loading">模型加载中…</div></div><div class="rows" id="modalSub" style="margin-top:10px"></div><div class="modal-actions" id="modalActions"></div></div></div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import {
-  resolveApiBase,
-  CANONICAL_28_STATES,
-  MODEL_MOUNT_PLANS,
-  DEFAULT_HUMANOID_MOUNTS,
-  ACTION_PROP_SPECS,
-  createHeroTurntable,
-  createActionProp,
-  attachShootWeaponToHand,
-  detachShootWeapon,
-  bindAnimationsFromManifest,
-} from '/shared/world-core.js';
-
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
-const glbCache = new Map();
-const jsonCache = new Map();
-const loadGLB = u => { if (!glbCache.has(u)) glbCache.set(u, loader.loadAsync(u)); return glbCache.get(u); };
-const fetchJson = u => { if (!jsonCache.has(u)) jsonCache.set(u, fetch(u).then(r => r.ok ? r.json() : null).catch(() => null)); return jsonCache.get(u); };
-
-let mechaPromise = null;
-async function loadMecha() {
-  if (!mechaPromise) mechaPromise = (async () => {
-    const mod = await import('/sky/changfeng-sky.js');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const zone = await mod.mountSkyZone({ standalone: true, initialMode: 'ground' });
-        for (let i = 0; i < 30; i++) {
-          await new Promise(r => setTimeout(r, 400));
-          const m = zone.cloneMechaToScene(THREE, 2.45);
-          if (m) return m;
-        }
-      } catch (_e) { await new Promise(r => setTimeout(r, 500)); }
-    }
-    throw new Error('机甲加载失败');
-  })();
-  return mechaPromise;
-}
-
-const viewers = [];
-function makeViewer(el, char) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  el.appendChild(renderer.domElement);
-  const scene = new THREE.Scene();
-  const cam = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
-  scene.add(new THREE.HemisphereLight(0xe4eeff, 0x1a2030, 1.55));
-  const key = new THREE.DirectionalLight(0xfff5e4, 2.25); key.position.set(3.2, 5.2, 4.2); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x60a5fa, 1.25); rim.position.set(-4, 3.2, -3.5); scene.add(rim);
-  const holder = new THREE.Group();
-  scene.add(holder);
-
-  let mixer = null, currentAction = null, yaw = 0.42, drag = false, lx = 0, zoom = 1;
-  const ptrs = new Map(); let pinchD = 0;
-  let activeState = 'idle', rootObj = null, baseObjScale = 1, baseObjPos = new THREE.Vector3(), feetY = 0, targetH = 1.72, platR = 0.9, activeProp = null;
-
-  el.addEventListener('pointerdown', e => {
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    drag = true; lx = e.clientX; el.setPointerCapture(e.pointerId);
-    if (ptrs.size === 2) { const a = [...ptrs.values()]; pinchD = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
-  });
-  el.addEventListener('pointermove', e => {
-    if (!ptrs.has(e.pointerId)) return;
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size === 2) {
-      const a = [...ptrs.values()]; const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-      if (pinchD > 0) zoom = Math.min(3, Math.max(0.5, zoom * d / pinchD));
-      pinchD = d;
-    } else if (drag) { yaw += (e.clientX - lx) * 0.01; lx = e.clientX; }
-  });
-  const endPtr = e => { ptrs.delete(e.pointerId); if (!ptrs.size) drag = false; pinchD = 0; };
-  el.addEventListener('pointerup', endPtr); el.addEventListener('pointercancel', endPtr);
-  el.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.min(3, Math.max(0.5, zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0014)))); }, { passive: false });
-  el.addEventListener('dblclick', () => { zoom = zoom > 1.4 ? 1 : 2.1; });
-
-  const v = {
-    el, renderer, alive: true, resolved: new Map(), isCodeJsd: String(char.model_asset || '').startsWith('script:'),
-    playState(stateKey) {
-      activeState = stateKey;
-      // 1. 清理旧道具与旧手持武器
-      if (activeProp) { holder.remove(activeProp); activeProp = null; }
-      if (rootObj) {
-        detachShootWeapon(rootObj);
-        rootObj.scale.setScalar(baseObjScale);
-        rootObj.position.copy(baseObjPos);
-      }
-      // 2. 按动作生成并对齐第三方演示道具
-      const propCfg = ACTION_PROP_SPECS[stateKey];
-      let note = '左键拖拽同步旋转角色与底座 · 滚轮 / 双指缩放 · 双击切换近景';
-      if (propCfg && rootObj) {
-        const sc = propCfg.scale || 1;
-        rootObj.scale.setScalar(baseObjScale * sc);
-        const [ox, oy, oz] = propCfg.off || [0, 0, 0];
-        rootObj.position.set(
-          baseObjPos.x * sc + ox * targetH,
-          feetY + (baseObjPos.y - feetY) * sc + oy * targetH,
-          baseObjPos.z * sc + oz * targetH
-        );
-        activeProp = createActionProp(THREE, stateKey, targetH * sc, platR);
-        if (activeProp) {
-          activeProp.position.y = feetY;
-          holder.add(activeProp);
-        }
-        v.propDistMul = propCfg.dist || 1;
-        note = `道具演示：${propCfg.label}`;
-      } else {
-        v.propDistMul = 1;
-      }
-      // 3. 射击动作自动挂载手部骨骼武器（士兵枪 / 武士及其他弓箭）
-      const entry = v.resolved.get(stateKey);
-      if (stateKey === 'shoot' && rootObj && !v.isCodeJsd) {
-        const w = attachShootWeaponToHand(THREE, rootObj, {
-          roleCode: char.code,
-          weaponType: entry?.mount?.weapon_prop || '',
-        });
-        if (w) note += ` · 手骨挂件：${w.kind === 'gun' ? '步枪(右手骨 ' + w.bone + ')' : '弓箭(左手弓 ' + w.bone + ' + 右手箭)'}`;
-      }
-      const hintEl = document.getElementById('stageHint');
-      if (hintEl) hintEl.textContent = note;
-
-      // 4. 播放重定向后的骨骼动画（平滑淡入淡出）
-      if (entry && entry.clip && mixer) {
-        const next = mixer.clipAction(entry.clip);
-        const loop = entry.mount?.loop !== false;
-        next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-        next.clampWhenFinished = !loop;
-        next.setEffectiveTimeScale(Number(entry.mount?.speed_scale) || 1.0);
-        next.reset().setEffectiveWeight(1).fadeIn(0.22).play();
-        if (currentAction && currentAction !== next) currentAction.fadeOut(0.22);
-        currentAction = next;
-      }
-    },
-    tick(dt) {
-      if (!drag) yaw += dt * 0.36;
-      holder.rotation.y = yaw;
-      if (v.baseDist) cam.position.z = (v.baseDist * (v.propDistMul || 1)) / zoom;
-      if (mixer) mixer.update(dt);
-      if (v.mechaFx) v.mechaFx({ mode: activeState === 'fly' ? 'flight' : 'preview', time: performance.now() * 0.001, alive: true });
-      const w = el.clientWidth, h = el.clientHeight;
-      if (w && h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-      renderer.render(scene, cam);
-    }
-  };
-  viewers.push(v);
-
-  (async () => {
-    try {
-      let obj, nativeClips = [];
-      if (v.isCodeJsd) {
-        obj = await loadMecha();
-        v.mechaFx = obj.userData?.updateMechaFx || null;
-      } else {
-        const g = await loadGLB(char.model_asset);
-        obj = SkeletonUtils.clone(g.scene);
-        nativeClips = g.animations || [];
-      }
-      rootObj = obj;
-      holder.add(obj);
-      obj.updateMatrixWorld(true);
-
-      const box = new THREE.Box3(); const bv = new THREE.Vector3(); let bones = 0;
-      obj.traverse(o => { if (o.isBone) { o.getWorldPosition(bv); box.expandByPoint(bv); bones++; } });
-      if (!bones) {
-        obj.traverse(o => { if (o.isMesh && !o.userData?.isMechaFx) box.expandByObject(o); });
-        if (box.isEmpty()) box.setFromObject(obj, true);
-      } else {
-        box.min.y -= 0.05; box.max.y += 0.26; box.min.x -= 0.55; box.max.x += 0.55; box.min.z -= 0.32; box.max.z += 0.32;
-      }
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      targetH = Number(char.height_m) || size.y || 1.72;
-      baseObjScale = targetH / Math.max(size.y, 0.001);
-      obj.scale.setScalar(baseObjScale);
-      feetY = -targetH * 0.46;
-      baseObjPos.set(-center.x * baseObjScale, -box.min.y * baseObjScale + feetY, -center.z * baseObjScale);
-      obj.position.copy(baseObjPos);
-
-      const fitW = Math.max(size.x, size.z) * baseObjScale;
-      platR = Math.min(Math.max(fitW * 0.62, targetH * 0.38), targetH * 0.56);
-      v.turntable = createHeroTurntable(THREE, platR);
-      v.turntable.position.y = feetY - 0.004;
-      holder.add(v.turntable);
-
-      const fovRad = THREE.MathUtils.degToRad(cam.fov / 2);
-      const dist = Math.max(targetH / (2 * Math.tan(fovRad)), (platR * 2.2) / (2 * Math.tan(fovRad)) * 0.78) * 1.48;
-      v.baseDist = Math.max(dist, 1.8);
-      cam.position.set(0, targetH * 0.08, v.baseDist);
-      cam.lookAt(0, -targetH * 0.02, 0);
-
-      if (!v.isCodeJsd) {
-        mixer = new THREE.AnimationMixer(obj);
-        // 合并后端下发清单与 28 动作默认兜底清单（确保 28 动作全量可播，后端优先）
-        const backMounts = Array.isArray(char.animation_mounts) ? char.animation_mounts : [];
-        const backStates = new Set(backMounts.map(m => m.state));
-        const merged = [...backMounts, ...DEFAULT_HUMANOID_MOUNTS.filter(m => !backStates.has(m.state))];
-        const { resolved } = await bindAnimationsFromManifest(THREE, obj, merged, {
-          loadGLB, fetchJson, nativeClips, roleCode: char.code,
-        });
-        v.resolved = resolved;
-        v.playState('idle');
-      }
-      el.dispatchEvent(new Event('anims-ready'));
-      el.querySelector('.loading')?.remove();
-    } catch (e) {
-      const l = el.querySelector('.loading');
-      if (l) l.textContent = '模型加载失败：' + e.message;
-    }
-  })();
-  return v;
-}
-
-let last = performance.now();
-(function loop(now) {
-  requestAnimationFrame(loop);
-  const dt = Math.min((now - last) / 1000, 0.05); last = now;
-  for (const v of viewers) if (v.alive && v.el.offsetParent !== null) v.tick(dt);
-})(last);
-
-let chars = [], cur = 0, stageViewer = null;
-function render() {
-  document.getElementById('charCount').textContent = chars.length + ' 角色';
-  document.getElementById('tabs').innerHTML = chars.map((c, i) =>
-    `<button class="tab${i === cur ? ' active' : ''}" data-i="${i}" title="${esc(c.name)} (${esc(c.code)})">${esc(c.name)}</button>`
-  ).join('');
-  document.querySelectorAll('.tab').forEach(b => b.onclick = () => { cur = +b.dataset.i; render(); });
-  for (const v of viewers) { v.alive = false; v.renderer.dispose(); }
-  viewers.length = 0;
-
-  const c = chars[cur];
-  if (!c) return;
-  const isJsd = String(c.model_asset || '').startsWith('script:');
-  const badgeHtml = isJsd
-    ? '<span class="badge-type badge-jsd">JSD代码驱动</span>'
-    : '<span class="badge-type badge-glb">GLB骨骼挂载</span>';
-  const stage = document.getElementById('stage');
-  stage.innerHTML = '<div class="loading">模型与 28 动作库加载中…</div>';
-  document.getElementById('hudChar').innerHTML = `<b>${esc(c.name)}</b> · ${esc(c.code)}${badgeHtml}`;
-  document.getElementById('hudAnim').textContent = '状态：待机';
-  document.getElementById('stageSub').innerHTML = `<b>${esc(c.name)}</b> (${esc(c.code)})${badgeHtml}<br>身高 ${Number(c.height_m || 1.72).toFixed(2)}m`;
-  stageViewer = makeViewer(stage, c);
-
-  const box = document.getElementById('stageActions');
-  box.innerHTML = '';
-  const build = () => {
-    const planSet = new Set(MODEL_MOUNT_PLANS[c.code] || CANONICAL_28_STATES.map(s => s.state));
-    box.innerHTML = '';
-    let mountedPlan = 0, totalAvail = 0;
-    CANONICAL_28_STATES.forEach(st => {
-      const inPlan = planSet.has(st.state);
-      const playable = isJsd ? inPlan : stageViewer.resolved.has(st.state);
-      if (playable) totalAvail++;
-      if (inPlan && playable) mountedPlan++;
-      const b = document.createElement('button');
-      b.className = 'act' + (st.state === 'idle' && playable ? ' active' : '') + (inPlan ? '' : ' noplan');
-      b.textContent = st.label;
-      b.title = `${st.label} (${st.state}) · ${inPlan ? '规划挂载' : '通用扩展'}${ACTION_PROP_SPECS[st.state] ? ' · 含道具:' + ACTION_PROP_SPECS[st.state].label : ''}`;
-      b.disabled = !playable;
-      b.onclick = () => {
-        box.querySelectorAll('.act').forEach(x => x.classList.remove('active'));
-        b.classList.add('active');
-        document.getElementById('hudAnim').textContent = '状态：' + st.label;
-        stageViewer.playState(st.state);
-      };
-      box.appendChild(b);
-    });
-    document.getElementById('actCount').textContent = `${totalAvail} / ${CANONICAL_28_STATES.length}`;
-    document.getElementById('mountSummary').innerHTML = `动作库共 <b>28</b> 个 · ${esc(c.name)} 规划 <b>${planSet.size}</b> · 已就绪 <b>${mountedPlan}/${planSet.size}</b>`;
-  };
-  stage.addEventListener('anims-ready', build, { once: true });
-}
-
-try {
-  const base = resolveApiBase();
-  const [cr, mr] = await Promise.all([
-    fetch(`${base}/api/characters`, { cache: 'no-cache' }),
-    fetch(`${base}/api/models?category=living`, { cache: 'no-cache' }).catch(() => null),
-  ]);
-  const cd = await cr.json();
-  chars = cd.characters || [];
-  if (mr && mr.ok) {
-    const md = await mr.json();
-    const mm = new Map((md.living_models || []).map(m => [m.model_code, m]));
-    chars.forEach(c => {
-      const m = mm.get(c.code);
-      if (m?.animation_mounts?.length && !c.animation_mounts?.length) c.animation_mounts = m.animation_mounts;
-      if (m?.resource_manifest?.glb && !String(c.model_asset).startsWith('script:')) c.model_asset = m.resource_manifest.glb;
-    });
+import { bindAnimationsFromManifest, attachShootWeaponToHand, detachShootWeapon } from '/shared/world-core.js';
+const STATES=[['idle','待机','idle|stand'],['walk','走','walk'],['run','跑','run|running'],['sprint','冲刺','sprint|dash'],['jump','跳跃','jump'],['fall','下落','fall'],['land','落地','land'],['crouch','下蹲','crouch|sneak'],['roll','翻滚','roll|dodge'],['attack','挥剑','attack|slash|sword|punch|kick'],['attack2','连击','attack2|combo'],['block','格挡','block|guard'],['shoot','射击','shoot|aim'],['cast','施法','cast|spell|magic'],['hit','受击','hit|hurt'],['death','死亡','death|die'],['climb','攀爬','climb'],['ladder','爬梯','ladder'],['fly','飞行','fly|flight|takeoff|hover'],['swim','游泳','swim'],['ride','骑乘','ride|mount'],['sit','坐下','sit'],['meditate','打坐','meditate|pray'],['wave','挥手','wave|greet'],['dance','跳舞','dance'],['pickup','拾取','pickup|pick'],['push','推','push'],['door','开门','door']];
+// 每模型挂载规划（后端 animations 下发后以其为准，此为规划清单）
+const MOUNTS={
+ soldier:'idle walk run sprint jump fall land crouch roll attack attack2 block shoot hit death climb ladder swim pickup push door wave',
+ ranger:'idle walk run sprint jump fall land crouch roll attack attack2 block shoot hit death climb ladder meditate wave',
+ robert:'idle walk run jump fall land crouch hit death climb ladder swim ride sit wave dance pickup push door',
+ yuki:'idle walk run jump fall land crouch block cast hit death climb ladder sit meditate wave pickup door',
+ sky_flyer:'idle walk run jump fall land attack attack2 block shoot cast hit death fly',
+ runner_woman:'idle walk run sprint jump fall land crouch roll hit death climb ladder swim sit wave dance'};
+const mountsOf=c=>new Set((MOUNTS[c.code]||'idle walk run hit death').split(' '));
+const esc=s=>String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); const cache=new Map();
+function loadGLB(url){ if(!cache.has(url)) cache.set(url,loader.loadAsync(url)); return cache.get(url); }
+let mechaPromise=null;
+async function loadMecha(){
+ if(!mechaPromise) mechaPromise=(async()=>{
+  const mod=await import('/sky/changfeng-sky.js');
+  for(let attempt=0;attempt<3;attempt++){
+   try{
+    const zone=await mod.mountSkyZone({standalone:true,initialMode:'ground'});
+    for(let i=0;i<30;i++){ await new Promise(r=>setTimeout(r,400)); const m=zone.cloneMechaToScene(THREE,2.45); if(m) return m; }
+    throw new Error('机甲克隆为空');
+   }catch(e){ await new Promise(r=>setTimeout(r,600)); }
   }
-  document.getElementById('status').textContent = `后端正本已同步 · ${chars.length} 名角色`;
-  render();
-} catch (e) {
-  document.getElementById('status').textContent = '后端拉取失败：' + e.message;
+  throw new Error('机甲加载失败');
+ })();
+ return mechaPromise;
 }
+
+
+// 第三方道具：需要物品配合的动作，点击出道具、模型缩小适配（待挂载也出道具占位）
+const PROPS={
+ climb:{label:'攀爬墙',scale:0.68,off:[0,0.10,0.16],dist:1.28},
+ ladder:{label:'梯子',scale:0.68,off:[0,0.06,0.10],dist:1.28},
+ ride:{label:'马',scale:0.60,off:[0,0.70,0],dist:1.22},
+ sit:{label:'椅子',scale:0.72,off:[0,0.30,0.06],dist:1.08},
+ swim:{label:'水面',scale:0.78,off:[0,-0.06,0],dist:1.12},
+ meditate:{label:'坐垫',scale:0.80,off:[0,0.07,0],dist:1.05},
+ pickup:{label:'拾取物',scale:0.85,off:[0,0,-0.10],dist:1.05},
+ push:{label:'木箱',scale:0.82,off:[0,0,-0.16],dist:1.10},
+ door:{label:'门',scale:0.74,off:[0,0,0.14],dist:1.18},
+ shoot:{label:'靶子',scale:0.85,off:[-0.22,0,0],dist:1.12}};
+function makeProp(kind,H,R){
+ const g=new THREE.Group();
+ const stone=new THREE.MeshStandardMaterial({color:0x3a3f47,metalness:0.25,roughness:0.72});
+ const stone2=new THREE.MeshStandardMaterial({color:0x2e3239,metalness:0.3,roughness:0.66});
+ const wood=new THREE.MeshStandardMaterial({color:0x8a7156,metalness:0.05,roughness:0.8});
+ const wood2=new THREE.MeshStandardMaterial({color:0x6f5942,metalness:0.05,roughness:0.85});
+ const gold=new THREE.MeshStandardMaterial({color:0xc9a86a,metalness:0.9,roughness:0.32});
+ const cloth=new THREE.MeshStandardMaterial({color:0x4a5568,metalness:0.05,roughness:0.92});
+ const box=(w,h,d,m,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o;};
+ const cyl=(rt,rb,h,m,x=0,y=0,z=0,rx=0,ry=0,rz=0,seg=40)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o;};
+ if(kind==='climb'){
+  box(H*0.92,H*1.55,H*0.07,stone,0,H*0.78,-H*0.20);
+  box(H*0.98,H*0.05,H*0.10,stone2,0,H*1.58,-H*0.20);
+  const holdCols=[0xc9a86a,0x7d8aa0,0x9a7b6a,0x6e7f72];
+  for(let r=0;r<6;r++)for(let c=0;c<3;c++){
+   const m=new THREE.MeshStandardMaterial({color:holdCols[(r+c)%4],roughness:0.85});
+   const o=new THREE.Mesh(new THREE.SphereGeometry(H*0.032,16,12),m);
+   o.scale.set(1.25,0.75,0.6); o.position.set((c-1)*H*0.26+(r%2?H*0.09:-H*0.05),H*(0.24+r*0.23),-H*0.155); g.add(o); }
+ }else if(kind==='ladder'){
+  const w=H*0.30;
+  cyl(H*0.021,H*0.021,H*1.58,wood,-w/2,H*0.79,-H*0.16);
+  cyl(H*0.021,H*0.021,H*1.58,wood,w/2,H*0.79,-H*0.16);
+  for(let i=0;i<7;i++)cyl(H*0.016,H*0.016,w,wood2,0,H*(0.16+i*0.21),-H*0.16,0,0,Math.PI/2);
+  cyl(H*0.026,H*0.026,H*0.03,gold,-w/2,H*1.60,-H*0.16);
+  cyl(H*0.026,H*0.026,H*0.03,gold,w/2,H*1.60,-H*0.16);
+ }else if(kind==='ride'){
+  const coat=new THREE.MeshStandardMaterial({color:0x5b4a3d,roughness:0.82});
+  const darkM=new THREE.MeshStandardMaterial({color:0x33291f,roughness:0.9});
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(H*0.19,H*0.62,8,20),coat);
+  body.rotation.z=Math.PI/2; body.position.set(0,H*0.58,0); g.add(body);
+  const neck=box(H*0.34,H*0.17,H*0.15,coat,H*0.46,H*0.78,0,0,0,-0.72);
+  box(H*0.34,H*0.13,H*0.12,coat,H*0.66,H*0.90,0,0,0,-0.28);
+  box(H*0.30,H*0.05,H*0.045,darkM,H*0.40,H*0.88,0,0,0,-0.72);
+  for(const sx of[-1,1]){const ear=new THREE.Mesh(new THREE.ConeGeometry(H*0.028,H*0.09,10),coat);
+   ear.position.set(H*0.55,H*1.02,sx*H*0.045); g.add(ear);}
+  for(const lx of[-0.34,0.34])for(const lz of[-0.10,0.10]){
+   cyl(H*0.035,H*0.027,H*0.52,coat,H*lx,H*0.26,H*lz);
+   cyl(H*0.032,H*0.036,H*0.05,darkM,H*lx,H*0.025,H*lz); }
+  const tail=cyl(H*0.018,H*0.045,H*0.42,darkM,-H*0.55,H*0.52,0,0,0,0.5);
+  box(H*0.30,H*0.045,H*0.30,cloth,0,H*0.76,0);
+  box(H*0.24,H*0.05,H*0.24,wood2,0,H*0.80,0);
+  const strap=new THREE.Mesh(new THREE.TorusGeometry(H*0.20,H*0.012,8,40),darkM);
+  strap.rotation.y=Math.PI/2; strap.position.set(H*0.02,H*0.58,0); g.add(strap);
+ }else if(kind==='sit'){
+  box(H*0.46,H*0.045,H*0.44,wood,0,H*0.34,-H*0.04);
+  box(H*0.46,H*0.52,H*0.04,wood,0,H*0.62,-H*0.26);
+  box(H*0.38,H*0.07,H*0.02,wood2,0,H*0.78,-H*0.235);
+  for(const lx of[-0.19,0.19])for(const lz of[-0.22,0.14])
+   cyl(H*0.02,H*0.016,H*0.34,wood2,H*lx,H*0.17,H*lz);
+  box(H*0.40,H*0.03,H*0.36,cloth,0,H*0.375,-H*0.04);
+ }else if(kind==='swim'){
+  const water=new THREE.Mesh(new THREE.CircleGeometry(R*1.30,72),
+   new THREE.MeshStandardMaterial({color:0x2e6f9e,transparent:true,opacity:0.62,roughness:0.18,metalness:0.1,side:THREE.DoubleSide}));
+  water.rotation.x=-Math.PI/2; water.position.y=H*0.40; g.add(water);
+  for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(R*(0.42+i*0.30),H*0.006,8,72),
+   new THREE.MeshBasicMaterial({color:0x9fd4f2,transparent:true,opacity:0.55-i*0.13}));
+   ring.rotation.x=Math.PI/2; ring.position.y=H*0.405+i*0.002; g.add(ring);}
+ }else if(kind==='meditate'){
+  cyl(R*0.86,R*0.92,H*0.018,cloth,0,H*0.009,0,0,0,0,64);
+  cyl(H*0.24,H*0.27,H*0.09,new THREE.MeshStandardMaterial({color:0x746a5c,roughness:0.95}),0,H*0.06,0,0,0,0,48);
+  const trim=new THREE.Mesh(new THREE.TorusGeometry(H*0.255,H*0.008,8,56),gold);
+  trim.rotation.x=Math.PI/2; trim.position.y=H*0.105; g.add(trim);
+ }else if(kind==='pickup'){
+  box(H*0.20,H*0.20,H*0.20,wood,0,H*0.10,H*0.42,0,0.5,0);
+  box(H*0.215,H*0.035,H*0.215,wood2,0,H*0.20,H*0.42,0,0.5,0);
+  const orb=new THREE.Mesh(new THREE.SphereGeometry(H*0.055,24,18),
+   new THREE.MeshStandardMaterial({color:0xd8be8c,metalness:0.85,roughness:0.25,emissive:0x6b5322,emissiveIntensity:0.55}));
+  orb.position.set(0,H*0.30,H*0.42); g.add(orb);
+ }else if(kind==='push'){
+  box(H*0.52,H*0.52,H*0.52,wood,0,H*0.26,H*0.40);
+  for(const a of[-0.24,0.24]){box(H*0.54,H*0.055,H*0.54,wood2,0,H*(0.26+a),H*0.40);}
+  box(H*0.055,H*0.54,H*0.54,wood2,0,H*0.26,H*0.40);
+ }else if(kind==='door'){
+  box(H*0.08,H*1.42,H*0.09,stone2,-H*0.34,H*0.71,-H*0.18);
+  box(H*0.08,H*1.42,H*0.09,stone2,H*0.34,H*0.71,-H*0.18);
+  box(H*0.76,H*0.08,H*0.09,stone2,0,H*1.44,-H*0.18);
+  const panel=box(H*0.58,H*1.34,H*0.035,wood,-H*0.10,H*0.67,-H*0.24,0,0.62,0);
+  box(H*0.44,H*0.50,H*0.02,wood2,-H*0.10,H*0.98,-H*0.215,0,0.62,0);
+  const knob=new THREE.Mesh(new THREE.SphereGeometry(H*0.032,18,14),gold);
+  knob.position.set(H*0.13,H*0.68,-H*0.10); g.add(knob);
+ }else if(kind==='shoot'){
+  cyl(H*0.022,H*0.028,H*0.78,stone2,H*0.52,H*0.39,H*0.10);
+  box(H*0.30,H*0.04,H*0.22,stone2,H*0.52,H*0.02,H*0.10);
+  const cols=[0xf5f5f7,0x2c2c2e,0x2997ff,0xf5f5f7,0xc0392b];
+  cols.forEach((col,i)=>{const disc=new THREE.Mesh(new THREE.CircleGeometry(H*(0.30-i*0.055),48),
+   new THREE.MeshStandardMaterial({color:col,roughness:0.7,side:THREE.DoubleSide}));
+   disc.position.set(H*0.52,H*0.86,H*0.10+i*0.004); g.add(disc);});
+ }
+ return g;
+}
+function makeTurntable(r){
+ // 英雄联盟/王者荣耀选英雄转盘：双层金属台面+香槟金包边+符文环（无光柱光晕遮罩）
+ const g=new THREE.Group();
+ const gold=new THREE.MeshStandardMaterial({color:0xc9a86a,metalness:0.95,roughness:0.28});
+ const dark=new THREE.MeshStandardMaterial({color:0x1e2126,metalness:0.85,roughness:0.38});
+ const dark2=new THREE.MeshStandardMaterial({color:0x2b2f36,metalness:0.8,roughness:0.32});
+ // 下层台面（大）
+ const h1=r*0.07;
+ const base=new THREE.Mesh(new THREE.CylinderGeometry(r*1.08,r*1.14,h1,96),dark);
+ base.position.y=-h1*1.5; g.add(base);
+ const baseTrim=new THREE.Mesh(new THREE.TorusGeometry(r*1.1,r*0.012,10,128),gold);
+ baseTrim.rotation.x=Math.PI/2; baseTrim.position.y=-h1; g.add(baseTrim);
+ // 上层台面（小，人物站立面 y=0）
+ const h2=r*0.06;
+ const topDisc=new THREE.Mesh(new THREE.CylinderGeometry(r,r*1.03,h2,96),dark2);
+ topDisc.position.y=-h2/2; g.add(topDisc);
+ const topTrim=new THREE.Mesh(new THREE.TorusGeometry(r*0.995,r*0.014,10,128),gold);
+ topTrim.rotation.x=Math.PI/2; topTrim.position.y=0; g.add(topTrim);
+ const innerTrim=new THREE.Mesh(new THREE.TorusGeometry(r*0.62,r*0.006,8,96),gold);
+ innerTrim.rotation.x=Math.PI/2; innerTrim.position.y=0.002; g.add(innerTrim);
+ // 符文环（canvas 绘制符文刻度，克制发光）
+ const rc=document.createElement('canvas'); rc.width=rc.height=512;
+ const rx=rc.getContext('2d'); rx.translate(256,256);
+ rx.strokeStyle='rgba(216,190,140,0.9)'; rx.lineWidth=2;
+ rx.beginPath(); rx.arc(0,0,238,0,Math.PI*2); rx.stroke();
+ rx.beginPath(); rx.arc(0,0,196,0,Math.PI*2); rx.stroke();
+ rx.fillStyle='rgba(232,210,160,0.95)'; rx.font='bold 26px serif'; rx.textAlign='center'; rx.textBaseline='middle';
+ const runes='ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
+ for(let i=0;i<24;i++){ const a=i/24*Math.PI*2; rx.save(); rx.rotate(a); rx.translate(0,-217); rx.fillText(runes[i],0,0); rx.restore(); }
+ const runeTex=new THREE.CanvasTexture(rc); runeTex.anisotropy=4;
+ const runeRing=new THREE.Mesh(new THREE.CircleGeometry(r*0.97,96),
+  new THREE.MeshBasicMaterial({map:runeTex,transparent:true,opacity:0.85,depthWrite:false}));
+ runeRing.rotation.x=-Math.PI/2; runeRing.position.y=0.003; g.add(runeRing);
+ // 柔和地面阴影
+ const c=document.createElement('canvas'); c.width=c.height=256;
+ const x=c.getContext('2d'), gr=x.createRadialGradient(128,128,10,128,128,128);
+ gr.addColorStop(0,'rgba(0,0,0,0.45)'); gr.addColorStop(0.62,'rgba(0,0,0,0.22)'); gr.addColorStop(1,'rgba(0,0,0,0)');
+ x.fillStyle=gr; x.fillRect(0,0,256,256);
+ const shadow=new THREE.Mesh(new THREE.CircleGeometry(r*1.34,64),
+  new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
+ shadow.rotation.x=-Math.PI/2; shadow.position.y=-h1*2-0.002; g.add(shadow);
+ return g;
+}
+const viewers=[];
+function makeViewer(el,char,state){
+ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2)); el.appendChild(renderer.domElement);
+ const scene=new THREE.Scene(); const cam=new THREE.PerspectiveCamera(38,1,0.1,100);
+ scene.add(new THREE.HemisphereLight(0xdfeaff,0x22304a,1.6));
+ const key=new THREE.DirectionalLight(0xffffff,2.2); key.position.set(3,5,4); scene.add(key);
+ const rim=new THREE.DirectionalLight(0x7dd3fc,1.2); rim.position.set(-4,3,-3); scene.add(rim);
+ const holder=new THREE.Group(); scene.add(holder);
+ let mixer=null,yaw=0.5,drag=false,lx=0,zoom=1; const ptrs=new Map(); let pinchD=0;
+ el.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});drag=true;lx=e.clientX;el.setPointerCapture(e.pointerId);
+  if(ptrs.size===2){const a=[...ptrs.values()];pinchD=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);}});
+ el.addEventListener('pointermove',e=>{ if(!ptrs.has(e.pointerId))return; ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const a=[...ptrs.values()];const d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+   if(pinchD>0) zoom=Math.min(3,Math.max(0.45,zoom*d/pinchD)); pinchD=d;}
+  else if(drag){yaw+=(e.clientX-lx)*0.01;lx=e.clientX;} });
+ const endPtr=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)drag=false;pinchD=0;};
+ el.addEventListener('pointerup',endPtr); el.addEventListener('pointercancel',endPtr);
+ el.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(3,Math.max(0.45,zoom*Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015))));},{passive:false});
+ el.addEventListener('contextmenu',e=>e.preventDefault());
+ el.addEventListener('dblclick',()=>{zoom=zoom>1.4?1:2.2;});
+ const v={el,renderer,alive:true,tick(dt){
+  if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw;
+  if(v.propCur&&v.obj){ const k=1-Math.exp(-dt*7),c=v.propCur,t=v.propTarget;
+   c.scale+=(t.scale-c.scale)*k; c.dist+=(t.dist-c.dist)*k; c.off.lerp(t.off,k);
+   v.obj.scale.setScalar(v.objBaseScale*c.scale);
+   v.obj.position.copy(v.objBasePos).multiplyScalar(c.scale).add(c.off);
+   v.obj.position.y+=v.feetY*(1-c.scale); // 缩小时脚底仍落在转盘面/道具基准
+   if(v.rootBase)v.rootTarget={x:v.rootBase.x+c.off.x,z:v.rootBase.z+c.off.z}; }
+  if(v.baseDist) cam.position.z=v.baseDist*(v.propCur?v.propCur.dist:1)/zoom;
+  if(mixer)mixer.update(dt);
+  if(v.rootBone&&v.rootTarget){ v.obj.updateMatrixWorld(true);
+   const rp=v.rootBone.getWorldPosition(v._rp||(v._rp=new THREE.Vector3())); holder.worldToLocal(rp);
+   v.obj.position.x-=(rp.x-v.rootTarget.x); v.obj.position.z-=(rp.z-v.rootTarget.z); }
+  if(v.mechaFx)v.mechaFx({mode:v.mechaMode||(state[0]==='fly'?'flight':'preview'),time:performance.now()*0.001,alive:true});
+  const w=el.clientWidth,h=el.clientHeight;
+  if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  renderer.render(scene,cam); }};
+ viewers.push(v);
+ (async()=>{
+  try{
+   let obj,anims=[];
+   if(String(char.model_asset).startsWith('script:')){ obj=await loadMecha(); v.mechaFx=obj.userData?.updateMechaFx||null; }
+   else{ const g=await loadGLB(char.model_asset); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
+   holder.add(obj); obj.updateMatrixWorld(true);
+   const box=new THREE.Box3(); const bv=new THREE.Vector3(); let bones=0; const bonePts=[];
+   obj.traverse(o=>{ if(o.isBone){ o.getWorldPosition(bv); box.expandByPoint(bv); bonePts.push(bv.clone()); bones++;
+     if(!v.rootBone&&/hips|pelvis|root/i.test(o.name))v.rootBone=o; } });
+   if(!v.rootBone)obj.traverse(o=>{ if(!v.rootBone&&o.isBone)v.rootBone=o; });
+   if(!bones){ obj.traverse(o=>{if(o.isMesh&&!o.userData?.isMechaFx)box.expandByObject(o);}); if(box.isEmpty())box.setFromObject(obj,true); }
+   else { box.min.y-=0.05; box.max.y+=0.28; box.min.x-=0.62; box.max.x+=0.62; box.min.z-=0.35; box.max.z+=0.35; }
+   const size=box.getSize(new THREE.Vector3()); const center=box.getCenter(new THREE.Vector3());
+   const targetH=char.height_m||size.y; const s=targetH/Math.max(size.y,0.001); obj.scale.setScalar(s);
+   // 脚底中心对转盘圆心：取最低一层骨骼(脚/踝)平均 x/z 为落位中心，无骨骼用包围盒中心
+   let cx=center.x,cz=center.z;
+   if(bonePts.length){ const minY=Math.min(...bonePts.map(q=>q.y));
+     const feet=bonePts.filter(q=>q.y<minY+Math.max(size.y*0.12,0.08));
+     if(feet.length){ cx=feet.reduce((a,q)=>a+q.x,0)/feet.length; cz=feet.reduce((a,q)=>a+q.z,0)/feet.length; } }
+   obj.position.set(-cx*s,-center.y*s,-cz*s); v.obj=obj;
+   // 记录根骨骼初始落位，播放动作时锁定 x/z 不偏离圆心
+   if(v.rootBone){ obj.updateMatrixWorld(true);
+     const rp=v.rootBone.getWorldPosition(new THREE.Vector3()); holder.worldToLocal(rp);
+     v.rootTarget={x:rp.x,z:rp.z}; }
+   const fitW=Math.max(size.x,size.z)*s;
+   const dist=Math.max(targetH/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2))),fitW/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))*0.8)*1.56;
+   v.baseDist=Math.max(dist,1.6); cam.position.set(0,0,v.baseDist); cam.lookAt(0,0,0);
+   const feetY=(box.min.y-center.y)*s+(bones?0.05*s:0);
+   const platR=Math.min(Math.max(fitW*0.62,targetH*0.34),targetH*0.52);
+   v.turntable=makeTurntable(platR); v.turntable.position.set(0,feetY-0.002,0); holder.add(v.turntable);
+   v.objBaseScale=s; v.objBasePos=obj.position.clone(); v.feetY=feetY; v.targetH=targetH; v.platR=platR;
+   if(v.rootTarget)v.rootBase={...v.rootTarget};
+   v.propCur={scale:1,dist:1,off:new THREE.Vector3()};
+   v.propTarget={scale:1,dist:1,off:new THREE.Vector3()};
+   v.setProp=kind=>{ if(v.propObj){holder.remove(v.propObj);v.propObj=null;}
+     const cfg=PROPS[kind];
+     if(!cfg){ v.propTarget={scale:1,dist:1,off:new THREE.Vector3()}; return null; }
+     v.propObj=makeProp(kind,targetH,platR); v.propObj.position.set(0,feetY,0); holder.add(v.propObj);
+     v.propTarget={scale:cfg.scale,dist:cfg.dist,
+       off:new THREE.Vector3(cfg.off[0]*targetH,feetY+cfg.off[1]*targetH-feetY,cfg.off[2]*targetH)};
+     // off.y 以脚底为基准：cfg.off[1] 为相对脚底的抬升（targetH 倍数）
+     v.propTarget.off.y=cfg.off[1]*targetH;
+     return cfg; };
+   v.resolved=new Map();
+   if(Array.isArray(char.animation_mounts)&&char.animation_mounts.length&&!String(char.model_asset).startsWith('script:')){
+     try{ const r=await bindAnimationsFromManifest(THREE,obj,char.animation_mounts,{loadGLB,nativeClips:anims,urlPrefix:'/',fetchJson:async u=>(await fetch(u)).json()});
+       v.resolved=r.resolved; }catch(e){}
+   }
+   const re=new RegExp(state[2],'i'); const clip=(v.resolved.get(state[0])||{}).clip||anims.find(a=>re.test(a.name));
+   const tag=el.closest('.card')?.querySelector('.tag');
+   if(clip){ mixer=new THREE.AnimationMixer(obj); mixer.clipAction(clip).play();
+     if(tag)tag.textContent='已挂载 · 播放中 '+clip.name; }
+   else if(String(char.model_asset).startsWith('script:')){
+     const mounted=(char.animations||[]).some(a=>re.test(String(a).replace(/^mecha:/,'')));
+     if(tag){tag.textContent=mounted?'已挂载 · 机甲引擎动作':'待挂载'; if(!mounted)tag.classList.add('wait');}
+   } else if(tag) { tag.textContent='待开发移植挂载'; tag.classList.add('wait'); }
+   v.anims=anims; v.play=clip=>{ if(!clip)return; if(!mixer)mixer=new THREE.AnimationMixer(obj); mixer.stopAllAction(); mixer.clipAction(clip).reset().play(); }; el.dispatchEvent(new Event('anims-ready')); el.querySelector('.loading')?.remove();
+  }catch(e){ const l=el.querySelector('.loading'); if(l)l.textContent='模型加载失败：'+e.message; }
+ })();
+ return v;
+}
+let last=performance.now();
+(function loop(now){ requestAnimationFrame(loop); const dt=Math.min((now-last)/1000,0.05); last=now;
+ for(const v of viewers) if(v.alive&&v.el.offsetParent!==null) v.tick(dt); })(last);
+let chars=[],cur=0,stageViewer=null;
+function render(){
+ document.getElementById('tabs').innerHTML=chars.map((c,i)=>'<button class="tab'+(i===cur?' active':'')+'" data-i="'+i+'">'+esc(c.name)+'</button>').join('');
+ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=+b.dataset.i;render();});
+ for(const v of viewers){v.alive=false;v.renderer.dispose();} viewers.length=0;
+ const c=chars[cur];
+ const stage=document.getElementById('stage');
+ stage.innerHTML='<div class="loading">模型加载中…</div>';
+ document.getElementById('stageSub').innerHTML='<b>'+esc(c.name)+'</b><br>'+esc(c.code)+'<br>点右侧动作，中间播放';
+ stageViewer=makeViewer(stage,c,STATES[0]);
+ const box=document.getElementById('stageActions'); box.innerHTML='';
+ const build=()=>{
+  const clips=(stageViewer&&stageViewer.anims)||[]; box.innerHTML='';
+  const plan=mountsOf(c); let real=0;
+  STATES.forEach(st=>{
+   const re=new RegExp(st[2],'i');
+   const clip=((stageViewer&&stageViewer.resolved&&stageViewer.resolved.get(st[0]))||{}).clip||(st[0]==='attack'?clips.find(a=>re.test(a.name)&&!/attack2|combo/i.test(a.name)):clips.find(a=>re.test(a.name)));
+   const mecha=(c.animations||[]).some(a=>re.test(String(a).replace(/^mecha:/,'')));
+   const mounted=!!clip||mecha; if(mounted)real++;
+   const planned=plan.has(st[0]);
+   const b=document.createElement('button');
+   b.className='act'+(planned?' plan':' noplan');
+   b.innerHTML=esc(st[1])+'<span class="st">'+(mounted?'已挂载':planned?'待挂载':'未规划')+'</span>';
+   b.title=st[0];
+   b.disabled=!clip&&!mecha&&!PROPS[st[0]];
+   if(st[0]==='idle'&&mounted)b.classList.add('active');
+   b.onclick=()=>{box.querySelectorAll('.act').forEach(x=>x.classList.remove('active'));b.classList.add('active');
+     const cfg=stageViewer&&stageViewer.setProp?stageViewer.setProp(st[0]):null;
+     let note=stage.querySelector('.prop-note');
+     if(cfg){ if(!note){note=document.createElement('div');note.className='prop-note';stage.appendChild(note);}
+       note.textContent=cfg.label+'道具 · 模型缩小适配'+(mounted?'':' · 待挂载占位'); }
+     else if(note)note.remove();
+     if(stageViewer&&stageViewer.obj){ if(st[0]==='shoot')attachShootWeaponToHand(THREE,stageViewer.obj,{roleCode:c.code}); else detachShootWeapon(stageViewer.obj); }
+     if(clip&&stageViewer&&stageViewer.play)stageViewer.play(clip);
+     else if(!mounted&&stageViewer&&stageViewer.play){ const idle=clips.find(a=>/idle|stand/i.test(a.name)); if(idle)stageViewer.play(idle); }
+     else if(mecha&&stageViewer)stageViewer.mechaMode=st[0]==='fly'?'flight':'preview';};
+   box.appendChild(b);
+  });
+  document.getElementById('mountSummary').innerHTML='动作库共 '+STATES.length+' 个<br>'+esc(c.name)+' 规划挂载 '+plan.size+' · 已挂载 '+real+' · 待挂载 '+(plan.size-real);
+  clips.forEach(a=>{ if(STATES.some(st=>new RegExp(st[2],'i').test(a.name)))return;
+   const b=document.createElement('button'); b.className='act plan'; b.textContent=a.name;
+   b.onclick=()=>{box.querySelectorAll('.act').forEach(x=>x.classList.remove('active'));b.classList.add('active');
+     if(stageViewer&&stageViewer.setProp)stageViewer.setProp(null);
+     stage.querySelector('.prop-note')?.remove();
+     if(stageViewer&&stageViewer.play)stageViewer.play(a);};
+   box.appendChild(b); });
+ };
+ if(stageViewer&&stageViewer.anims)build(); else stage.addEventListener('anims-ready',build,{once:true});
+}
+try{
+ const [cr,mr]=await Promise.all([
+  fetch('https://api.game.jpedu.asia/api/characters',{cache:'no-cache'}),
+  fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'}).catch(()=>null)]);
+ const cd=await cr.json(); chars=cd.characters||[];
+ if(mr&&mr.ok){ const md=await mr.json();
+  const mm=new Map((md.living_models||[]).map(m=>[m.model_code,m]));
+  chars.forEach(c=>{ const m=mm.get(c.code);
+   if(m&&m.animations&&m.animations.length)c.animations=m.animations;
+   if(m&&m.animation_mounts&&m.animation_mounts.length&&!(c.animation_mounts&&c.animation_mounts.length))c.animation_mounts=m.animation_mounts;
+   if(m&&m.resource_manifest&&m.resource_manifest.glb&&!String(c.model_asset).startsWith('script:'))c.model_asset=m.resource_manifest.glb; });
+  (md.living_models||[]).filter(m=>m.sub_type==='animal'&&m.resource_manifest&&m.resource_manifest.glb)
+   .forEach(m=>chars.push({code:m.model_code,name:m.name,model_asset:m.resource_manifest.glb,animations:m.animations||[],height_m:m.height_m}));
+ }
+  document.getElementById('status').textContent='后端角色 '+chars.length+' 个';
+ render();
+}catch(e){ document.getElementById('status').textContent='后端拉取失败：'+e.message; }
 </script></body></html>

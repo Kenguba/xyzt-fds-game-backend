@@ -112,7 +112,7 @@ INSERT INTO model_animation_mounts (model_code, state, anim_code, mount_type, pr
   ('ranger','meditate','anim_meditate','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('ranger','wave','anim_wave','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
 
-  -- 3. robert 农民（生活 18 态，polyfork_tpose_to_apose）
+  -- 3. robert 农民（生活 19 态含骑乘，polyfork_tpose_to_apose）
   ('robert','idle','anim_idle','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','walk','anim_walk','skeletal_glb',10,0.980,'polyfork_tpose_to_apose','',TRUE),
   ('robert','run','anim_run','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
@@ -125,6 +125,7 @@ INSERT INTO model_animation_mounts (model_code, state, anim_code, mount_type, pr
   ('robert','climb','anim_climb','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','ladder','anim_ladder','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','swim','anim_swim','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
+  ('robert','ride','anim_ride','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','sit','anim_sit','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','wave','anim_wave','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
   ('robert','dance','anim_dance','skeletal_glb',10,1.000,'polyfork_tpose_to_apose','',TRUE),
