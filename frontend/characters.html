@@ -84,20 +84,28 @@ function makeViewer(el,m){
    let obj,anims=[];
    if(m.model_code==='sky_flyer'){ obj=await loadMecha();
      const fx=new THREE.Group(); fx.name='MechaFlightFx';
-     const glow=(c,o)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false});
-     const core=new THREE.Mesh(new THREE.SphereGeometry(0.16,24,24),glow(0x66d9ff,0.85)); core.position.set(0,1.55,0.34); fx.add(core);
-     const halo=new THREE.Mesh(new THREE.TorusGeometry(0.26,0.035,12,40),glow(0x33bbff,0.7)); halo.position.copy(core.position); fx.add(halo);
-     for(const sx of [-0.42,0.42]){
-       const outer=new THREE.Mesh(new THREE.ConeGeometry(0.20,1.15,24,1,true),glow(0x2288ff,0.45));
-       outer.position.set(sx,0.95,-0.30); outer.rotation.x=Math.PI; fx.add(outer);
-       const inner=new THREE.Mesh(new THREE.ConeGeometry(0.11,0.85,24,1,true),glow(0xbfefff,0.8));
-       inner.position.set(sx,1.02,-0.30); inner.rotation.x=Math.PI; fx.add(inner);
-       const nozzle=new THREE.Mesh(new THREE.SphereGeometry(0.13,20,20),glow(0x99e6ff,0.9));
-       nozzle.position.set(sx,1.52,-0.30); fx.add(nozzle);
+     const coreMat=new THREE.MeshBasicMaterial({color:0xeafdff,transparent:true,opacity:0.96,blending:THREE.AdditiveBlending,depthWrite:false});
+     const outerMat=new THREE.MeshBasicMaterial({color:0x29b6ff,transparent:true,opacity:0.68,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+     const ringMat=new THREE.MeshBasicMaterial({color:0x7ae8ff,transparent:true,opacity:0.76,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+     const trailMat=new THREE.MeshBasicMaterial({color:0x5ce1ff,transparent:true,opacity:0.46,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+     const cone=(r,l)=>{const g=new THREE.ConeGeometry(r,l,12,1,true);g.translate(0,-l/2,0);g.rotateX(-Math.PI*0.5);return g;};
+     for(const sx of [-1,1]){
+       const tg=new THREE.Group(); tg.position.set(sx*0.22,1.48,-0.34); tg.rotation.set(-0.28,sx*0.05,0);
+       tg.add(new THREE.Mesh(new THREE.SphereGeometry(0.125,10,8),coreMat));
+       tg.add(new THREE.Mesh(cone(0.095,1.25),coreMat));
+       tg.add(new THREE.Mesh(cone(0.18,1.85),outerMat));
+       const r1=new THREE.Mesh(new THREE.TorusGeometry(0.12,0.018,8,16),ringMat); r1.position.z=-0.34; tg.add(r1);
+       const r2=r1.clone(); r2.position.z=-0.74; r2.scale.setScalar(0.76); tg.add(r2);
+       fx.add(tg);
      }
-     for(const sx of [-1.15,1.15]){
-       const trail=new THREE.Mesh(new THREE.ConeGeometry(0.05,1.5,12,1,true),glow(0x55ccff,0.35));
-       trail.position.set(sx,1.15,-0.55); trail.rotation.x=Math.PI/2.4; fx.add(trail);
+     for(const [vx,vy,vz] of [[-0.46,1.72,-0.24],[0.46,1.72,-0.24],[-0.34,1.08,-0.26],[0.34,1.08,-0.26]]){
+       const vm=new THREE.Mesh(cone(0.055,0.52),outerMat); vm.position.set(vx,vy,vz); vm.rotation.set(-0.35,vx<0?-0.18:0.18,0); fx.add(vm);
+     }
+     const coreGlow=new THREE.Mesh(new THREE.SphereGeometry(0.145,12,10),coreMat); coreGlow.position.set(0,1.64,-0.28); fx.add(coreGlow);
+     const coreHalo=new THREE.Mesh(new THREE.TorusGeometry(0.22,0.022,8,24),ringMat); coreHalo.position.set(0,1.64,-0.29); fx.add(coreHalo);
+     const chestCore=new THREE.Mesh(new THREE.SphereGeometry(0.095,10,8),coreMat); chestCore.position.set(0,1.62,0.24); fx.add(chestCore);
+     for(const [wx,wy] of [[-1.36,1.84],[1.36,1.84],[-1.22,1.36],[1.22,1.36],[-0.22,1.48],[0.22,1.48]]){
+       const tr=new THREE.Mesh(cone(0.068,2.35),trailMat); tr.position.set(wx,wy,-0.24); fx.add(tr);
      }
      obj.add(fx); v.fx=fx;
    }
