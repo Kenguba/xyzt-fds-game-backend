@@ -87,10 +87,10 @@ function makeViewer(el,m){
      const coreMat=new THREE.MeshBasicMaterial({color:0xeafdff,transparent:true,opacity:0.96,blending:THREE.AdditiveBlending,depthWrite:false});
      const outerMat=new THREE.MeshBasicMaterial({color:0x29b6ff,transparent:true,opacity:0.68,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
      const ringMat=new THREE.MeshBasicMaterial({color:0x7ae8ff,transparent:true,opacity:0.76,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
-     const trailMat=new THREE.MeshBasicMaterial({color:0x5ce1ff,transparent:true,opacity:0.46,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+     const trailMat=new THREE.MeshBasicMaterial({color:0x5ce1ff,transparent:true,opacity:0.18,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
      const cone=(r,l)=>{const g=new THREE.ConeGeometry(r,l,12,1,true);g.translate(0,-l/2,0);g.rotateX(-Math.PI*0.5);return g;};
      for(const sx of [-1,1]){
-       const tg=new THREE.Group(); tg.position.set(sx*0.22,1.48,-0.34); tg.rotation.set(-0.28,sx*0.05,0);
+       const tg=new THREE.Group(); tg.position.set(sx*0.22,1.48,-0.34); tg.rotation.set(-0.28,sx*0.05,0); tg.scale.set(0.75,0.75,0.38);
        tg.add(new THREE.Mesh(new THREE.SphereGeometry(0.125,10,8),coreMat));
        tg.add(new THREE.Mesh(cone(0.095,1.25),coreMat));
        tg.add(new THREE.Mesh(cone(0.18,1.85),outerMat));
@@ -105,7 +105,7 @@ function makeViewer(el,m){
      const coreHalo=new THREE.Mesh(new THREE.TorusGeometry(0.22,0.022,8,24),ringMat); coreHalo.position.set(0,1.64,-0.29); fx.add(coreHalo);
      const chestCore=new THREE.Mesh(new THREE.SphereGeometry(0.095,10,8),coreMat); chestCore.position.set(0,1.62,0.24); fx.add(chestCore);
      for(const [wx,wy] of [[-1.36,1.84],[1.36,1.84],[-1.22,1.36],[1.22,1.36],[-0.22,1.48],[0.22,1.48]]){
-       const tr=new THREE.Mesh(cone(0.068,2.35),trailMat); tr.position.set(wx,wy,-0.24); fx.add(tr);
+       const tr=new THREE.Mesh(cone(0.068,2.35),trailMat); tr.position.set(wx,wy,-0.24); tr.scale.z=0.35; fx.add(tr);
      }
      obj.add(fx); v.fx=fx;
    }
