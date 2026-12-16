@@ -1,0 +1,240 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>
+<title>服务器真实模型地图</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font-family:system-ui}
+#city-canvas-host{position:fixed;inset:0;z-index:2;pointer-events:auto}
+#bar{position:fixed;top:0;left:0;right:0;z-index:8;padding:10px 12px;background:rgba(10,17,32,.92);color:#e8eefc;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#bar .meta{flex:1;min-width:220px}
+#bar span{color:#9db4dd;font-size:13px}
+#btnFlight{border:1px solid rgba(255,224,160,.55);background:rgba(24,45,69,.92);color:#ffe0a0;padding:7px 14px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+#btnFlight.active{background:#ffe0a0;color:#122033}
+#info{position:fixed;left:12px;right:12px;bottom:12px;z-index:8;pointer-events:none;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}
+#legend{position:fixed;right:12px;bottom:78px;z-index:8;pointer-events:none;display:none;max-width:52vw;background:rgba(10,17,32,.88);color:#e8eefc;border-radius:12px;padding:8px 11px;font-size:12px;line-height:1.65}
+#legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}</style>
+<div id=bar>
+ <div class=meta><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
+ <span>InstancedMesh 批渲染 · TerrainV1 精确地形 · 1:1 长风脚本区联动 · 拖动旋转，双指缩放，点建筑看详情</span></div>
+ <button id=btnFlight type=button>☁️ 云海飞行 (长风)</button>
+</div>
+<div id=legend></div>
+<div id=info>点任意建筑看 id / template_id / 坐标</div>
+<script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type=module>
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  resolveApiBase, ApiClient, CanonicalBackendMap, ScriptZoneManager, buildingDims
+} from '/shared/world-core.js';
+
+const st = document.getElementById('st');
+const info = document.getElementById('info');
+const legend = document.getElementById('legend');
+const btnFlight = document.getElementById('btnFlight');
+
+const scene = new THREE.Scene();
+scene.background = null;
+scene.fog = new THREE.Fog(0x9fc5e8, 1100, 2900);
+
+const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1.5, 3200);
+cam.position.set(40, 260, 440);
+
+const ren = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: true,
+  premultipliedAlpha: true,
+  logarithmicDepthBuffer: true,
+});
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.setClearColor(0x000000, 0);
+ren.domElement.style.cssText = 'position:fixed;inset:0;z-index:2;width:100%;height:100%;';
+document.body.appendChild(ren.domElement);
+
+const ctl = new OrbitControls(cam, ren.domElement);
+ctl.enableDamping = true;
+ctl.maxPolarAngle = Math.PI * 0.49;
+ctl.minDistance = 15;
+ctl.maxDistance = 2200;
+ctl.target.set(40, 0, -8);
+
+scene.add(new THREE.HemisphereLight(0xfff5e6, 0x557755, 1.18));
+const sun = new THREE.DirectionalLight(0xffe8c8, 2.25);
+sun.position.set(-280, 420, -440); // aligned with Changfeng warm sun (-0.51, 0.368, -0.793)
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(2600, 1800),
+  new THREE.MeshStandardMaterial({color: 0x6f9e5f})
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(-40, -0.35, -10);
+scene.add(ground);
+
+const apiClient = new ApiClient(resolveApiBase(), {
+  prefix: 'map',
+  onStatus: (msg) => { st.textContent = msg; },
+});
+
+const skyManager = new ScriptZoneManager({
+  THREE, scene, cam, ren, ctl, apiClient,
+  onModeChange: (m) => {
+    const isFlight = m === 'flight';
+    btnFlight.classList.toggle('active', isFlight);
+    btnFlight.textContent = isFlight ? '🏙️ 返回地面视角' : '☁️ 云海飞行 (长风)';
+    ren.domElement.style.pointerEvents = isFlight ? 'none' : 'auto';
+    ctl.enabled = !isFlight;
+    if (isFlight) {
+      scene.background = new THREE.Color(0x9dc4e4);
+      ren.setClearColor(0x9dc4e4, 1);
+    } else {
+      scene.background = null;
+      ren.setClearColor(0x000000, 0);
+    }
+  },
+});
+window.__scriptZones = skyManager.instances;
+window.__skyManager = skyManager;
+
+const worldMap = new CanonicalBackendMap({
+  THREE, scene, renderer: ren, apiClient, mergeGeometries, GLTFLoader, MeshoptDecoder,
+  onProgress: (msg) => { st.textContent = msg; },
+  onLegend: (rows) => {
+    legend.innerHTML = rows.join('<br>');
+    legend.style.display = 'block';
+  },
+});
+window.__mapStats = worldMap.stats;
+window.__worldMap = worldMap;
+
+btnFlight.onclick = () => {
+  skyManager.toggleFlight();
+};
+
+const savedCamPos = cam.position.clone();
+const savedCamQuat = cam.quaternion.clone();
+const savedFov = cam.fov;
+let wasFlight = false;
+
+const fpsSamples = [];
+let lastT = performance.now();
+
+ren.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  const ms = now - lastT;
+  lastT = now;
+  if (ms > 0 && ms < 500) {
+    fpsSamples.push(ms);
+    if (fpsSamples.length > 120) fpsSamples.shift();
+  }
+
+  const isFlight = skyManager.mode === 'flight';
+  if (isFlight && !wasFlight) {
+    savedCamPos.copy(cam.position);
+    savedCamQuat.copy(cam.quaternion);
+    wasFlight = true;
+  } else if (!isFlight && wasFlight) {
+    cam.position.copy(savedCamPos);
+    cam.quaternion.copy(savedCamQuat);
+    cam.fov = savedFov;
+    cam.updateProjectionMatrix();
+    wasFlight = false;
+  }
+
+  if (isFlight) {
+    const res = skyManager.update(dt);
+    if (res?.cameraWorld) {
+      cam.position.set(res.cameraWorld.x, res.cameraWorld.y, res.cameraWorld.z);
+      cam.quaternion.copy(res.quaternion);
+      if (res.fov && cam.fov !== res.fov) {
+        cam.fov = res.fov;
+        cam.updateProjectionMatrix();
+      }
+      cam.updateMatrixWorld();
+    }
+    ren.render(scene, cam);
+  } else {
+    ctl.update();
+    skyManager.update(dt, cam);
+    ren.render(scene, cam);
+  }
+});
+
+skyManager.loadAndMount({ initialMode: 'ground', clean: false });
+await worldMap.loadAll({ showTerrainOverlays: true, showPreviewLabels: true });
+
+const ray = new THREE.Raycaster();
+let down = null;
+ren.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+ren.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const v = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(v, cam);
+  const b = worldMap.raycastBuilding(ray);
+  if (b) {
+    const { w, h, d } = buildingDims(b);
+    info.innerHTML = `建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm / 1000).toFixed(1)} m，z=${(b.anchor_z_mm / 1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m · yaw ${((b.yaw_mdeg || 0) / 1000).toFixed(1)}° · scale ${((b.scale_permille || 1000) / 1000).toFixed(2)}x`;
+  }
+});
+
+window.__perfAudit = () => {
+  const sorted = [...fpsSamples].sort((a, b) => a - b);
+  const avgMs = sorted.length ? sorted.reduce((s, x) => s + x, 0) / sorted.length : 16.7;
+  return {
+    drawCalls: ren.info.render.calls,
+    triangles: ren.info.render.triangles,
+    geometries: ren.info.memory.geometries,
+    textures: ren.info.memory.textures,
+    frameMsAvg: Number(avgMs.toFixed(2)),
+    frameMsP95: Number((sorted[Math.floor(sorted.length * 0.95)] || avgMs).toFixed(2)),
+    fps: Number((1000 / Math.max(1, avgMs)).toFixed(1)),
+    buildings: worldMap.buildings.size,
+    roads: worldMap.roads.length,
+    terrainZones: worldMap.terrainZones.length,
+    scriptZones: skyManager.zones.length,
+    skyTelemetry: skyManager.getTelemetry(),
+    mode: skyManager.mode,
+    stats: worldMap.stats,
+  };
+};
+
+if (location.search.includes('bench=1')) {
+  const _bo = document.createElement('pre');
+  _bo.id = '__benchOut';
+  _bo.style.cssText = 'position:fixed;left:8px;top:76px;z-index:99;background:rgba(10,17,32,.88);color:#8ef;padding:6px 8px;border-radius:8px;font:11px/1.35 monospace;max-width:92vw;white-space:pre-wrap;pointer-events:none';
+  const _bb = document.createElement('button');
+  _bb.id = '__benchBridgeBtn';
+  _bb.type = 'button';
+  _bb.textContent = 'VIEW_BRIDGE_54_55_33';
+  _bb.style.cssText = 'position:fixed;right:12px;top:52px;z-index:100;background:#ffe0a0;color:#111;padding:5px 10px;border-radius:8px;font:700 12px system-ui';
+  const _bh = document.createElement('button');
+  _bh.id = '__benchHideBtn';
+  _bh.type = 'button';
+  _bh.textContent = 'HIDE_BENCH';
+  _bh.style.cssText = 'position:fixed;right:180px;top:52px;z-index:100;background:#495057;color:#fff;padding:5px 10px;border-radius:8px;font:700 12px system-ui';
+  document.body.append(_bo, _bb, _bh);
+  _bb.onclick = () => {
+    cam.position.set(252, 56, 128);
+    ctl.target.set(205, 6, 48);
+    ctl.update();
+  };
+  _bh.onclick = () => {
+    const h = _bo.style.display !== 'none';
+    _bo.style.display = h ? 'none' : 'block';
+    _bb.style.display = h ? 'none' : 'inline-block';
+    _bh.style.display = h ? 'none' : 'inline-block';
+  };
+  setInterval(() => { try { _bo.textContent = JSON.stringify(window.__perfAudit()); } catch {} }, 250);
+}
+
+let _rw = innerWidth, _rh = innerHeight;
+addEventListener('resize', () => {
+  if (Math.abs(innerWidth - _rw) <= 2 && Math.abs(innerHeight - _rh) <= 2) return;
+  _rw = innerWidth; _rh = innerHeight;
+  cam.aspect = _rw / _rh;
+  cam.updateProjectionMatrix();
+  ren.setSize(_rw, _rh);
+});
+</script>

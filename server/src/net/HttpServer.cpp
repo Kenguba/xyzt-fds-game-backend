@@ -333,9 +333,10 @@ void HttpServer::HandleConn(int fd) {
     }
     if (r.method == "GET" && !staticDir_.empty() && r.path.find("..") == std::string::npos) {
         std::string rel; const char* ct = nullptr;
-        if (r.path == "/" || r.path == "/index.html") { rel = "/index.html"; ct = "text/html; charset=utf-8"; }
-        else if (r.path == "/game" || r.path == "/game.html") { rel = "/game.html"; ct = "text/html; charset=utf-8"; }
-        else if (r.path == "/preview" || r.path == "/map.html") { rel = "/map.html"; ct = "text/html; charset=utf-8"; }
+        if (r.path == "/" || r.path == "/index.html") { rel = "/pages/index.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path == "/game" || r.path == "/game.html") { rel = "/pages/game.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path == "/preview" || r.path == "/map.html") { rel = "/pages/map.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path == "/characters" || r.path == "/characters.html") { rel = "/pages/characters.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path.starts_with("/sky/") && r.path.ends_with(".js")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }
         else if (r.path.starts_with("/sky/") && r.path.ends_with(".css")) { rel = r.path; ct = "text/css; charset=utf-8"; }
         else if (r.path.starts_with("/shared/") && r.path.ends_with(".js")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }

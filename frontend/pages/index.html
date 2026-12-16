@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XYZt 服务器坐标时间系统 — demo</title>
+<style>
+  body{font-family:sans-serif;background:#14161a;color:#e8e8e8;margin:0;display:flex;flex-wrap:wrap}
+  #left{flex:1 1 520px;padding:12px}
+  #right{flex:0 1 340px;padding:12px}
+  canvas{background:#1d2b1d;border:1px solid #3a4a3a;border-radius:8px;touch-action:none;max-width:100%}
+  button{font-size:15px;padding:7px 12px;margin:3px;border-radius:8px;border:1px solid #456;background:#234;color:#eaf;cursor:pointer}
+  .card{background:#1e2126;border-radius:10px;padding:10px;margin-bottom:10px}
+  .big{font-size:20px;font-weight:700}
+  #ledger{font-size:12px;line-height:1.5;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#9db}
+  input[type=range]{width:150px}
+  .row{margin:6px 0}
+</style>
+</head>
+<body>
+<div id="left">
+  <div class="big">XYZt 世界（俯视图：横轴 X，纵轴 Z，原点在左上）</div>
+  <p>点一个物体选中它，拖动它，它的 XYZ 会实时报给服务器。刷新页面，世界会从服务器账本恢复。</p>
+  <canvas id="cv" width="640" height="640"></canvas>
+  <div class="row">
+    <button onclick="addObj('tree')">+ 树</button>
+    <button onclick="addObj('house')">+ 房子</button>
+    <button onclick="addObj('rock')">+ 石头</button>
+    <button onclick="addObj('sakura')">+ 樱花树</button>
+    <button onclick="delObj()">删掉选中</button>
+  </div>
+</div>
+<div id="right">
+  <div class="card">
+    <div class="big">服务器时间 t</div>
+    <div id="clock">t = —</div>
+    <div id="season">季节：—</div>
+    <div class="row">时间流速 <input type="range" id="speed" min="0" max="5" step="0.5" value="1"> <span id="speedv">×1</span></div>
+    <div>说明：t 由服务器统一走，季节按 t 自动轮换（60 秒一季）</div>
+  </div>
+  <div class="card">
+    <div class="big">选中物体</div>
+    <div id="sel">（还没选）</div>
+    <div class="row">大小 <input type="range" id="scale" min="0.5" max="2.5" step="0.1" value="1"></div>
+    <div class="row">朝向 <input type="range" id="rot" min="0" max="360" step="5" value="0"></div>
+  </div>
+  <div class="card">
+    <div class="big">服务器账本（实时）</div>
+    <div id="ledger">加载中…</div>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const WORLD = 100;                 // 世界边长 100 米：x,z ∈ [-50, 50]
+const PX = cv.width / WORLD;       // 每米多少像素
+let objects = [], selected = null, serverT = 0, seasonName = '—';
+let speed = 1, dragId = null;
+
+const toPx = (x, z) => [(x + 50) * PX, (z + 50) * PX];
+const toWorld = (px, py) => [px / PX - 50, py / PX - 50];
+const ICON = {tree:'🌲', house:'🏠', rock:'🪨', sakura:'🌸'};
+const SEASON_LEAF = {'春':'#7ec850','夏':'#2e8b3a','秋':'#d88f2e','冬':'#cfd4d8'};
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return r.json();
+}
+async function refresh() {
+  const data = await api('/api/objects');
+  objects = data.objects; serverT = data.t;
+  const tm = await api('/api/time');
+  seasonName = tm.seasonName;
+  document.getElementById('clock').textContent = 't = ' + tm.t.toFixed(1) + ' 秒';
+  document.getElementById('season').textContent = '季节：' + tm.seasonName + '（服务器统一时钟）';
+  document.getElementById('ledger').textContent =
+    objects.map(o => `#${o.id} ${o.type}  x=${o.x.toFixed(1)} y=${o.y.toFixed(1)} z=${o.z.toFixed(1)} 朝向=${o.rot} 大小=${o.scale} 状态=${o.state} t=${o.t.toFixed(1)}`).join('\n') || '（账本是空的，先放点东西）';
+  if (selected) selected = objects.find(o => o.id === selected.id) || null;
+  draw(); showSel();
+}
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = '#33502f'; ctx.lineWidth = 1;
+  for (let i = 0; i <= WORLD; i += 10) {
+    ctx.beginPath(); ctx.moveTo(i * PX, 0); ctx.lineTo(i * PX, cv.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * PX); ctx.lineTo(cv.width, i * PX); ctx.stroke();
+  }
+  // 原点 (0,0) 标记
+  const [ox, oy] = toPx(0, 0);
+  ctx.strokeStyle = '#e8c832'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(ox - 10, oy); ctx.lineTo(ox + 10, oy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ox, oy - 10); ctx.lineTo(ox, oy + 10); ctx.stroke();
+  ctx.fillStyle = '#e8c832'; ctx.font = '13px sans-serif'; ctx.fillText('原点(0,0)', ox + 12, oy - 6);
+  ctx.fillStyle = '#f66'; ctx.fillText('X →', cv.width - 34, oy - 6);
+  ctx.fillStyle = '#6af'; ctx.fillText('Z ↓', ox + 12, cv.height - 8);
+  for (const o of objects) {
+    const [x, y] = toPx(o.x, o.z);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot * Math.PI / 180);
+    ctx.font = `${26 * o.scale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (o.type === 'tree' || o.type === 'sakura') {
+      ctx.fillStyle = o.type === 'sakura' ? '#f2a7bb' : (SEASON_LEAF[seasonName] || '#2e8b3a');
+      ctx.beginPath(); ctx.arc(0, 0, 13 * o.scale, 0, 7); ctx.fill();
+      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-2, 6 * o.scale, 4, 9 * o.scale);
+    } else ctx.fillText(ICON[o.type] || '❓', 0, 0);
+    ctx.restore();
+    if (selected && o.id === selected.id) {
+      ctx.strokeStyle = '#ffd83d'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 20 * o.scale, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = '#cde'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('#' + o.id, x, y + 24 * o.scale);
+  }
+}
+function showSel() {
+  const el = document.getElementById('sel');
+  if (!selected) { el.textContent = '（还没选）'; return; }
+  el.textContent = `#${selected.id} ${selected.type}：x=${selected.x.toFixed(1)}，y=${selected.y.toFixed(1)}，z=${selected.z.toFixed(1)}，朝向=${selected.rot}°，大小=${selected.scale}，状态=${selected.state}，最后修改 t=${selected.t.toFixed(1)}`;
+}
+async function addObj(type) {
+  const o = await api('/api/objects', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({type, x: Math.random()*40-20, y: 0, z: Math.random()*40-20, rot: 0, scale: 1, state:'normal'})});
+  selected = o; refresh();
+}
+async function delObj() {
+  if (!selected) return;
+  await api('/api/objects/' + selected.id, {method:'DELETE'});
+  selected = null; refresh();
+}
+function posOf(e) {
+  const r = cv.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+  return [cx * cv.width / r.width, cy * cv.height / r.height];
+}
+cv.addEventListener('pointerdown', e => {
+  const [px, py] = posOf(e);
+  const [wx, wz] = toWorld(px, py);
+  let best = null, bd = 1e9;
+  for (const o of objects) { const d = (o.x-wx)**2 + (o.z-wz)**2; if (d < bd) { bd = d; best = o; } }
+  if (best && bd < 36) { selected = best; dragId = best.id; cv.setPointerCapture(e.pointerId); }
+  else selected = null;
+  draw(); showSel();
+});
+let lastPost = 0;
+cv.addEventListener('pointermove', async e => {
+  if (dragId == null) return;
+  const [px, py] = posOf(e);
+  const [wx, wz] = toWorld(px, py);
+  const o = objects.find(o => o.id === dragId);
+  if (o) { o.x = Math.max(-50, Math.min(50, wx)); o.z = Math.max(-50, Math.min(50, wz)); draw(); showSel(); }
+  const now = performance.now();
+  if (now - lastPost > 120) {  // 拖动中节流上报，别把服务器打爆
+    lastPost = now;
+    api('/api/objects/' + dragId, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({x: o.x, z: o.z})});
+  }
+});
+cv.addEventListener('pointerup', async () => {
+  if (dragId != null) {
+    const o = objects.find(o => o.id === dragId);
+    if (o) await api('/api/objects/' + dragId, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({x: o.x, z: o.z})});
+  }
+  dragId = null; refresh();
+});
+document.getElementById('scale').addEventListener('input', async e => {
+  if (!selected) return;
+  await api('/api/objects/' + selected.id, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({scale: parseFloat(e.target.value)})});
+  refresh();
+});
+document.getElementById('rot').addEventListener('input', async e => {
+  if (!selected) return;
+  await api('/api/objects/' + selected.id, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({rot: parseFloat(e.target.value)})});
+  refresh();
+});
+document.getElementById('speed').addEventListener('input', e => {
+  speed = parseFloat(e.target.value);
+  document.getElementById('speedv').textContent = '×' + speed;
+});
+refresh();
+setInterval(refresh, 2000);  // 每 2 秒跟服务器对一次账（别的客户端改了也会同步过来）
+</script>
+</body>
+</html>
