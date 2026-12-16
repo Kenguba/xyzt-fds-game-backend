@@ -1664,30 +1664,69 @@ export const JsdModelRegistry = (() => {
 })();
 
 // ============================================================================
-// R8: LoL/HoK 英雄展示转盘底座 + 人形骨骼动作重定向与清单绑定引擎（全页单源复用）
+// R8+R9: LoL/HoK 英雄展台转盘 + 28动作骨骼重定向(GLB/JSD分轨) + 10道具 + 手骨武器挂点（全页单源复用）
 // ============================================================================
-export const CANONICAL_9_STATES = Object.freeze([
-  { state: 'idle',   label: '待机', aliases: ['Idle', 'IdleUAL', 'IdleReal', 'mecha:Idle'] },
-  { state: 'walk',   label: '走',   aliases: ['Walk', 'WalkMocap', 'WalkUAL', 'mecha:Walk'] },
-  { state: 'run',    label: '跑',   aliases: ['Run', 'RunMocap', 'RunUAL', 'mecha:Run'] },
-  { state: 'attack', label: '挥剑', aliases: ['Attack', 'Slash', 'Sword', 'Kick', 'PunchR', 'mecha:Attack'] },
-  { state: 'hit',    label: '受击', aliases: ['Hit', 'HitChestUAL', 'Hurt', 'mecha:Hit'] },
-  { state: 'death',  label: '死亡', aliases: ['Death', 'DeathUAL', 'Die', 'mecha:Death'] },
-  { state: 'climb',  label: '攀爬', aliases: ['ClimbUp', 'Climb', 'JumpFullLong', 'mecha:Jump'] },
-  { state: 'ladder', label: '爬梯', aliases: ['LadderClimbCMU', 'Ladder', 'mecha:Takeoff'] },
-  { state: 'fly',    label: '飞行', aliases: ['Fly', 'Flight', 'mecha:Flight'] },
+export const CANONICAL_28_STATES = Object.freeze([
+  { state: 'idle',     label: '待机' }, { state: 'walk',     label: '走' },
+  { state: 'run',      label: '跑' },   { state: 'sprint',   label: '冲刺' },
+  { state: 'jump',     label: '跳跃' }, { state: 'fall',     label: '下落' },
+  { state: 'land',     label: '落地' }, { state: 'crouch',   label: '下蹲' },
+  { state: 'roll',     label: '翻滚' }, { state: 'attack',   label: '挥剑' },
+  { state: 'attack2',  label: '连击' }, { state: 'block',    label: '格挡' },
+  { state: 'shoot',    label: '射击' }, { state: 'cast',     label: '施法' },
+  { state: 'hit',      label: '受击' }, { state: 'death',    label: '死亡' },
+  { state: 'climb',    label: '攀爬' }, { state: 'ladder',   label: '爬梯' },
+  { state: 'fly',      label: '飞行' }, { state: 'swim',     label: '游泳' },
+  { state: 'ride',     label: '骑乘' }, { state: 'sit',      label: '坐下' },
+  { state: 'meditate', label: '打坐' }, { state: 'wave',     label: '挥手' },
+  { state: 'dance',    label: '跳舞' }, { state: 'pickup',   label: '拾取' },
+  { state: 'push',     label: '推' },   { state: 'door',     label: '开门' },
 ]);
 
+export const CANONICAL_9_STATES = Object.freeze(
+  CANONICAL_28_STATES.filter(s => ['idle','walk','run','attack','hit','death','climb','ladder','fly'].includes(s.state))
+);
+
+// 每模型规划挂载清单（与后端 model_animation_mounts 正本一致）
+export const MODEL_MOUNT_PLANS = Object.freeze({
+  soldier:      ['idle','walk','run','sprint','jump','fall','land','crouch','roll','attack','attack2','block','shoot','hit','death','climb','ladder','swim','pickup','push','door','wave'],
+  ranger:       ['idle','walk','run','sprint','jump','fall','land','crouch','roll','attack','attack2','block','shoot','hit','death','climb','ladder','meditate','wave'],
+  robert:       ['idle','walk','run','jump','fall','land','crouch','hit','death','climb','ladder','swim','sit','wave','dance','pickup','push','door'],
+  yuki:         ['idle','walk','run','jump','fall','land','crouch','block','cast','hit','death','climb','ladder','sit','meditate','wave','pickup','door'],
+  sky_flyer:    ['idle','walk','run','jump','fall','land','attack','attack2','block','shoot','cast','hit','death','fly'],
+  runner_woman: ['idle','walk','run','sprint','jump','fall','land','crouch','roll','hit','death','climb','ladder','swim','sit','wave','dance'],
+  pet_001:      ['idle','walk','run','jump','hit'],
+});
+
 export const DEFAULT_HUMANOID_MOUNTS = Object.freeze([
-  { state: 'idle',   anim_code: 'anim_idle',         name: '待机', clip_source: 'models/char_hero_soldier.glb', clip_name: 'Idle',           duration: 2.4,   loop: true,  speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'walk',   anim_code: 'anim_walk',         name: '走',   clip_source: 'models/char_hero_soldier.glb', clip_name: 'Walk',           duration: 1.0,   loop: true,  speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'run',    anim_code: 'anim_run',          name: '跑',   clip_source: 'models/char_hero_soldier.glb', clip_name: 'Run',            duration: 0.72,  loop: true,  speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'attack', anim_code: 'anim_attack_sword', name: '挥剑', clip_source: 'models/anim_ual.json',         clip_name: 'Attack',         duration: 0.833, loop: false, speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'hit',    anim_code: 'anim_hit',          name: '受击', clip_source: 'models/anim_ual2.json',        clip_name: 'HitChestUAL',    duration: 0.567, loop: false, speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'death',  anim_code: 'anim_death',        name: '死亡', clip_source: 'models/anim_ual2.json',        clip_name: 'DeathUAL',       duration: 1.3,   loop: false, speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'climb',  anim_code: 'anim_climb',        name: '攀爬', clip_source: 'models/anim_ladder.json',      clip_name: 'ClimbUpUAL',        duration: 1.1,   loop: false, speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'ladder', anim_code: 'anim_ladder',       name: '爬梯', clip_source: 'models/anim_ladder.json',      clip_name: 'LadderClimbCMU', duration: 1.2,   loop: true,  speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
-  { state: 'fly',    anim_code: 'anim_fly',          name: '飞行', clip_source: 'procedural:humanoid_fly',      clip_name: 'Fly',            duration: 1.6,   loop: true,  speed_scale: 1.0, priority: 10, skeleton_type: 'humanoid_17', retarget_profile: 'auto' },
+  { state:'idle',     anim_code:'anim_idle',         name:'待机', mount_type:'skeletal_glb', clip_source:'models/char_hero_soldier.glb', clip_name:'Idle',           duration:2.4,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'walk',     anim_code:'anim_walk',         name:'走',   mount_type:'skeletal_glb', clip_source:'models/char_hero_soldier.glb', clip_name:'Walk',           duration:1.0,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'run',      anim_code:'anim_run',          name:'跑',   mount_type:'skeletal_glb', clip_source:'models/char_hero_soldier.glb', clip_name:'Run',            duration:0.72,  loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'sprint',   anim_code:'anim_sprint',       name:'冲刺', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'SprintUAL',      duration:0.62,  loop:true,  speed_scale:1.08,priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'jump',     anim_code:'anim_jump',         name:'跳跃', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'JumpStartUAL',   duration:0.52,  loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'fall',     anim_code:'anim_fall',         name:'下落', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'JumpLoopUAL',    duration:0.70,  loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'land',     anim_code:'anim_land',         name:'落地', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'JumpLandUAL',    duration:0.45,  loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'crouch',   anim_code:'anim_crouch',       name:'下蹲', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_crouch',   clip_name:'Crouch',         duration:1.4,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'roll',     anim_code:'anim_roll',         name:'翻滚', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'RollUAL',        duration:0.85,  loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'attack',   anim_code:'anim_attack_sword', name:'挥剑', mount_type:'skeletal_glb', clip_source:'models/anim_ual.json',         clip_name:'Attack',         duration:0.833, loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'attack2',  anim_code:'anim_attack2',      name:'连击', mount_type:'skeletal_glb', clip_source:'models/anim_ual.json',         clip_name:'Attack2',        duration:0.95,  loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'block',    anim_code:'anim_block',        name:'格挡', mount_type:'skeletal_glb', clip_source:'models/anim_ual.json',         clip_name:'Block',          duration:0.80,  loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'shoot',    anim_code:'anim_shoot_bow',    name:'射击', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_shoot_bow', clip_name:'ShootBow',       duration:1.25,  loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'shoot', weapon_prop:'bow', weapon_bone:'Hand_L' },
+  { state:'cast',     anim_code:'anim_cast',         name:'施法', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_cast',     clip_name:'Cast',           duration:1.4,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'hit',      anim_code:'anim_hit',          name:'受击', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'HitChestUAL',    duration:0.567, loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'death',    anim_code:'anim_death',        name:'死亡', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'DeathUAL',       duration:1.3,   loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'climb',    anim_code:'anim_climb',        name:'攀爬', mount_type:'skeletal_glb', clip_source:'models/anim_ladder.json',      clip_name:'ClimbUpUAL',     duration:1.1,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'climb', weapon_prop:'', weapon_bone:'' },
+  { state:'ladder',   anim_code:'anim_ladder',       name:'爬梯', mount_type:'skeletal_glb', clip_source:'models/anim_ladder.json',      clip_name:'LadderClimbCMU', duration:1.2,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'ladder', weapon_prop:'', weapon_bone:'' },
+  { state:'fly',      anim_code:'anim_fly',          name:'飞行', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_fly',      clip_name:'Fly',            duration:1.6,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'swim',     anim_code:'anim_swim',         name:'游泳', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_swim',     clip_name:'Swim',           duration:1.4,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'swim', weapon_prop:'', weapon_bone:'' },
+  { state:'ride',     anim_code:'anim_ride',         name:'骑乘', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'DriveUAL',       duration:1.2,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'ride', weapon_prop:'', weapon_bone:'' },
+  { state:'sit',      anim_code:'anim_sit',          name:'坐下', mount_type:'skeletal_glb', clip_source:'models/anim_ual2.json',        clip_name:'SitIdleUAL',     duration:1.8,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'sit', weapon_prop:'', weapon_bone:'' },
+  { state:'meditate', anim_code:'anim_meditate',     name:'打坐', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_meditate', clip_name:'Meditate',       duration:2.2,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'meditate', weapon_prop:'', weapon_bone:'' },
+  { state:'wave',     anim_code:'anim_wave',         name:'挥手', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_wave',     clip_name:'Wave',           duration:1.2,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'dance',    anim_code:'anim_dance',        name:'跳舞', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_dance',    clip_name:'Dance',          duration:1.6,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'', weapon_prop:'', weapon_bone:'' },
+  { state:'pickup',   anim_code:'anim_pickup',       name:'拾取', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_pickup',   clip_name:'Pickup',         duration:1.1,   loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'pickup', weapon_prop:'', weapon_bone:'' },
+  { state:'push',     anim_code:'anim_push',         name:'推',   mount_type:'skeletal_glb', clip_source:'procedural:humanoid_push',     clip_name:'Push',           duration:1.2,   loop:true,  speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'push', weapon_prop:'', weapon_bone:'' },
+  { state:'door',     anim_code:'anim_door',         name:'开门', mount_type:'skeletal_glb', clip_source:'procedural:humanoid_door',     clip_name:'Door',           duration:1.1,   loop:false, speed_scale:1.0, priority:10, skeleton_type:'humanoid_17', retarget_profile:'auto', prop_code:'door', weapon_prop:'', weapon_bone:'' },
 ]);
 
 const HUMANOID_BONE_ALIASES = Object.freeze({
@@ -1731,12 +1770,10 @@ export function inspectHumanoidSkeleton(targetRoot) {
     }
   }
   const isPolyfork = !!(byExact.has('LeftArm') && byExact.has('LeftUpLeg') && byExact.has('Spine2'));
-  // 动态检测手臂静息角：T-pose (dy≈0, dx>0 -> 0°) 与 humanoid_17 A-pose (-50° ≈ -0.873 rad) 的角度差
   let armDownRadL = 0, armDownRadR = 0;
   const uaL = canonical.upperarm_l, laL = canonical.lowerarm_l;
   if (uaL && laL && laL.parent === uaL) {
     const aL = Math.atan2(laL.position.y, Math.max(Math.abs(laL.position.x), 1e-4));
-    // soldier/runner A-pose 约 -0.872 rad (-50°); polyfork T-pose 约 0 rad
     if (aL > -0.35) armDownRadL = -0.872 - aL;
   }
   const uaR = canonical.upperarm_r, laR = canonical.lowerarm_r;
@@ -1785,14 +1822,11 @@ export function retargetHumanoidClip(THREE, srcClip, targetRoot, opts = {}) {
     seen.add(trackKey);
 
     if (prop === 'position') {
-      // 仅保留 Hips Y 轴上下起伏，锁定 XZ 到 0，防止滑步/漂出转盘
       if (canon !== 'hips') continue;
       const srcV = tr.values;
       const outV = new Float32Array(srcV.length);
       for (let i = 0; i < srcV.length; i += 3) {
-        outV[i] = 0;
-        outV[i + 1] = srcV[i + 1] * hipsRatio;
-        outV[i + 2] = 0;
+        outV[i] = 0; outV[i + 1] = srcV[i + 1] * hipsRatio; outV[i + 2] = 0;
       }
       newTracks.push(new THREE.VectorKeyframeTrack(trackKey, tr.times.slice(), outV));
     } else if (prop === 'quaternion') {
@@ -1814,46 +1848,55 @@ export function retargetHumanoidClip(THREE, srcClip, targetRoot, opts = {}) {
   return new THREE.AnimationClip(opts.clipName || srcClip.name, srcClip.duration, newTracks);
 }
 
-export function buildProceduralFlyClip(THREE, targetRoot) {
+// 通用人形程序化关键帧合成器（覆盖其余 10 态 + 持枪射击，自动兼容 humanoid_17 与 polyfork_31）
+export function buildProceduralHumanoidClip(THREE, targetRoot, kind) {
   const skel = inspectHumanoidSkeleton(targetRoot);
-  const times = [0, 0.4, 0.8, 1.2, 1.6];
+  if (!skel.bones.length) return null;
+  const k = String(kind || 'fly').replace(/^procedural:humanoid_/, '').toLowerCase();
+  const PRESETS = {
+    fly:       { dur:1.6, dy:[0.12,0.18,0.12,0.08,0.12], hips:[[0.22,0,0],[0.25,0,0],[0.22,0,0],[0.19,0,0],[0.22,0,0]], spine:[[-0.08,0,0],[-0.05,0,0],[-0.08,0,0],[-0.11,0,0],[-0.08,0,0]], head:[[-0.18,0,0],[-0.16,0,0],[-0.18,0,0],[-0.20,0,0],[-0.18,0,0]], upperarm_l:[[0.35,0,-0.25],[0.42,0,-0.32],[0.35,0,-0.25],[0.28,0,-0.20],[0.35,0,-0.25]], upperarm_r:[[0.35,0,0.25],[0.42,0,0.32],[0.35,0,0.25],[0.28,0,0.20],[0.35,0,0.25]], upperleg_l:[[0.32,0,0],[0.38,0,0],[0.32,0,0],[0.28,0,0],[0.32,0,0]], lowerleg_l:[[-0.58,0,0],[-0.66,0,0],[-0.58,0,0],[-0.52,0,0],[-0.58,0,0]], upperleg_r:[[0.14,0,0],[0.18,0,0],[0.14,0,0],[0.10,0,0],[0.14,0,0]], lowerleg_r:[[-0.28,0,0],[-0.34,0,0],[-0.28,0,0],[-0.24,0,0],[-0.28,0,0]] },
+    crouch:    { dur:1.4, dy:[-0.28,-0.30,-0.28,-0.26,-0.28], hips:[[0.24,0,0],[0.26,0,0],[0.24,0,0],[0.22,0,0],[0.24,0,0]], upperleg_l:[[-0.95,0,0],[-1.0,0,0],[-0.95,0,0],[-0.90,0,0],[-0.95,0,0]], lowerleg_l:[[1.45,0,0],[1.52,0,0],[1.45,0,0],[1.38,0,0],[1.45,0,0]], upperleg_r:[[-0.95,0,0],[-1.0,0,0],[-0.95,0,0],[-0.90,0,0],[-0.95,0,0]], lowerleg_r:[[1.45,0,0],[1.52,0,0],[1.45,0,0],[1.38,0,0],[1.45,0,0]], upperarm_l:[[-0.35,0,0.18],[-0.38,0,0.20],[-0.35,0,0.18],[-0.32,0,0.16],[-0.35,0,0.18]], upperarm_r:[[-0.35,0,-0.18],[-0.38,0,-0.20],[-0.35,0,-0.18],[-0.32,0,-0.16],[-0.35,0,-0.18]] },
+    shoot_gun: { dur:0.9, dy:[-0.04,-0.04,-0.05,-0.04,-0.04], hips:[[0.05,-0.35,0],[0.05,-0.35,0],[0.02,-0.35,0],[0.05,-0.35,0],[0.05,-0.35,0]], spine:[[0.04,0.22,0],[0.04,0.22,0],[-0.02,0.22,0],[0.04,0.22,0],[0.04,0.22,0]], head:[[0,0.14,0],[0,0.14,0],[0,0.14,0],[0,0.14,0],[0,0.14,0]], upperarm_r:[[-1.25,-0.12,0.08],[-1.25,-0.12,0.08],[-1.36,-0.12,0.10],[-1.25,-0.12,0.08],[-1.25,-0.12,0.08]], lowerarm_r:[[-0.22,0,0],[-0.22,0,0],[-0.34,0,0],[-0.22,0,0],[-0.22,0,0]], upperarm_l:[[-1.12,0.38,-0.12],[-1.12,0.38,-0.12],[-1.20,0.38,-0.12],[-1.12,0.38,-0.12],[-1.12,0.38,-0.12]], lowerarm_l:[[-0.55,0.25,0],[-0.55,0.25,0],[-0.62,0.25,0],[-0.55,0.25,0],[-0.55,0.25,0]], upperleg_l:[[-0.18,0,0],[-0.18,0,0],[-0.18,0,0],[-0.18,0,0],[-0.18,0,0]], upperleg_r:[[0.20,0,0],[0.20,0,0],[0.20,0,0],[0.20,0,0],[0.20,0,0]] },
+    shoot_bow: { dur:1.25, dy:[-0.03,-0.04,-0.04,-0.03,-0.03], hips:[[0.03,0.42,0],[0.03,0.45,0],[0.03,0.45,0],[0.02,0.40,0],[0.03,0.42,0]], spine:[[0.02,0.22,0],[0.02,0.26,0],[0.02,0.26,0],[0.01,0.20,0],[0.02,0.22,0]], head:[[0,-0.52,0],[0,-0.55,0],[0,-0.55,0],[0,-0.50,0],[0,-0.52,0]], upperarm_l:[[-1.42,0.18,0.10],[-1.46,0.18,0.10],[-1.46,0.18,0.10],[-1.38,0.18,0.10],[-1.42,0.18,0.10]], lowerarm_l:[[-0.12,0,0],[-0.08,0,0],[-0.08,0,0],[-0.14,0,0],[-0.12,0,0]], upperarm_r:[[-1.22,-0.32,0.25],[-1.35,-0.58,0.48],[-1.38,-0.62,0.52],[-1.15,-0.25,0.20],[-1.22,-0.32,0.25]], lowerarm_r:[[-0.65,0.22,0],[-1.22,0.45,0],[-1.28,0.48,0],[-0.52,0.18,0],[-0.65,0.22,0]], upperleg_l:[[-0.16,0,0],[-0.16,0,0],[-0.16,0,0],[-0.16,0,0],[-0.16,0,0]], upperleg_r:[[0.18,0,0],[0.18,0,0],[0.18,0,0],[0.18,0,0],[0.18,0,0]] },
+    cast:      { dur:1.4, dy:[0,0.03,0.05,0.02,0], spine:[[-0.08,0,0],[-0.14,0,0],[0.12,0,0],[0.04,0,0],[-0.08,0,0]], upperarm_l:[[-1.4,0.3,-0.4],[-2.1,0.2,-0.6],[-1.3,-0.1,0.1],[-1.4,0.2,-0.3],[-1.4,0.3,-0.4]], upperarm_r:[[-1.4,-0.3,0.4],[-2.1,-0.2,0.6],[-1.3,0.1,-0.1],[-1.4,-0.2,0.3],[-1.4,-0.3,0.4]], lowerarm_l:[[-0.5,0,0],[-0.3,0,0],[-0.1,0,0],[-0.4,0,0],[-0.5,0,0]], lowerarm_r:[[-0.5,0,0],[-0.3,0,0],[-0.1,0,0],[-0.4,0,0],[-0.5,0,0]] },
+    swim:      { dur:1.4, dy:[-0.25,-0.22,-0.25,-0.28,-0.25], hips:[[1.25,0,0],[1.22,0.12,0],[1.25,0,0],[1.22,-0.12,0],[1.25,0,0]], head:[[-0.65,0,0],[-0.65,-0.15,0],[-0.65,0,0],[-0.65,0.15,0],[-0.65,0,0]], upperarm_l:[[-2.3,0,-0.2],[-0.6,0,-0.4],[0.5,0,-0.2],[-1.5,0,-0.3],[-2.3,0,-0.2]], upperarm_r:[[0.5,0,0.2],[-1.5,0,0.3],[-2.3,0,0.2],[-0.6,0,0.4],[0.5,0,0.2]], upperleg_l:[[0.25,0,0],[-0.25,0,0],[0.25,0,0],[-0.25,0,0],[0.25,0,0]], upperleg_r:[[-0.25,0,0],[0.25,0,0],[-0.25,0,0],[0.25,0,0],[-0.25,0,0]] },
+    meditate:  { dur:2.2, dy:[-0.58,-0.56,-0.58,-0.60,-0.58], hips:[[0.02,0,0],[0.0,0,0],[0.02,0,0],[0.03,0,0],[0.02,0,0]], spine:[[0.04,0,0],[0.01,0,0],[0.04,0,0],[0.06,0,0],[0.04,0,0]], upperleg_l:[[-1.32,0.68,0.42],[-1.32,0.68,0.42],[-1.32,0.68,0.42],[-1.32,0.68,0.42],[-1.32,0.68,0.42]], lowerleg_l:[[2.05,0,0],[2.05,0,0],[2.05,0,0],[2.05,0,0],[2.05,0,0]], upperleg_r:[[-1.32,-0.68,-0.42],[-1.32,-0.68,-0.42],[-1.32,-0.68,-0.42],[-1.32,-0.68,-0.42],[-1.32,-0.68,-0.42]], lowerleg_r:[[2.05,0,0],[2.05,0,0],[2.05,0,0],[2.05,0,0],[2.05,0,0]], upperarm_l:[[-0.42,0.28,0.22],[-0.40,0.28,0.22],[-0.42,0.28,0.22],[-0.44,0.28,0.22],[-0.42,0.28,0.22]], lowerarm_l:[[-0.95,0.42,0],[-0.95,0.42,0],[-0.95,0.42,0],[-0.95,0.42,0],[-0.95,0.42,0]], upperarm_r:[[-0.42,-0.28,-0.22],[-0.40,-0.28,-0.22],[-0.42,-0.28,-0.22],[-0.44,-0.28,-0.22],[-0.42,-0.28,-0.22]], lowerarm_r:[[-0.95,-0.42,0],[-0.95,-0.42,0],[-0.95,-0.42,0],[-0.95,-0.42,0],[-0.95,-0.42,0]] },
+    wave:      { dur:1.2, dy:[0,0.01,0,0.01,0], spine:[[0,0,-0.04],[0,0,-0.07],[0,0,-0.04],[0,0,-0.07],[0,0,-0.04]], upperarm_r:[[-2.35,0,0.42],[-2.35,0,0.72],[-2.35,0,0.32],[-2.35,0,0.72],[-2.35,0,0.42]], lowerarm_r:[[0,0,0.35],[0,0,-0.25],[0,0,0.35],[0,0,-0.25],[0,0,0.35]] },
+    dance:     { dur:1.6, dy:[0,-0.07,0,-0.07,0], hips:[[0,0.22,0.08],[0,-0.22,-0.08],[0,0.22,0.08],[0,-0.22,-0.08],[0,0.22,0.08]], upperarm_l:[[-1.6,0,-0.45],[-0.5,0,-0.25],[-1.6,0,-0.45],[-0.5,0,-0.25],[-1.6,0,-0.45]], upperarm_r:[[-0.5,0,0.25],[-1.6,0,0.45],[-0.5,0,0.25],[-1.6,0,0.45],[-0.5,0,0.25]], upperleg_l:[[-0.22,0,0],[0.08,0,0],[-0.22,0,0],[0.08,0,0],[-0.22,0,0]], upperleg_r:[[0.08,0,0],[-0.22,0,0],[0.08,0,0],[-0.22,0,0],[0.08,0,0]] },
+    pickup:    { dur:1.1, dy:[0,-0.26,-0.32,-0.12,0], hips:[[0,0,0],[0.55,0,0],[0.68,0,0],[0.25,0,0],[0,0,0]], upperleg_l:[[0,0,0],[-0.75,0,0],[-0.88,0,0],[-0.3,0,0],[0,0,0]], lowerleg_l:[[0,0,0],[1.15,0,0],[1.35,0,0],[0.45,0,0],[0,0,0]], upperleg_r:[[0,0,0],[-0.6,0,0],[-0.72,0,0],[-0.25,0,0],[0,0,0]], lowerleg_r:[[0,0,0],[0.95,0,0],[1.15,0,0],[0.38,0,0],[0,0,0]], upperarm_r:[[0,0,0],[-1.05,0,0],[-1.28,0,0],[-0.55,0,0],[0,0,0]] },
+    push:      { dur:1.2, dy:[-0.08,-0.10,-0.08,-0.10,-0.08], hips:[[0.26,0,0],[0.32,0,0],[0.26,0,0],[0.32,0,0],[0.26,0,0]], upperarm_l:[[-1.25,0.12,0],[-1.38,0.12,0],[-1.25,0.12,0],[-1.38,0.12,0],[-1.25,0.12,0]], upperarm_r:[[-1.25,-0.12,0],[-1.38,-0.12,0],[-1.25,-0.12,0],[-1.38,-0.12,0],[-1.25,-0.12,0]], upperleg_l:[[-0.42,0,0],[0.15,0,0],[-0.42,0,0],[0.15,0,0],[-0.42,0,0]], upperleg_r:[[0.25,0,0],[-0.35,0,0],[0.25,0,0],[-0.35,0,0],[0.25,0,0]] },
+    door:      { dur:1.1, dy:[0,-0.02,-0.02,-0.01,0], spine:[[0,0,0],[0,-0.15,0],[0,0.22,0],[0,0.10,0],[0,0,0]], upperarm_r:[[0,0,0],[-1.08,-0.12,0],[-1.18,0.32,0],[-0.55,0.15,0],[0,0,0]], lowerarm_r:[[0,0,0],[-0.42,0,0],[-0.25,0,0],[-0.20,0,0],[0,0,0]] },
+  };
+  const cfg = PRESETS[k] || PRESETS.fly;
+  const times = [0, cfg.dur * 0.25, cfg.dur * 0.5, cfg.dur * 0.75, cfg.dur];
   const tracks = [];
-  const addQ = (canon, eulers) => {
+  if (skel.canonical.hips && cfg.dy) {
+    const pos = [];
+    for (const d of cfg.dy) pos.push(0, Math.max(0.22, skel.hipsY + d), 0);
+    tracks.push(new THREE.VectorKeyframeTrack(skel.canonical.hips.name + '.position', times, pos));
+  }
+  const e = new THREE.Euler(0, 0, 0, 'XYZ');
+  const q = new THREE.Quaternion();
+  const offL = Math.abs(skel.armDownRadL) > 0.1 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), skel.armDownRadL) : null;
+  const offR = Math.abs(skel.armDownRadR) > 0.1 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), skel.armDownRadR) : null;
+  for (const [canon, eulers] of Object.entries(cfg)) {
+    if (canon === 'dur' || canon === 'dy') continue;
     const b = skel.canonical[canon];
-    if (!b) return;
+    if (!b) continue;
     const vals = [];
-    const e = new THREE.Euler(0, 0, 0, 'XYZ');
-    const q = new THREE.Quaternion();
-    const offL = (canon === 'upperarm_l' && Math.abs(skel.armDownRadL) > 0.1)
-      ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), skel.armDownRadL) : null;
-    const offR = (canon === 'upperarm_r' && Math.abs(skel.armDownRadR) > 0.1)
-      ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), skel.armDownRadR) : null;
     for (const [rx, ry, rz] of eulers) {
-      e.set(rx, ry, rz);
-      q.setFromEuler(e);
-      if (offL) q.multiply(offL);
-      if (offR) q.multiply(offR);
+      e.set(rx, ry, rz); q.setFromEuler(e);
+      if (canon === 'upperarm_l' && offL) q.multiply(offL);
+      if (canon === 'upperarm_r' && offR) q.multiply(offR);
       vals.push(q.x, q.y, q.z, q.w);
     }
     tracks.push(new THREE.QuaternionKeyframeTrack(b.name + '.quaternion', times, vals));
-  };
-  if (skel.canonical.hips) {
-    const y0 = skel.hipsY + 0.12;
-    tracks.push(new THREE.VectorKeyframeTrack(skel.canonical.hips.name + '.position', times,
-      [0, y0, 0, 0, y0 + 0.055, 0, 0, y0, 0, 0, y0 - 0.045, 0, 0, y0, 0]));
   }
-  addQ('hips',       [[0.22,0,0],[0.25,0,0],[0.22,0,0],[0.19,0,0],[0.22,0,0]]);
-  addQ('spine',      [[-0.08,0,0],[-0.05,0,0],[-0.08,0,0],[-0.11,0,0],[-0.08,0,0]]);
-  addQ('head',       [[-0.18,0,0],[-0.16,0,0],[-0.18,0,0],[-0.20,0,0],[-0.18,0,0]]);
-  addQ('upperarm_l', [[0.35,0,-0.25],[0.42,0,-0.32],[0.35,0,-0.25],[0.28,0,-0.20],[0.35,0,-0.25]]);
-  addQ('upperarm_r', [[0.35,0,0.25],[0.42,0,0.32],[0.35,0,0.25],[0.28,0,0.20],[0.35,0,0.25]]);
-  addQ('lowerarm_l', [[0.25,0,0],[0.30,0,0],[0.25,0,0],[0.20,0,0],[0.25,0,0]]);
-  addQ('lowerarm_r', [[0.25,0,0],[0.30,0,0],[0.25,0,0],[0.20,0,0],[0.25,0,0]]);
-  addQ('upperleg_l', [[0.32,0,0],[0.38,0,0],[0.32,0,0],[0.28,0,0],[0.32,0,0]]);
-  addQ('lowerleg_l', [[-0.58,0,0],[-0.66,0,0],[-0.58,0,0],[-0.52,0,0],[-0.58,0,0]]);
-  addQ('upperleg_r', [[0.14,0,0],[0.18,0,0],[0.14,0,0],[0.10,0,0],[0.14,0,0]]);
-  addQ('lowerleg_r', [[-0.28,0,0],[-0.34,0,0],[-0.28,0,0],[-0.24,0,0],[-0.28,0,0]]);
-  return tracks.length ? new THREE.AnimationClip('Fly', 1.6, tracks) : null;
+  return tracks.length ? new THREE.AnimationClip(k, cfg.dur, tracks) : null;
+}
+
+export function buildProceduralFlyClip(THREE, targetRoot) {
+  return buildProceduralHumanoidClip(THREE, targetRoot, 'fly');
 }
 
 function _clipFromJsonPack(THREE, jsonData, clipName) {
@@ -1881,14 +1924,21 @@ function _clipFromJsonPack(THREE, jsonData, clipName) {
   return null;
 }
 
-export async function bindAnimationsFromManifest(THREE, targetRoot, mounts, { loadGLB, fetchJson, nativeClips = [], urlPrefix = '' } = {}) {
+export async function bindAnimationsFromManifest(THREE, targetRoot, mounts, { loadGLB, fetchJson, nativeClips = [], urlPrefix = '', roleCode = '' } = {}) {
   const skel = inspectHumanoidSkeleton(targetRoot);
-  const resolved = new Map(); // state -> { clip, mount }
+  const resolved = new Map();
   if (!skel.bones.length) return { resolved, skel };
-  const list = (Array.isArray(mounts) && mounts.length) ? mounts : DEFAULT_HUMANOID_MOUNTS;
+  let list = (Array.isArray(mounts) && mounts.length) ? mounts : DEFAULT_HUMANOID_MOUNTS;
+  // 按角色区分射击剪辑：士兵默认持枪射击，武士及其余角色默认弓箭射击
+  if (roleCode === 'soldier') {
+    list = list.map(m => m.state === 'shoot'
+      ? { ...m, anim_code: 'anim_shoot_gun', clip_source: 'procedural:humanoid_shoot_gun', clip_name: 'ShootGun', weapon_prop: 'gun', weapon_bone: 'Hand_R' }
+      : m);
+  }
   const byState = new Map();
   for (const m of list) {
     if (!m || !m.state) continue;
+    if (m.mount_type === 'code_jsd') continue; // 严格隔离：GLB 骨骼模型绝不混挂 code_jsd 动作
     const prev = byState.get(m.state);
     if (!prev || (m.priority || 0) > (prev.priority || 0)) byState.set(m.state, m);
   }
@@ -1898,11 +1948,10 @@ export async function bindAnimationsFromManifest(THREE, targetRoot, mounts, { lo
       const src = String(m.clip_source || '');
       if (src.startsWith('script:')) return;
       if (src.startsWith('procedural:')) {
-        const fc = buildProceduralFlyClip(THREE, targetRoot);
-        if (fc) resolved.set(state, { clip: fc, mount: m });
+        const pc = buildProceduralHumanoidClip(THREE, targetRoot, src);
+        if (pc) resolved.set(state, { clip: pc, mount: m });
         return;
       }
-      // 优先检查模型自身携带的同名原生剪辑（如 soldier/runner 的 Idle/Walk/Run）
       const nativeHit = nativeClips.find((c) => c.name.toLowerCase() === String(m.clip_name || '').toLowerCase());
       if (nativeHit && (m.retarget_profile === 'direct' || !skel.isPolyfork)) {
         resolved.set(state, { clip: nativeHit, mount: m });
@@ -1928,118 +1977,240 @@ export async function bindAnimationsFromManifest(THREE, targetRoot, mounts, { lo
   return { resolved, skel };
 }
 
+// 射击武器道具手部骨骼挂点：士兵挂枪（右手骨）、武士及其余角色挂弓箭（左手持弓 + 右手持箭）
+export function detachShootWeapon(targetRoot) {
+  if (!targetRoot) return;
+  const toRemove = [];
+  targetRoot.traverse(o => { if (o.userData?.isAttachedWeapon) toRemove.push(o); });
+  for (const o of toRemove) if (o.parent) o.parent.remove(o);
+}
+
+export function attachShootWeaponToHand(THREE, targetRoot, { roleCode = '', weaponType = '' } = {}) {
+  if (!targetRoot) return null;
+  detachShootWeapon(targetRoot);
+  targetRoot.updateMatrixWorld(true);
+  const skel = inspectHumanoidSkeleton(targetRoot);
+  const kind = roleCode === 'soldier' ? (weaponType === 'bow' ? 'gun' : (weaponType || 'gun')) : (weaponType || 'bow');
+  const _fitBoneScale = (bone, mesh, targetScale = 0.88) => {
+    const ws = new THREE.Vector3(1, 1, 1);
+    bone.getWorldScale(ws);
+    mesh.scale.set(
+      targetScale / Math.max(Math.abs(ws.x), 1e-4),
+      targetScale / Math.max(Math.abs(ws.y), 1e-4),
+      targetScale / Math.max(Math.abs(ws.z), 1e-4)
+    );
+  };
+  const metal = new THREE.MeshStandardMaterial({ color: 0x262c36, metalness: 0.78, roughness: 0.28 });
+  const gunSteel = new THREE.MeshStandardMaterial({ color: 0x161a21, metalness: 0.85, roughness: 0.24 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7c5836, metalness: 0.08, roughness: 0.72 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc9a86a, metalness: 0.88, roughness: 0.24 });
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+
+  if (kind === 'gun') {
+    const handR = skel.canonical.hand_r || skel.canonical.lowerarm_r;
+    if (!handR) return null;
+    const gun = new THREE.Group();
+    gun.userData.isAttachedWeapon = true;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.56), metal);
+    body.position.set(0, 0.04, 0.22); gun.add(body);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.42, 16), gunSteel);
+    barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.065, 0.66); gun.add(barrel);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.12, 0.26), wood);
+    stock.position.set(0, 0.01, -0.14); gun.add(stock);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.14, 0.065), gunSteel);
+    grip.position.set(0, -0.06, 0.06); grip.rotation.x = 0.28; gun.add(grip);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.075), gold);
+    mag.position.set(0, -0.07, 0.26); mag.rotation.x = -0.15; gun.add(mag);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 16), gunSteel);
+    scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.13, 0.20); gun.add(scope);
+    _fitBoneScale(handR, gun, 0.68);
+    gun.rotation.set(Math.PI / 2, 0, 0);
+    gun.position.set(0, 0, 0);
+    handR.add(gun);
+    return { kind: 'gun', bone: handR.name, mesh: gun };
+  }
+
+  // 弓箭：左手挂弓体，右手挂羽箭
+  const handL = skel.canonical.hand_l || skel.canonical.lowerarm_l;
+  const handR = skel.canonical.hand_r || skel.canonical.lowerarm_r;
+  if (!handL) return null;
+  const bow = new THREE.Group();
+  bow.userData.isAttachedWeapon = true;
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.022, 10, 40, Math.PI * 0.92), wood);
+  arc.rotation.y = Math.PI / 2;
+  arc.rotation.z = -Math.PI * 0.46;
+  arc.position.set(0, 0, -0.36);
+  bow.add(arc);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 12), gold);
+  grip.position.set(0, 0, 0.19); bow.add(grip);
+  const str = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1.06, 8), stringMat);
+  str.position.set(0, 0, -0.26); bow.add(str);
+  _fitBoneScale(handL, bow, 0.78);
+  bow.rotation.set(Math.PI / 2, 0, 0);
+  bow.position.set(0, 0, 0);
+  handL.add(bow);
+
+  if (handR) {
+    const arrow = new THREE.Group();
+    arrow.userData.isAttachedWeapon = true;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.78, 10), wood);
+    shaft.rotation.x = Math.PI / 2; shaft.position.set(0, 0, 0.32); arrow.add(shaft);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.09, 8), gold);
+    tip.rotation.x = Math.PI / 2; tip.position.set(0, 0, 0.74); arrow.add(tip);
+    const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.006, 0.11), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 }));
+    fletch.position.set(0, 0, -0.02); arrow.add(fletch);
+    _fitBoneScale(handR, arrow, 0.78);
+    arrow.rotation.set(Math.PI / 2, 0, 0);
+    handR.add(arrow);
+  }
+  return { kind: 'bow', bone: handL.name, mesh: bow };
+}
+
+// 10 种第三方道具配置与生成器（对齐线上 /actions 页面占位）
+export const ACTION_PROP_SPECS = Object.freeze({
+  climb:    { label: '攀爬墙', scale: 0.68, off: [0, 0.14, 0.04], dist: 1.28 },
+  ladder:   { label: '梯子',   scale: 0.68, off: [0, 0.06, 0.10], dist: 1.28 },
+  ride:     { label: '马',     scale: 0.62, off: [0, 0.24, 0],    dist: 1.22 },
+  sit:      { label: '椅子',   scale: 0.72, off: [0, 0.24, 0.06], dist: 1.08 },
+  swim:     { label: '水面',   scale: 0.78, off: [0, -0.04, 0],   dist: 1.12 },
+  meditate: { label: '坐垫',   scale: 0.80, off: [0, 0.06, 0],    dist: 1.06 },
+  pickup:   { label: '木箱',   scale: 0.85, off: [0, 0, -0.10],   dist: 1.06 },
+  push:     { label: '大木箱', scale: 0.82, off: [0, 0, -0.16],   dist: 1.12 },
+  door:     { label: '门框',   scale: 0.74, off: [0, 0, 0.14],    dist: 1.18 },
+  shoot:    { label: '靶子',   scale: 0.85, off: [-0.22, 0, 0],   dist: 1.15 },
+});
+
+export function createActionProp(THREE, kind, H = 1.72, R = 0.85) {
+  if (!ACTION_PROP_SPECS[kind]) return null;
+  const g = new THREE.Group();
+  g.name = 'ActionProp_' + kind;
+  const stone = new THREE.MeshStandardMaterial({ color: 0x3a3f47, metalness: 0.25, roughness: 0.72 });
+  const stone2 = new THREE.MeshStandardMaterial({ color: 0x2a2e36, metalness: 0.32, roughness: 0.64 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a7156, metalness: 0.05, roughness: 0.80 });
+  const wood2 = new THREE.MeshStandardMaterial({ color: 0x6b553e, metalness: 0.05, roughness: 0.85 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc9a86a, metalness: 0.88, roughness: 0.28 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.05, roughness: 0.90 });
+  const box = (w, h, d, m, x=0, y=0, z=0, rx=0, ry=0, rz=0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
+  const cyl = (rt, rb, h, m, x=0, y=0, z=0, rx=0, ry=0, rz=0, seg=32) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
+
+  if (kind === 'climb') {
+    box(H*0.92, H*1.55, H*0.07, stone, 0, H*0.78, -H*0.20);
+    box(H*0.98, H*0.05, H*0.10, stone2, 0, H*1.58, -H*0.20);
+    const cols = [0xc9a86a, 0x7d8aa0, 0x9a7b6a, 0x6e7f72];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 3; c++) {
+      const o = new THREE.Mesh(new THREE.SphereGeometry(H*0.032, 14, 10), new THREE.MeshStandardMaterial({ color: cols[(r+c)%4], roughness: 0.85 }));
+      o.scale.set(1.25, 0.75, 0.6); o.position.set((c-1)*H*0.26+(r%2?H*0.09:-H*0.05), H*(0.24+r*0.23), -H*0.155); g.add(o);
+    }
+  } else if (kind === 'ladder') {
+    const w = H*0.30;
+    cyl(H*0.021, H*0.021, H*1.58, wood, -w/2, H*0.79, -H*0.16);
+    cyl(H*0.021, H*0.021, H*1.58, wood,  w/2, H*0.79, -H*0.16);
+    for (let i = 0; i < 7; i++) cyl(H*0.016, H*0.016, w, wood2, 0, H*(0.16+i*0.21), -H*0.16, 0, 0, Math.PI/2);
+    cyl(H*0.026, H*0.026, H*0.03, gold, -w/2, H*1.60, -H*0.16);
+    cyl(H*0.026, H*0.026, H*0.03, gold,  w/2, H*1.60, -H*0.16);
+  } else if (kind === 'ride') {
+    const coat = new THREE.MeshStandardMaterial({ color: 0x5b4a3d, roughness: 0.82 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x33291f, roughness: 0.90 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(H*0.19, H*0.62, 8, 20), coat);
+    body.rotation.z = Math.PI/2; body.position.set(0, H*0.58, 0); g.add(body);
+    box(H*0.34, H*0.17, H*0.15, coat, H*0.46, H*0.78, 0, 0, 0, -0.72);
+    box(H*0.34, H*0.13, H*0.12, coat, H*0.66, H*0.90, 0, 0, 0, -0.28);
+    box(H*0.30, H*0.05, H*0.045, darkM, H*0.40, H*0.88, 0, 0, 0, -0.72);
+    for (const lx of [-0.34, 0.34]) for (const lz of [-0.10, 0.10]) {
+      cyl(H*0.035, H*0.027, H*0.52, coat, H*lx, H*0.26, H*lz);
+      cyl(H*0.032, H*0.036, H*0.05, darkM, H*lx, H*0.025, H*lz);
+    }
+    cyl(H*0.018, H*0.045, H*0.42, darkM, -H*0.55, H*0.52, 0, 0, 0, 0.5);
+    box(H*0.30, H*0.045, H*0.30, cloth, 0, H*0.76, 0);
+    box(H*0.24, H*0.05, H*0.24, wood2, 0, H*0.80, 0);
+  } else if (kind === 'sit') {
+    box(H*0.46, H*0.045, H*0.44, wood, 0, H*0.34, -H*0.04);
+    box(H*0.46, H*0.52, H*0.04, wood, 0, H*0.62, -H*0.26);
+    for (const lx of [-0.19, 0.19]) for (const lz of [-0.22, 0.14]) cyl(H*0.02, H*0.016, H*0.34, wood2, H*lx, H*0.17, H*lz);
+    box(H*0.40, H*0.03, H*0.36, cloth, 0, H*0.375, -H*0.04);
+  } else if (kind === 'swim') {
+    const water = new THREE.Mesh(new THREE.CircleGeometry(R*1.28, 64), new THREE.MeshStandardMaterial({ color: 0x2e6f9e, transparent: true, opacity: 0.58, roughness: 0.18, side: THREE.DoubleSide }));
+    water.rotation.x = -Math.PI/2; water.position.y = H*0.40; g.add(water);
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(R*(0.42+i*0.30), H*0.006, 8, 64), new THREE.MeshBasicMaterial({ color: 0x9fd4f2, transparent: true, opacity: 0.52-i*0.13 }));
+      ring.rotation.x = Math.PI/2; ring.position.y = H*0.405 + i*0.002; g.add(ring);
+    }
+  } else if (kind === 'meditate') {
+    cyl(R*0.84, R*0.90, H*0.018, cloth, 0, H*0.009, 0, 0, 0, 0, 56);
+    cyl(H*0.24, H*0.27, H*0.09, new THREE.MeshStandardMaterial({ color: 0x746a5c, roughness: 0.95 }), 0, H*0.06, 0, 0, 0, 0, 48);
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(H*0.255, H*0.008, 8, 56), gold);
+    trim.rotation.x = Math.PI/2; trim.position.y = H*0.105; g.add(trim);
+  } else if (kind === 'pickup') {
+    box(H*0.20, H*0.20, H*0.20, wood, 0, H*0.10, H*0.42, 0, 0.5, 0);
+    box(H*0.215, H*0.035, H*0.215, wood2, 0, H*0.20, H*0.42, 0, 0.5, 0);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(H*0.055, 20, 16), new THREE.MeshStandardMaterial({ color: 0xd8be8c, metalness: 0.85, roughness: 0.25, emissive: 0x6b5322, emissiveIntensity: 0.55 }));
+    orb.position.set(0, H*0.30, H*0.42); g.add(orb);
+  } else if (kind === 'push') {
+    box(H*0.52, H*0.52, H*0.52, wood, 0, H*0.26, H*0.40);
+    for (const a of [-0.24, 0.24]) box(H*0.54, H*0.055, H*0.54, wood2, 0, H*(0.26+a), H*0.40);
+    box(H*0.055, H*0.54, H*0.54, wood2, 0, H*0.26, H*0.40);
+  } else if (kind === 'door') {
+    box(H*0.08, H*1.42, H*0.09, stone2, -H*0.34, H*0.71, -H*0.18);
+    box(H*0.08, H*1.42, H*0.09, stone2,  H*0.34, H*0.71, -H*0.18);
+    box(H*0.76, H*0.08, H*0.09, stone2, 0, H*1.44, -H*0.18);
+    box(H*0.58, H*1.34, H*0.035, wood, -H*0.10, H*0.67, -H*0.24, 0, 0.62, 0);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(H*0.032, 16, 12), gold);
+    knob.position.set(H*0.13, H*0.68, -H*0.10); g.add(knob);
+  } else if (kind === 'shoot') {
+    cyl(H*0.022, H*0.028, H*0.78, stone2, H*0.52, H*0.39, H*0.18);
+    box(H*0.30, H*0.04, H*0.22, stone2, H*0.52, H*0.02, H*0.18);
+    [0xf5f5f7, 0x2c2c2e, 0x3b82f6, 0xf5f5f7, 0xdc2626].forEach((col, i) => {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(H*(0.30-i*0.055), 48), new THREE.MeshStandardMaterial({ color: col, roughness: 0.68, side: THREE.DoubleSide }));
+      disc.position.set(H*0.52, H*0.86, H*0.18 + i*0.004); g.add(disc);
+    });
+  }
+  return g;
+}
+
 export function createHeroTurntable(THREE, radius = 1.12) {
   const g = new THREE.Group();
   g.name = 'HeroShowcaseTurntable';
   const r = Math.max(radius, 0.55);
   const hMain = r * 0.068;
   const hSub = r * 0.042;
+  const basePlinth = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.04, r * 1.13, hSub, 72), new THREE.MeshStandardMaterial({ color: 0x161a22, metalness: 0.62, roughness: 0.36 }));
+  basePlinth.position.y = -(hMain + hSub * 0.5); g.add(basePlinth);
+  const mainDisc = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.96, r * 1.04, hMain, 72), new THREE.MeshStandardMaterial({ color: 0x20252f, metalness: 0.48, roughness: 0.42 }));
+  mainDisc.position.y = -hMain * 0.5; g.add(mainDisc);
+  const topPlate = new THREE.Mesh(new THREE.CircleGeometry(r * 0.93, 72), new THREE.MeshStandardMaterial({ color: 0x1b2029, metalness: 0.28, roughness: 0.58 }));
+  topPlate.rotation.x = -Math.PI / 2; topPlate.position.y = 0.001; g.add(topPlate);
+  const outerBevel = new THREE.Mesh(new THREE.TorusGeometry(r * 0.965, Math.max(r * 0.011, 0.006), 12, 96), new THREE.MeshStandardMaterial({ color: 0xc9a86a, emissive: 0x3b2c12, emissiveIntensity: 0.45, metalness: 0.86, roughness: 0.22 }));
+  outerBevel.rotation.x = Math.PI / 2; outerBevel.position.y = 0.002; g.add(outerBevel);
+  const innerBevel = new THREE.Mesh(new THREE.TorusGeometry(r * 0.72, Math.max(r * 0.0045, 0.003), 8, 84), new THREE.MeshStandardMaterial({ color: 0x8ea4c8, emissive: 0x1e3a5f, emissiveIntensity: 0.5, metalness: 0.75, roughness: 0.3 }));
+  innerBevel.rotation.x = Math.PI / 2; innerBevel.position.y = 0.0025; g.add(innerBevel);
 
-  // 1. 底层阶梯深钛金属基座（LoL/王者荣耀英雄展台斜切质感）
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x161a22, metalness: 0.62, roughness: 0.36 });
-  const basePlinth = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.04, r * 1.13, hSub, 72), baseMat);
-  basePlinth.position.y = -(hMain + hSub * 0.5);
-  g.add(basePlinth);
-
-  // 2. 主圆盘斜切台体（拉丝深炭灰金属）
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0x20252f, metalness: 0.48, roughness: 0.42 });
-  const mainDisc = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.96, r * 1.04, hMain, 72), deckMat);
-  mainDisc.position.y = -hMain * 0.5;
-  g.add(mainDisc);
-
-  // 3. 顶面微凹深石纹台面
-  const topMat = new THREE.MeshStandardMaterial({ color: 0x1b2029, metalness: 0.28, roughness: 0.58 });
-  const topPlate = new THREE.Mesh(new THREE.CircleGeometry(r * 0.93, 72), topMat);
-  topPlate.rotation.x = -Math.PI / 2;
-  topPlate.position.y = 0.001;
-  g.add(topPlate);
-
-  // 4. 外圈克制香槟金斜切金属包边（单色克制金属质感，不刺眼）
-  const bevelMat = new THREE.MeshStandardMaterial({
-    color: 0xc9a86a, emissive: 0x3b2c12, emissiveIntensity: 0.45, metalness: 0.86, roughness: 0.22,
-  });
-  const outerBevel = new THREE.Mesh(new THREE.TorusGeometry(r * 0.965, Math.max(r * 0.011, 0.006), 12, 96), bevelMat);
-  outerBevel.rotation.x = Math.PI / 2;
-  outerBevel.position.y = 0.002;
-  g.add(outerBevel);
-
-  const innerBevel = new THREE.Mesh(
-    new THREE.TorusGeometry(r * 0.72, Math.max(r * 0.0045, 0.003), 8, 84),
-    new THREE.MeshStandardMaterial({ color: 0x8ea4c8, emissive: 0x1e3a5f, emissiveIntensity: 0.5, metalness: 0.75, roughness: 0.3 })
-  );
-  innerBevel.rotation.x = Math.PI / 2;
-  innerBevel.position.y = 0.0025;
-  g.add(innerBevel);
-
-  // 5. 中心克制光晕 + 精密刻度符文环（CanvasTexture，随转盘同步旋转）
-  const rc = document.createElement('canvas');
-  rc.width = rc.height = 512;
-  const ctx = rc.getContext('2d');
-  const cx = 256, cy = 256;
-  // 中心柔和光晕
+  const rc = document.createElement('canvas'); rc.width = rc.height = 512;
+  const ctx = rc.getContext('2d'); const cx = 256, cy = 256;
   const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 220);
-  glow.addColorStop(0, 'rgba(147, 197, 253, 0.24)');
-  glow.addColorStop(0.35, 'rgba(201, 168, 106, 0.12)');
-  glow.addColorStop(0.75, 'rgba(59, 130, 246, 0.04)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 512, 512);
-  // 精密刻度与克制几何符文弧
-  ctx.strokeStyle = 'rgba(201, 168, 106, 0.55)';
-  ctx.lineWidth = 2;
+  glow.addColorStop(0, 'rgba(147, 197, 253, 0.24)'); glow.addColorStop(0.35, 'rgba(201, 168, 106, 0.12)');
+  glow.addColorStop(0.75, 'rgba(59, 130, 246, 0.04)'); glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(201, 168, 106, 0.55)'; ctx.lineWidth = 2;
   for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * Math.PI * 2;
-    const major = i % 6 === 0;
-    const r0 = major ? 196 : 208;
-    const r1 = 222;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    ctx.stroke();
+    const a = (i / 48) * Math.PI * 2; const r0 = i % 6 === 0 ? 196 : 208;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * 222, cy + Math.sin(a) * 222); ctx.stroke();
   }
-  // 四段克制几何弧线 + 菱形节点
-  ctx.strokeStyle = 'rgba(147, 197, 253, 0.42)';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.42)'; ctx.lineWidth = 1.6;
   for (let i = 0; i < 4; i++) {
-    const a0 = i * Math.PI * 0.5 + 0.16;
-    const a1 = (i + 1) * Math.PI * 0.5 - 0.16;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 172, a0, a1);
-    ctx.stroke();
-    const ma = i * Math.PI * 0.5;
-    const mx = cx + Math.cos(ma) * 172, my = cy + Math.sin(ma) * 172;
+    ctx.beginPath(); ctx.arc(cx, cy, 172, i * Math.PI * 0.5 + 0.16, (i + 1) * Math.PI * 0.5 - 0.16); ctx.stroke();
+    const ma = i * Math.PI * 0.5, mx = cx + Math.cos(ma) * 172, my = cy + Math.sin(ma) * 172;
     ctx.fillStyle = 'rgba(201, 168, 106, 0.78)';
-    ctx.beginPath();
-    ctx.moveTo(mx, my - 5); ctx.lineTo(mx + 5, my); ctx.lineTo(mx, my + 5); ctx.lineTo(mx - 5, my);
-    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(mx, my - 5); ctx.lineTo(mx + 5, my); ctx.lineTo(mx, my + 5); ctx.lineTo(mx - 5, my); ctx.closePath(); ctx.fill();
   }
-  const runeTex = new THREE.CanvasTexture(rc);
-  runeTex.anisotropy = 4;
-  const runeOverlay = new THREE.Mesh(
-    new THREE.CircleGeometry(r * 0.92, 72),
-    new THREE.MeshBasicMaterial({ map: runeTex, transparent: true, depthWrite: false })
-  );
-  runeOverlay.rotation.x = -Math.PI / 2;
-  runeOverlay.position.y = 0.004;
-  g.add(runeOverlay);
+  const runeTex = new THREE.CanvasTexture(rc); runeTex.anisotropy = 4;
+  const runeOverlay = new THREE.Mesh(new THREE.CircleGeometry(r * 0.92, 72), new THREE.MeshBasicMaterial({ map: runeTex, transparent: true, depthWrite: false }));
+  runeOverlay.rotation.x = -Math.PI / 2; runeOverlay.position.y = 0.004; g.add(runeOverlay);
 
-  // 6. 底部柔和接地阴影
-  const sc = document.createElement('canvas');
-  sc.width = sc.height = 256;
-  const sx = sc.getContext('2d');
-  const sgr = sx.createRadialGradient(128, 128, 12, 128, 128, 128);
-  sgr.addColorStop(0, 'rgba(0,0,0,0.52)');
-  sgr.addColorStop(0.65, 'rgba(0,0,0,0.22)');
-  sgr.addColorStop(1, 'rgba(0,0,0,0)');
-  sx.fillStyle = sgr;
-  sx.fillRect(0, 0, 256, 256);
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(r * 1.38, 64),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false })
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = -(hMain + hSub) - 0.003;
-  g.add(shadow);
-
+  const sc = document.createElement('canvas'); sc.width = sc.height = 256;
+  const sx = sc.getContext('2d'); const sgr = sx.createRadialGradient(128, 128, 12, 128, 128, 128);
+  sgr.addColorStop(0, 'rgba(0,0,0,0.52)'); sgr.addColorStop(0.65, 'rgba(0,0,0,0.22)'); sgr.addColorStop(1, 'rgba(0,0,0,0)');
+  sx.fillStyle = sgr; sx.fillRect(0, 0, 256, 256);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(r * 1.38, 64), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = -(hMain + hSub) - 0.003; g.add(shadow);
   return g;
 }

@@ -79,7 +79,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                 "COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
                 "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
-                "'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'version',a.version) "
+                "'mount_type',m.mount_type,'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'prop_code',a.prop_code,'weapon_prop',CASE WHEN m.weapon_override<>'' THEN m.weapon_override ELSE a.weapon_prop END,'weapon_bone',a.weapon_bone,'version',a.version) "
                 "ORDER BY m.state, m.priority DESC, a.anim_code) "
                 "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
                 "WHERE m.model_code=living_models.model_code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text "
@@ -448,15 +448,18 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         std::lock_guard<std::mutex> g(s->Mutex());
         S out = "{\"animations\":[";
         if (PGresult* ar = s->Query(
-            "SELECT anim_code,name,clip_source,clip_name,duration_s,loop_mode,skeleton_type,version "
+            "SELECT anim_code,name,mount_type,clip_source,clip_name,duration_s,loop_mode,skeleton_type,prop_code,weapon_prop,weapon_bone,version "
             "FROM animation_library WHERE enabled=TRUE ORDER BY anim_code LIMIT 500", {})) {
             for (int i = 0; i < PQntuples(ar); ++i) {
                 if (i) out += ",";
                 auto G = [&](int c) { return S(PQgetvalue(ar, i, c)); };
                 out += "{\"anim_code\":\"" + Esc(G(0)) + "\",\"name\":\"" + Esc(G(1)) +
-                       "\",\"clip_source\":\"" + Esc(G(2)) + "\",\"clip_name\":\"" + Esc(G(3)) +
-                       "\",\"duration\":" + G(4) + ",\"loop\":" + (G(5) == "repeat" ? "true" : "false") +
-                       ",\"skeleton_type\":\"" + Esc(G(6)) + "\",\"version\":\"" + Esc(G(7)) + "\"}";
+                       "\",\"mount_type\":\"" + Esc(G(2)) +
+                       "\",\"clip_source\":\"" + Esc(G(3)) + "\",\"clip_name\":\"" + Esc(G(4)) +
+                       "\",\"duration\":" + G(5) + ",\"loop\":" + (G(6) == "repeat" ? "true" : "false") +
+                       ",\"skeleton_type\":\"" + Esc(G(7)) + "\",\"prop_code\":\"" + Esc(G(8)) +
+                       "\",\"weapon_prop\":\"" + Esc(G(9)) + "\",\"weapon_bone\":\"" + Esc(G(10)) +
+                       "\",\"version\":\"" + Esc(G(11)) + "\"}";
             }
             PQclear(ar);
         }
