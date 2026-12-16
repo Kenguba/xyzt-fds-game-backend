@@ -40,6 +40,7 @@ S ModelJson(const CharacterModelRecord& m) {
            "\",\"script_ver\":\"" + Esc(m.scriptVer) +
            "\",\"textures\":" + (m.texturesJson.empty() ? "[]" : m.texturesJson) +
            ",\"animations\":" + (m.animationsJson.empty() ? "[]" : m.animationsJson) +
+           ",\"animation_mounts\":" + (m.animationMountsJson.empty() ? "[]" : m.animationMountsJson) +
            ",\"unified_model_key\":\"" + Esc(m.unifiedModelKey) +
            "\",\"height_m\":" + Num(m.heightM) + ",\"scale\":" + Num(m.scale) +
            ",\"base_hp\":" + std::to_string(m.baseHp) + ",\"move_speed\":" + Num(m.moveSpeed) +

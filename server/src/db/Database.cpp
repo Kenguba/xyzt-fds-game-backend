@@ -671,13 +671,20 @@ bool Database::ListCharacterModels(std::vector<CharacterModelRecord>& o) {
     if (!s) return false;
     std::lock_guard<std::mutex> g(s->Mutex());
     PGresult* r = s->Query(
-        "SELECT code,name,model_asset,script_id,script_ver,textures_json::text,animations_json::text,"
-        "unified_model_key,height_m,scale,base_hp,move_speed,run_speed,fly_speed,jump_speed,sort_order "
-        "FROM character_models WHERE enabled=TRUE ORDER BY sort_order ASC, code ASC LIMIT 64", {});
+        "SELECT c.code,c.name,c.model_asset,c.script_id,c.script_ver,c.textures_json::text,c.animations_json::text,"
+        "c.unified_model_key,c.height_m,c.scale,c.base_hp,c.move_speed,c.run_speed,c.fly_speed,c.jump_speed,c.sort_order,"
+        "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
+        "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
+        "'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'version',a.version) "
+        "ORDER BY m.state, m.priority DESC, a.anim_code) "
+        "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
+        "WHERE m.model_code=c.code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text "
+        "FROM character_models c WHERE c.enabled=TRUE ORDER BY c.sort_order ASC, c.code ASC LIMIT 64", {});
     if (!r) return false;
     auto G = [&](int i, int col) { return PQgetvalue(r, i, col); };
     for (int i = 0; i < PQntuples(r); ++i) {
-        o.push_back({G(i,0), G(i,1), G(i,2), G(i,3), G(i,4), G(i,5), G(i,6), G(i,7),
+        o.push_back({G(i,0), G(i,1), G(i,2), G(i,3), G(i,4), G(i,5), G(i,6), G(i,7), G(i,16),
                      std::atof(G(i,8)), std::atof(G(i,9)), std::atof(G(i,11)), std::atof(G(i,12)),
                      std::atof(G(i,13)), std::atof(G(i,14)), std::atoi(G(i,10)), std::atoi(G(i,15))});
     }

@@ -75,7 +75,14 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                 "move_speed,run_speed,fly_speed,jump_speed,attack,defense,base_level,exp_reward,"
                 "role_behavior::text,resource_manifest::text,generator_code,draw_spec::text,"
                 "time_seed,change_formula,change_params::text,"
-                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version,"
+                "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+                "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
+                "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
+                "'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'version',a.version) "
+                "ORDER BY m.state, m.priority DESC, a.anim_code) "
+                "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
+                "WHERE m.model_code=living_models.model_code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text "
                 "FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
             if (!firstSection) out += ",";
             firstSection = false;
@@ -98,7 +105,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                            "\",\"change_params\":" + G(22) +
                            ",\"model_format\":\"" + Esc(G(23)) + "\",\"jsd_path\":\"" + Esc(G(24)) +
                            "\",\"builder_id\":\"" + Esc(G(25)) + "\",\"spatial_spec\":" + G(26) +
-                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\"}";
+                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\",\"animation_mounts\":" + G(29) + "}";
                 }
                 PQclear(res);
             }
@@ -430,5 +437,56 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         }
         HttpReply(fd, 200, kJ, "{\"model_code\":\"" + Esc(code) + "\",\"day\":" + Num(day) +
                   ",\"change_formula\":\"none\",\"scale\":1.0}");
+    }, rp);
+
+    // 7. GET /api/animations?model_code=... — 动作库正本与模型挂载清单（只读公开）
+    http.Route("GET", "/api/animations", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S modelCode = QStr(r.query, "model_code");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        S out = "{\"animations\":[";
+        if (PGresult* ar = s->Query(
+            "SELECT anim_code,name,clip_source,clip_name,duration_s,loop_mode,skeleton_type,version "
+            "FROM animation_library WHERE enabled=TRUE ORDER BY anim_code LIMIT 500", {})) {
+            for (int i = 0; i < PQntuples(ar); ++i) {
+                if (i) out += ",";
+                auto G = [&](int c) { return S(PQgetvalue(ar, i, c)); };
+                out += "{\"anim_code\":\"" + Esc(G(0)) + "\",\"name\":\"" + Esc(G(1)) +
+                       "\",\"clip_source\":\"" + Esc(G(2)) + "\",\"clip_name\":\"" + Esc(G(3)) +
+                       "\",\"duration\":" + G(4) + ",\"loop\":" + (G(5) == "repeat" ? "true" : "false") +
+                       ",\"skeleton_type\":\"" + Esc(G(6)) + "\",\"version\":\"" + Esc(G(7)) + "\"}";
+            }
+            PQclear(ar);
+        }
+        out += "],\"mounts\":[";
+        PGresult* mr = modelCode.empty()
+            ? s->Query(
+                "SELECT m.model_code,m.state,m.anim_code,a.name,a.clip_source,a.clip_name,"
+                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version "
+                "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
+                "WHERE m.enabled=TRUE AND a.enabled=TRUE ORDER BY m.model_code, m.state, m.priority DESC LIMIT 2000", {})
+            : s->Query(
+                "SELECT m.model_code,m.state,m.anim_code,a.name,a.clip_source,a.clip_name,"
+                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version "
+                "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
+                "WHERE m.model_code=$1 AND m.enabled=TRUE AND a.enabled=TRUE ORDER BY m.state, m.priority DESC LIMIT 200", {modelCode});
+        if (mr) {
+            for (int i = 0; i < PQntuples(mr); ++i) {
+                if (i) out += ",";
+                auto G = [&](int c) { return S(PQgetvalue(mr, i, c)); };
+                out += "{\"model_code\":\"" + Esc(G(0)) + "\",\"state\":\"" + Esc(G(1)) +
+                       "\",\"anim_code\":\"" + Esc(G(2)) + "\",\"name\":\"" + Esc(G(3)) +
+                       "\",\"clip_source\":\"" + Esc(G(4)) + "\",\"clip_name\":\"" + Esc(G(5)) +
+                       "\",\"duration\":" + G(6) + ",\"loop\":" + (G(7) == "repeat" ? "true" : "false") +
+                       ",\"priority\":" + G(8) + ",\"speed_scale\":" + G(9) +
+                       ",\"skeleton_type\":\"" + Esc(G(10)) + "\",\"retarget_profile\":\"" + Esc(G(11)) +
+                       "\",\"version\":\"" + Esc(G(12)) + "\"}";
+            }
+            PQclear(mr);
+        }
+        out += "]}";
+        HttpReplyEx(fd, 200, kJ, out, "Cache-Control: public, max-age=30\r\n");
     }, rp);
 }

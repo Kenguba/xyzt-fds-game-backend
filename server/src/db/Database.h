@@ -35,7 +35,7 @@ struct RaceResult {
 };
 
 struct CharacterModelRecord {
-    std::string code, name, modelAsset, scriptId, scriptVer, texturesJson, animationsJson, unifiedModelKey;
+    std::string code, name, modelAsset, scriptId, scriptVer, texturesJson, animationsJson, unifiedModelKey, animationMountsJson;
     double heightM = 1.72, scale = 1.0, moveSpeed = 3.2, runSpeed = 6.2, flySpeed = 38.0, jumpSpeed = 6.4;
     int baseHp = 100, sortOrder = 0;
 };

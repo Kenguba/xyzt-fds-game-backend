@@ -1,34 +1,48 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>角色模型 · FDSGAME</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1220;color:#e8eef7}
-header{padding:24px 20px 0;max-width:1100px;margin:auto}h1{margin:0;font-size:26px}.sub{color:#93a4bd;margin-top:6px;font-size:14px}a{color:#7dd3fc}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#101012;color:#f5f5f7}
+header{padding:24px 20px 0;max-width:1100px;margin:auto}h1{margin:0;font-size:26px}.sub{color:#a1a1a6;margin-top:6px;font-size:14px}a{color:#2997ff}
 .tabs{max-width:1100px;margin:18px auto 0;padding:0 20px;display:flex;gap:8px;flex-wrap:wrap}
-.tab{border:1px solid #2b4470;background:#131e33;color:#c7d5ea;padding:9px 18px;border-radius:999px;font-size:15px;cursor:pointer}
-.tab.active{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
+.tab{border:1px solid #38383a;background:#1c1c1e;color:#e5e5ea;padding:9px 18px;border-radius:999px;font-size:15px;cursor:pointer}
+.tab.active{background:#2997ff;border-color:#2997ff;color:#fff;font-weight:700}
 main{max-width:1100px;margin:auto;padding:16px 20px 40px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.card{background:#131e33;border:1px solid #24365a;border-radius:14px;padding:14px}
-.view{height:260px;border-radius:10px;background:radial-gradient(circle at 50% 35%,#1d2f52,#0d1626 75%);position:relative;overflow:hidden;touch-action:none;cursor:grab}
-.view canvas{width:100%;height:100%;display:block}.hint{position:absolute;right:8px;bottom:6px;font-size:11px;color:#7d8fb0}
-.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#93a4bd;font-size:13px}
-.name{font-size:18px;font-weight:700;margin-top:12px}.code{color:#7d8fb0;font-size:12px;margin:2px 0 8px;word-break:break-all}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#1d3a5f;color:#9fd0ff;font-size:12px;margin-bottom:8px}
-.rows{font-size:13px;color:#b9c7dd;line-height:1.9}.rows b{color:#fff}
+.card{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:14px;padding:14px}
+.view{height:260px;border-radius:10px;background:radial-gradient(circle at 50% 35%,#2c2c2e,#161618 75%);position:relative;overflow:hidden;touch-action:none;cursor:grab}
+.view canvas{width:100%;height:100%;display:block}.hint{position:absolute;right:8px;bottom:6px;font-size:11px;color:#6e6e73}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a1a1a6;font-size:13px}
+.name{font-size:18px;font-weight:700;margin-top:12px}.code{color:#6e6e73;font-size:12px;margin:2px 0 8px;word-break:break-all}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#2c2c2e;color:#2997ff;font-size:12px;margin-bottom:8px}
+.rows{font-size:13px;color:#a1a1a6;line-height:1.9}.rows b{color:#fff}
 #cf-sky-root{position:fixed!important;left:-9999px!important;top:0!important;width:10px!important;height:10px!important;overflow:hidden!important;pointer-events:none!important}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:99;display:none;align-items:center;justify-content:center;padding:14px}
+.modal.open{display:flex}
+.modal-box{background:#1c1c1e;border:1px solid #38383a;border-radius:16px;width:min(920px,96vw);max-height:94vh;overflow:auto;padding:16px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modal-title{font-size:20px;font-weight:700}
+.modal-close{border:1px solid #38383a;background:#2c2c2e;color:#fff;border-radius:999px;padding:8px 16px;cursor:pointer;font-size:15px}
+.modal-view{height:min(56vh,520px);margin-top:12px}
+.modal-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.act{border:1px solid #38383a;background:#1c1c1e;color:#e5e5ea;padding:9px 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.act.active{background:#2997ff;color:#fff;font-weight:700}
+.act:disabled{opacity:.45;cursor:not-allowed}
+.card{cursor:pointer}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
 <header><h1>角色模型</h1><div class="sub">真实模型实时加载 · 数据来自后端模型库 · <a href="/">返回游戏</a></div><div class="sub" id="status">加载中…</div></header>
 <nav class="tabs" id="tabs"></nav>
 <main><div class="grid" id="grid"></div></main>
+<div class="modal" id="modal"><div class="modal-box"><div class="modal-head"><div class="modal-title" id="modalTitle"></div><button class="modal-close" id="modalClose">关闭 ✕</button></div><div class="view modal-view" id="modalView"><div class="loading">模型加载中…</div></div><div class="rows" id="modalSub" style="margin-top:10px"></div><div class="modal-actions" id="modalActions"></div></div></div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { resolveApiBase, JsdModelRegistry, alignAndVerifyModelBBox } from '/shared/world-core.js';
+import { resolveApiBase, JsdModelRegistry, alignAndVerifyModelBBox, bindAnimationsFromManifest } from '/shared/world-core.js';
 const TYPE={player:'玩家',npc:'NPC',hostile_zombie_fast:'敌对·快丧尸',hostile_zombie_slow:'敌对·慢丧尸',hostile_zombie_ability:'敌对·能力丧尸',animal:'动物',plant:'植物'};
 const MODEL={soldier:'models/char_hero_soldier.glb',ranger:'models/char_ranger.glb',robert:'models/char_worker.glb',yuki:'models/yuki_npc_sori_ko_01.glb',
  npc_tall_guard:'models/char_worker.glb',npc_office_m:'models/char_office.glb',npc_student_f:'models/char_runner.glb',npc_child:'models/char_runner.glb',
@@ -108,8 +122,13 @@ function makeViewer(el,m){
    const fitH=targetH, fitW=Math.max(size.x,size.z)*s;
    const dist=Math.max(fitH/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2))), fitW/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))*0.8)*1.34;
    v.baseDist=Math.max(dist,1.6); cam.position.set(0,0,v.baseDist); cam.lookAt(0,0,0);
-   if(anims.length){ mixer=new THREE.AnimationMixer(obj); const clip=anims.find(a=>/idle/i.test(a.name))||anims[0]; mixer.clipAction(clip).play(); }
-   el.querySelector('.loading')?.remove();
+   v.resolved=new Map();
+   if(Array.isArray(m.animation_mounts)&&m.animation_mounts.length&&!String(m._char_model_asset||'').startsWith('script:')){
+     try{ const r=await bindAnimationsFromManifest(THREE,obj,m.animation_mounts,{loadGLB,nativeClips:anims,urlPrefix:'/',fetchJson:async u=>(await fetch(u)).json()}); v.resolved=r.resolved; }catch(e){}
+   }
+   const idleClip=(v.resolved.get('idle')||{}).clip||anims.find(a=>/idle/i.test(a.name))||anims[0];
+   if(idleClip){ mixer=new THREE.AnimationMixer(obj); mixer.clipAction(idleClip).play(); }
+   v.anims=anims; v.play=clip=>{ if(!clip)return; if(!mixer)mixer=new THREE.AnimationMixer(obj); mixer.stopAllAction(); mixer.clipAction(clip).reset().play(); }; el.dispatchEvent(new Event('anims-ready')); el.querySelector('.loading')?.remove();
   }catch(e){ const l=el.querySelector('.loading'); if(l)l.textContent='模型加载失败：'+e.message; }
  })();
  return v;
@@ -133,13 +152,61 @@ function card(m){
 }
 const TABS=[['player','玩家角色'],['npc','NPC 角色'],['other','其他活体'],['jsd','程序化 .jsd']];
 let groups={player:[],npc:[],other:[],jsd:[]},cur='player';
+
+// ===== 点击卡片大弹窗：中间模型展示 + 该模型挂载动作清单，点动作切换播放 =====
+const MODAL_STATES=[['idle','待机','idle'],['walk','走','walk'],['run','跑','run|sprint'],['attack','挥剑','attack|sword|slash|punch|kick'],['hit','受击','hit|hurt'],['death','死亡','death|die'],['climb','攀爬','climb'],['ladder','爬梯','ladder'],['fly','飞行','fly|flight']];
+let modalViewer=null;
+function closeModal(){ const md=document.getElementById('modal'); md.classList.remove('open');
+ if(modalViewer){modalViewer.alive=false;modalViewer.renderer.dispose();modalViewer=null;}
+ document.getElementById('modalView').innerHTML='<div class="loading">模型加载中…</div>'; }
+document.getElementById('modalClose').onclick=closeModal;
+document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
+function openModal(title,sub,backendAnims,makeFn,initialState){
+ closeModal();
+ document.getElementById('modalTitle').textContent=title;
+ document.getElementById('modalSub').textContent=sub||'';
+ const box=document.getElementById('modalActions'); box.innerHTML='';
+ document.getElementById('modal').classList.add('open');
+ const view=document.getElementById('modalView');
+ modalViewer=makeFn(view);
+ const build=()=>{
+  const clips=(modalViewer&&modalViewer.anims)||[];
+  box.innerHTML='';
+  MODAL_STATES.forEach(st=>{
+   const re=new RegExp(st[2],'i');
+   const clip=((modalViewer&&modalViewer.resolved&&modalViewer.resolved.get(st[0]))||{}).clip||clips.find(a=>re.test(a.name));
+   const mounted=clip||(backendAnims||[]).some(a=>re.test(String(a).replace(/^mecha:/,'')));
+   const b=document.createElement('button'); b.className='act';
+   b.textContent=st[1]+(mounted?'':' · 待挂载'); b.disabled=!clip;
+   if(initialState===st[0]&&clip)b.classList.add('active');
+   b.onclick=()=>{ box.querySelectorAll('.act').forEach(x=>x.classList.remove('active')); b.classList.add('active');
+     if(modalViewer&&modalViewer.play)modalViewer.play(clip); };
+   box.appendChild(b);
+  });
+  // 模型自带但不在状态表的片段也列出
+  clips.forEach(a=>{ if(MODAL_STATES.some(st=>new RegExp(st[2],'i').test(a.name)))return;
+   const b=document.createElement('button'); b.className='act'; b.textContent=a.name;
+   b.onclick=()=>{ box.querySelectorAll('.act').forEach(x=>x.classList.remove('active')); b.classList.add('active');
+     if(modalViewer&&modalViewer.play)modalViewer.play(a); };
+   box.appendChild(b); });
+ };
+ if(modalViewer&&modalViewer.anims)build();
+ else view.addEventListener('anims-ready',build,{once:true});
+}
+function cardClick(el,fn){ let sx=0,sy=0;
+ el.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;});
+ el.addEventListener('click',e=>{ if(Math.hypot(e.clientX-sx,e.clientY-sy)<8)fn(); }); }
+
 function render(){
  document.getElementById('tabs').innerHTML=TABS.map(([k,label])=>'<button class="tab'+(k===cur?' active':'')+'" data-k="'+k+'">'+label+' · '+groups[k].length+'</button>').join('');
  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=b.dataset.k;render();});
  for(const v of viewers){v.alive=false;v.renderer.dispose();} viewers.length=0;
  const grid=document.getElementById('grid');
  grid.innerHTML=groups[cur].map(card).join('');
- grid.querySelectorAll('.view').forEach(el=>{ const m=groups[cur].find(x=>x.model_code===el.dataset.code); makeViewer(el,m); });
+ const io=new IntersectionObserver(es=>{for(const e of es){if(e.isIntersecting&&!e.target.dataset.done){e.target.dataset.done=1;const m=groups[cur].find(x=>x.model_code===e.target.dataset.code);makeViewer(e.target,m);io.unobserve(e.target);}}},{rootMargin:'600px'});
+ grid.querySelectorAll('.view').forEach(el=>io.observe(el));
+ grid.querySelectorAll('.card').forEach((el,i)=>{ const m=groups[cur][i];
+  cardClick(el,()=>openModal(m.name+' · '+m.model_code,'该模型挂载的动作（后端为准），点动作中间播放',m.animations||[],v=>makeViewer(v,m),'idle')); });
 }
 try{
  const apiBase=(typeof resolveApiBase==='function')?resolveApiBase():'';

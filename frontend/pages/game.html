@@ -335,7 +335,7 @@ globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
-import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze } from '/shared/world-core.js';
+import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS } from '/shared/world-core.js';
 const _sharedPool = new SharedResourcePool();
 window.__sharedPool = _sharedPool;
 window.__sharedPoolStats = () => _sharedPool.stats();
@@ -3607,18 +3607,44 @@ async function loadCharacters(){
       _syncHeroPickerUi();
       return window.__heroKind;
     }
-    let target = next[1]();
-    if(next[0] === 'yuki' && !target){
-      showToast('正在懒加载雪女 Yuki...');
+    window.__dynamicHeroes = window.__dynamicHeroes || {};
+    window.__bindHeroMountedAnims = window.__bindHeroMountedAnims || (async (ch, rec) => {
+      if(!ch || !ch.holder || !ch.mixer) return ch;
+      const mounts = (rec && Array.isArray(rec.animation_mounts) && rec.animation_mounts.length) ? rec.animation_mounts : DEFAULT_HUMANOID_MOUNTS;
+      const glbCache = window.__r8GlbCache || (window.__r8GlbCache = new Map());
+      const loadGLB = u => { if(!glbCache.has(u)) glbCache.set(u, loader.loadAsync(u)); return glbCache.get(u); };
+      const nativeClips = Object.values(ch.actions || {}).map(a => a && a.getClip && a.getClip()).filter(Boolean);
+      const { resolved } = await bindAnimationsFromManifest(THREE, ch.holder, mounts, {
+        loadGLB, fetchJson: fetchJsonCached, nativeClips,
+      });
+      const stateKeyMap = { idle:'Idle', walk:'Walk', run:'Run', attack:'Attack', hit:'Hit', death:'Death', climb:'ClimbUp', ladder:'LadderClimbCMU', fly:'Fly' };
+      for(const [st, entry] of resolved.entries()){
+        if(!entry || !entry.clip) continue;
+        const k = stateKeyMap[st] || st;
+        const act = ch.mixer.clipAction(entry.clip);
+        if(entry.mount && Number.isFinite(Number(entry.mount.speed_scale))) act.setEffectiveTimeScale(Number(entry.mount.speed_scale));
+        ch.actions[k] = act;
+      }
+      if(ch.play && ch.actions.Idle) ch.play('Idle', 0.12);
+      return ch;
+    });
+    let target = window.__dynamicHeroes[next[0]] || next[1]();
+    const rec = next[4] || null;
+    const dynAsset = rec && rec.model_asset && !String(rec.model_asset).startsWith('script:') ? rec.model_asset : null;
+    if(dynAsset && (!target || target._assetUrl !== dynAsset)){
+      showToast('正在加载 ' + (next[3] || next[0]) + '...');
       try{
-        const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb');
-        charTemplates.set('char_yuki', gltf);
-        const yObj = makeCharacter('char_yuki', 1.68, true);
-        yObj.holder.traverse(o=>{ if(o.isBone) o.userData.restQ=o.quaternion.clone(); });
-        if(window.__bindYukiLadder) window.__bindYukiLadder(yObj);
-        if(window.__swimAnimPack && window.__swimAnimPack.yuki) _bindSwimClips(yObj, window.__swimAnimPack.yuki);
-        window.__heroYuki = target = yObj;
-      }catch(e){ console.error('yuki load failed', e); showToast('雪女模型未就绪'); return window.__heroKind; }
+        const mapKey = 'char_' + next[0];
+        const gltf = await loader.loadAsync(dynAsset);
+        charTemplates.set(mapKey, gltf);
+        const cObj = makeCharacter(mapKey, Number(rec.height_m) || 1.72, true);
+        cObj._assetUrl = dynAsset;
+        cObj.holder.traverse(o=>{ if(o.isBone) o.userData.restQ=o.quaternion.clone(); });
+        alignAndVerifyModelBBox(THREE, cObj.holder, { targetHeight: Number(rec.height_m) || 1.72, anchorY: 0 }, 0.05);
+        await window.__bindHeroMountedAnims(cObj, rec);
+        if(target && target.holder && target !== hero) target.holder.visible = false;
+        window.__dynamicHeroes[next[0]] = target = cObj;
+      }catch(e){ console.error('hero load failed', next[0], e); if(!target){ showToast((next[3]||next[0]) + ' 模型未就绪'); return window.__heroKind; } }
     }
     if(!target) return window.__heroKind;
     hero.holder.visible = false; hero = target; hero.holder.visible = true;
@@ -11721,11 +11747,10 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     pvScene.add(new THREE.HemisphereLight(0xdceaff, 0x1b2436, 1.4));
     const keyL = new THREE.DirectionalLight(0xfff1d6, 2.2); keyL.position.set(3, 5, 4); pvScene.add(keyL);
     const rimL = new THREE.DirectionalLight(0x6ec6ff, 1.1); rimL.position.set(-4, 3, -3); pvScene.add(rimL);
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.32, 0.14, 32), new THREE.MeshStandardMaterial({ color:0x1b2b46, metalness:0.55, roughness:0.35 }));
-    ped.position.y = -0.07; pvScene.add(ped);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.025, 10, 48), new THREE.MeshStandardMaterial({ color:0xe3b14f, emissive:0x7a5210, metalness:0.8, roughness:0.22 }));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.01; pvScene.add(ring);
     pvRoot = new THREE.Group(); pvScene.add(pvRoot);
+    const pvTurntable = createHeroTurntable(THREE, 1.18);
+    pvTurntable.position.y = -0.004;
+    pvRoot.add(pvTurntable);
   }
 
   async function mountPreviewModel(code){
@@ -11758,6 +11783,8 @@ window.__skyMountPromise = _skyManager.loadAndMount({
       if(charTemplates.has(mapKey)){
         const targetH = (rosterRec && Number(rosterRec.height_m)) || (code === 'yuki' ? 1.68 : 1.72);
         const ch = makeCharacter(mapKey, targetH, false);
+        alignAndVerifyModelBBox(THREE, ch.holder, { targetHeight: targetH, anchorY: 0 }, 0.05);
+        if(window.__bindHeroMountedAnims) await window.__bindHeroMountedAnims(ch, rosterRec);
         obj = ch.holder;
         obj.userData._pvChar = ch;
         if(ch.play) ch.play(pvAct === 'Attack' ? (ch.actions.Attack ? 'Attack' : 'Idle') : (ch.actions[pvAct] ? pvAct : 'Idle'), 0.1);
@@ -11769,7 +11796,8 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     if(obj){
       obj.visible = true;
       obj.position.set(0, 0, 0);
-      obj.rotation.set(0, pvYaw, 0);
+      obj.rotation.set(0, 0, 0);
+      pvRoot.rotation.y = pvYaw;
       pvRoot.add(obj);
       pvModel = obj;
     }
@@ -11792,7 +11820,7 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     const dt = 0.016; pvClock += dt;
     if(pvModel){
       if(!pvDrag) pvYaw += dt * 0.32;
-      pvModel.rotation.y = pvYaw;
+      if(pvRoot) pvRoot.rotation.y = pvYaw;
       if(pvMechaAnim && pvMechaAnim.updateMechaRig){
         pvMechaAnim.updateMechaRig(dt, { t: pvClock, speed: pvAct === 'Run' ? 6.0 : (pvAct === 'Walk' ? 3.2 : 0), air: pvAct === 'Jump', flying: false, preview: true });
       } else if(pvModel.userData._pvChar && pvModel.userData._pvChar.mixer){
