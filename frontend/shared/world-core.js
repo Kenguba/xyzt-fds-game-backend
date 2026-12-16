@@ -391,6 +391,9 @@ export class CanonicalBackendMap {
   }
 
   _pushGeo(key, color, geo, x, y, z, ry = 0, pitch = 0) {
+    geo = geo.index ? geo.toNonIndexed() : geo;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    if (!geo.attributes.uv) geo.setAttribute('uv', new this.THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     if (pitch) geo.rotateZ(pitch);
     if (ry) geo.rotateY(ry);
     geo.translate(x, y, z);
@@ -607,145 +610,242 @@ export class CanonicalBackendMap {
 
     box('earth', 0xb8bcb9, 1040, 0.1, 740, 0, -0.22, 0);
 
-    // Viaduct curved corner fillets
-    const trim = new Map();
-    const arcs = [];
-    const ends = new Map();
+    // 道路建造与 game 本体 buildMergedRoadMesh 同一份逻辑(R47 高架连续截面放样+C1弧弯+落地倒角+跨河实心桥), 不再各维护一份
+    const segList = [];
     for (const r of roads) {
-      if (!((r.y1_mm || 0) > 50 || (r.y2_mm || 0) > 50)) continue;
-      for (const e of [1, 2]) {
+      const x1 = r.x1_mm / 1000, z1 = r.z1_mm / 1000, x2 = r.x2_mm / 1000, z2 = r.z2_mm / 1000;
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.5) continue;
+      const seg = { id: r.id, kind: String(r.kind || 'core'), x1_mm: r.x1_mm, z1_mm: r.z1_mm, x2_mm: r.x2_mm, z2_mm: r.z2_mm,
+        x1, z1, x2, z2, y1: (r.y1_mm || 0) / 1000, y2: (r.y2_mm || 0) / 1000,
+        deckH: (r.deck_h_mm || 0) / 1000, pierSp: (r.pier_spacing_mm || 0) / 1000,
+        width: Math.max(2.0, (r.width_mm || 7500) / 1000), len };
+      const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+      if (!(seg.kind === 'bridge' || seg.y1 > 0.05 || seg.y2 > 0.05) && minX >= 134.5 && maxX <= 154.5) continue;
+      segList.push(seg);
+    }
+    const push = (key, color, geo, x, y, z, ry = 0, pitch = 0) => this._pushGeo(key, color, geo, x, y, z, ry, pitch);
+    const loftQuad = (key, color, frames, profFn, cap0 = true, cap1 = true) => {
+      if(frames.length < 2) return;
+      const pos = [], rings = frames.map(f => profFn(f).map(([u, v]) => [f.x + f.nx * u, f.y + v, f.z + f.nz * u]));
+      const K = rings[0].length;
+      const tri = (a, b, c) => { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
+      for(let i = 0; i < rings.length - 1; i++){
+        for(let j = 0; j < K; j++){
+          const j2 = (j + 1) % K;
+          tri(rings[i][j], rings[i+1][j], rings[i+1][j2]);
+          tri(rings[i][j], rings[i+1][j2], rings[i][j2]);
+        }
+      }
+      if(cap0 && K >= 3) for(let j = 1; j < K - 1; j++) tri(rings[0][0], rings[0][j], rings[0][j+1]);
+      if(cap1 && K >= 3){ const R = rings[rings.length - 1]; for(let j = 1; j < K - 1; j++) tri(R[0], R[j+1], R[j]); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+      g.computeVertexNormals();
+      push(key, color, g, 0, 0, 0);
+    };
+    const emitElevatedFrames = (frames, cap0 = true, cap1 = true) => {
+      loftQuad('asphalt', 0x34383c, frames, f => [[-f.w/2, -f.dH], [f.w/2, -f.dH], [f.w/2, 0], [-f.w/2, 0]], cap0, cap1);
+      for(const sg of [-1, 1]){
+        let run = [];
+        const flush = () => {
+          if(run.length >= 2){
+            loftQuad('parapet', 0xb9bec4, run, f => { const h = 0.55 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.125,0],[c+0.125,0],[c+0.125,h],[c-0.125,h]]; }, true, true);
+            loftQuad('rail', 0x8a949c, run, f => { const h = 0.55 * f.pS, rh = 0.12 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.075,h+0.01],[c+0.075,h+0.01],[c+0.075,h+0.01+rh],[c-0.075,h+0.01+rh]]; }, true, true);
+          }
+          run = [];
+        };
+        for(const f of frames){ if(f.pS > 0.02) run.push(f); else flush(); }
+        flush();
+      }
+      let acc = 0;
+      for(let i = 0; i < frames.length - 1; i++){
+        const A = frames[i], B = frames[i+1], dx = B.x - A.x, dz = B.z - A.z, hl = Math.hypot(dx, dz);
+        if(hl < 1e-3) continue;
+        const prev = acc; acc += hl; const step = 6;
+        for(let d = Math.ceil(prev / step) * step - prev; d < hl; d += step){
+          const t = d / hl, x = A.x + dx * t, z = A.z + dz * t, y = A.y + (B.y - A.y) * t + 0.03;
+          push('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.2), x, y, z, -Math.atan2(dz, dx), Math.atan2(B.y - A.y, hl));
+        }
+      }
+    };
+
+    const groundRoads = segList.filter(r => !(r.y1 > 0.05 || r.y2 > 0.05));
+    const landingFlat = (r, endIdx) => {
+      const x0 = endIdx === 1 ? r.x1 : r.x2, z0 = endIdx === 1 ? r.z1 : r.z2;
+      const x1 = endIdx === 1 ? r.x2 : r.x1, z1 = endIdx === 1 ? r.z2 : r.z1;
+      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, w = r.width;
+      let flat = 0; const fillets = [];
+      for(const g of groundRoads){
+        const gl = Math.hypot(g.x2 - g.x1, g.z2 - g.z1); if(gl < 0.1) continue;
+        const gux = (g.x2 - g.x1) / gl, guz = (g.z2 - g.z1) / gl;
+        if(Math.abs(ux * gux + uz * guz) > 0.35) continue;
+        const gnx = -guz, gnz = gux, d0 = (x0 - g.x1) * gnx + (z0 - g.z1) * gnz, dn = ux * gnx + uz * gnz;
+        if(Math.abs(dn) < 0.5) continue;
+        const sInt = -d0 / dn; if(sInt < -g.width / 2 - 2 || sInt > 18) continue;
+        const ix = x0 + ux * sInt, iz = z0 + uz * sInt, proj = (ix - g.x1) * gux + (iz - g.z1) * guz;
+        if(proj < -w / 2 - 2 || proj > gl + w / 2 + 2) continue;
+        const edge = sInt + g.width / 2 + 1.2; if(edge > flat) flat = edge;
+        fillets.push({ ix, iz, ux, uz, gux, guz, w, gw: g.width });
+      }
+      return { flat: Math.min(flat, L * 0.25), fillets };
+    };
+
+    const trim = new Map(), arcs = [], ends = new Map(), rampPlan = new Map();
+    for(const r of segList){
+      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
+      for(const e of [1, 2]){
         const k = (e === 1 ? r.x1_mm : r.x2_mm) + ',' + (e === 1 ? r.z1_mm : r.z2_mm);
-        if (!ends.has(k)) ends.set(k, []);
+        if(!ends.has(k)) ends.set(k, []);
         ends.get(k).push({ r, e });
       }
     }
-    for (const list of ends.values()) {
-      if (list.length !== 2) continue;
+    for(const list of ends.values()){
+      if(list.length !== 2) continue;
       const [a, b] = list;
-      const corner = [(a.e === 1 ? a.r.x1_mm : a.r.x2_mm) / 1000, (a.e === 1 ? a.r.z1_mm : a.r.z2_mm) / 1000];
-      const dir = (o) => {
-        const dx = (o.e === 1 ? o.r.x2_mm : o.r.x1_mm) / 1000 - corner[0];
-        const dz = (o.e === 1 ? o.r.z2_mm : o.r.z1_mm) / 1000 - corner[1];
-        const l = Math.hypot(dx, dz);
+      const corner = [(a.e === 1 ? a.r.x1 : a.r.x2), (a.e === 1 ? a.r.z1 : a.r.z2)];
+      const dir = o => {
+        const dx = (o.e === 1 ? o.r.x2 : o.r.x1) - corner[0], dz = (o.e === 1 ? o.r.z2 : o.r.z1) - corner[1], l = Math.hypot(dx, dz);
         return [dx / l, dz / l, l];
       };
-      const u = dir(a);
-      const v = dir(b);
-      if (u[0] * v[0] + u[1] * v[1] < -0.7) continue;
+      const u = dir(a), v = dir(b);
+      if(u[0] * v[0] + u[1] * v[1] < -0.7) continue;
       const R = Math.min(18, u[2] * 0.35, v[2] * 0.35);
-      for (const o of [a, b]) {
-        if (!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]);
-        trim.get(o.r.id)[o.e - 1] = R;
+      for(const o of [a, b]){ if(!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]); trim.get(o.r.id)[o.e - 1] = R; }
+      const p0 = [corner[0] + u[0] * R, corner[1] + u[1] * R], p1 = [corner[0] + v[0] * R, corner[1] + v[1] * R];
+      let arcLen = 0, prev = p0;
+      for(let i = 1; i <= 24; i++){
+        const t = i / 24, q = 1 - t;
+        const nx = q*q*p0[0] + 2*q*t*corner[0] + t*t*p1[0], nz = q*q*p0[1] + 2*q*t*corner[1] + t*t*p1[1];
+        arcLen += Math.hypot(nx - prev[0], nz - prev[1]); prev = [nx, nz];
       }
-      const yAt = (o, l) => { const cy = o.e === 1 ? o.r.y1_mm : o.r.y2_mm; return (cy + ((o.e === 1 ? o.r.y2_mm : o.r.y1_mm) - cy) * R / l) / 1000; };
-      arcs.push({
-        p0: [corner[0] + u[0] * R, corner[1] + u[1] * R],
-        c: corner,
-        p1: [corner[0] + v[0] * R, corner[1] + v[1] * R],
-        y0: yAt(a, u[2]), y1: yAt(b, v[2]), // 弧端取裁剪点坡面高, 非转角高
-        yc: Math.max(a.e === 1 ? a.r.y1_mm : a.r.y2_mm, b.e === 1 ? b.r.y1_mm : b.r.y2_mm) / 1000,
-        w: (a.r.width_mm + b.r.width_mm) / 2000,
-        deckH: Math.max(a.r.deck_h_mm || 1200, b.r.deck_h_mm || 1200) / 1000,
-      });
+      arcs.push({ a, b, p0, c: corner, p1, arcLen, w0: a.r.width, w1: b.r.width, deckH: Math.max(a.r.deckH || 1.2, b.r.deckH || 1.2) });
     }
-    this.arcs = arcs;
-    this.stats.arcs = arcs.length;
+    this.arcs = arcs; this.stats.arcs = arcs.length;
 
-    for (const r of roads) {
-      let x1 = r.x1_mm / 1000, z1 = r.z1_mm / 1000, x2 = r.x2_mm / 1000, z2 = r.z2_mm / 1000;
-      const w = r.width_mm / 1000;
-      const tr = trim.get(r.id);
-      if (tr) {
-        const L0 = Math.hypot(x2 - x1, z2 - z1);
-        const ux = (x2 - x1) / L0, uz = (z2 - z1) / L0;
-        x1 += ux * tr[0]; z1 += uz * tr[0]; x2 -= ux * tr[1]; z2 -= uz * tr[1];
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    for(const r of segList){
+      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
+      const L0 = r.len, tr = trim.get(r.id) || [0, 0];
+      let ext1 = 0, ext2 = 0;
+      for(const a of arcs){
+        if(a.a.r.id === r.id){ if(a.a.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
+        if(a.b.r.id === r.id){ if(a.b.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
       }
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      if (len < 0.001) continue;
-      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = -Math.atan2(z2 - z1, x2 - x1);
-      const px = -(z2 - z1) / len, pz = (x2 - x1) / len, core = r.kind === 'core', yo = x2 === x1 ? 0.01 : 0;
-      let y1 = (r.y1_mm || 0) / 1000, y2 = (r.y2_mm || 0) / 1000;
-      const deckH = (r.deck_h_mm || 0) / 1000, pierSp = (r.pier_spacing_mm || 0) / 1000;
-      if (tr) {
-        const L0 = Math.hypot(r.x2_mm - r.x1_mm, r.z2_mm - r.z1_mm) / 1000;
-        y1 += (y2 - y1) * tr[0] / L0;
-        y2 -= (y2 - (r.y1_mm || 0) / 1000) * tr[1] / L0;
-      }
-      const elev = y1 > 0.05 || y2 > 0.05;
-      const pitch = elev ? Math.atan2(y2 - y1, len) : 0;
-      const slen = len / Math.cos(pitch);
-      const top1 = y1 + 0.10, top2 = y2 + 0.10, midTop = (top1 + top2) / 2;
-      const thick = elev ? Math.max(deckH, 0.6) : 0.07;
-      if (elev) this.stats.elevated++;
-
-      this._pushGeo('asphalt', 0x34383c, new THREE.BoxGeometry(slen, thick, w), cx, elev ? midTop - thick / 2 : (core ? 0.10 : 0.08) + yo, cz, ry, pitch);
-      if (!elev && r.kind !== 'quay') {
-        for (const sg of [-1, 1]) {
-          this._pushGeo('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px * sg * (w / 2 + 0.6), 0.16 + yo, cz + pz * sg * (w / 2 + 0.6), ry);
-        }
-      }
-      const step = core ? 5 : 10;
-      for (let t = step / 2; t < len; t += step) {
-        this._pushGeo('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + (x2 - x1) * t / len, elev ? top1 + (top2 - top1) * t / len + 0.03 : 0.24 + yo, z1 + (z2 - z1) * t / len, ry, pitch);
-      }
-      if (elev) {
-        for (const sg of [-1, 1]) {
-          this._pushGeo('parapet', 0xb9bec4, new THREE.BoxGeometry(slen, 0.55, 0.25), cx + px * sg * (w / 2 - 0.12), midTop + 0.27, cz + pz * sg * (w / 2 - 0.12), ry, pitch);
-          this._pushGeo('rail', 0x8a949c, new THREE.BoxGeometry(slen, 0.12, 0.15), cx + px * sg * (w / 2 - 0.12), midTop + 0.62, cz + pz * sg * (w / 2 - 0.12), ry, pitch);
-        }
-      } else if (r.kind === 'bridge') {
-        for (const sg of [-1, 1]) {
-          this._pushGeo('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.12, 0.15), cx + px * sg * (w / 2 + 0.2), 0.55, cz + pz * sg * (w / 2 + 0.2), ry);
-        }
-      }
-      if (elev && pierSp > 0) {
-        for (let t = Math.max(pierSp, 6); t < len - 2; t += Math.max(pierSp, 6)) {
-          const under = top1 + (top2 - top1) * t / len - thick;
-          if (under < 1.2) continue;
-          const bx = x1 + (x2 - x1) * t / len, bz = z1 + (z2 - z1) * t / len;
-          this.stats.piers++;
-          for (const sg of [-1, 1]) {
-            this.stats.pierColumns++;
-            this._pushGeo('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), bx + px * sg * (w / 2 - 1.1), (under - 1) / 2, bz + pz * sg * (w / 2 - 1.1));
-            this._pushGeo('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), bx + px * sg * (w / 2 - 1.1), 0.1, bz + pz * sg * (w / 2 - 1.1), ry);
-          }
-          this._pushGeo('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, w - 0.6), bx, under - 0.5, bz, ry);
-        }
-      }
-    }
-
-    for (const a of arcs) {
-      const N = 12;
-      const pt = (t) => {
-        const q = 1 - t;
-        return [
-          q * q * a.p0[0] + 2 * q * t * a.c[0] + t * t * a.p1[0],
-          q * q * a.p0[1] + 2 * q * t * a.c[1] + t * t * a.p1[1],
-          q * q * a.y0 + 2 * q * t * a.yc + t * t * a.y1 + 0.10,
-        ];
+      const lf1 = r.y1 <= 0.05 ? landingFlat(r, 1) : { flat: 0, fillets: [] };
+      const lf2 = r.y2 <= 0.05 ? landingFlat(r, 2) : { flat: 0, fillets: [] };
+      const sA = tr[0] + lf1.flat, sB = L0 - tr[1] - lf2.flat;
+      const evalY = s => {
+        if(Math.abs(r.y2 - r.y1) < 0.05) return r.y1;
+        if(r.y1 < r.y2){ const tot = Math.max(1, (sB - sA) + ext2); return r.y1 + (r.y2 - r.y1) * sm((s - sA) / tot); }
+        const tot = Math.max(1, (sB - sA) + ext1); return r.y2 + (r.y1 - r.y2) * sm((sB - s) / tot);
       };
-      for (let i = 0; i < N; i++) {
-        const A = pt(i / N), B = pt((i + 1) / N);
-        const dx = B[0] - A[0], dz = B[1] - A[1], hl = Math.hypot(dx, dz);
-        const ry = -Math.atan2(dz, dx), pitch = Math.atan2(B[2] - A[2], hl);
-        const mx = (A[0] + B[0]) / 2, mz = (A[1] + B[1]) / 2, my = (A[2] + B[2]) / 2;
-        const px = -dz / hl, pz = dx / hl;
-        this._pushGeo('asphalt', 0x34383c, new THREE.BoxGeometry(hl + 0.15, a.deckH, a.w), mx, my - a.deckH / 2, mz, ry, pitch);
-        for (const sg of [-1, 1]) {
-          this._pushGeo('parapet', 0xb9bec4, new THREE.BoxGeometry(hl + 0.15, 0.55, 0.25), mx + px * sg * (a.w / 2 - 0.12), my + 0.27, mz + pz * sg * (a.w / 2 - 0.12), ry, pitch);
-          this._pushGeo('rail', 0x8a949c, new THREE.BoxGeometry(hl + 0.15, 0.12, 0.15), mx + px * sg * (a.w / 2 - 0.12), my + 0.62, mz + pz * sg * (a.w / 2 - 0.12), ry, pitch);
+      rampPlan.set(r.id, { L0, tr, y1: r.y1, y2: r.y2, sA, sB, ext1, ext2, lf1, lf2, evalY, deckH: Math.max(r.deckH || 0, 0.6) });
+    }
+
+    for(const r of segList){
+      const L0 = r.len; if(L0 < 0.001) continue;
+      const ux = (r.x2 - r.x1) / L0, uz = (r.z2 - r.z1) / L0, tr = trim.get(r.id);
+      const s0 = tr ? tr[0] : 0, s1 = tr ? L0 - tr[1] : L0;
+      const x1 = r.x1 + ux * s0, z1 = r.z1 + uz * s0, x2 = r.x1 + ux * s1, z2 = r.z1 + uz * s1;
+      const len = Math.hypot(x2 - x1, z2 - z1); if(len < 0.001) continue;
+      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = -Math.atan2(z2 - z1, x2 - x1);
+      const px = -uz, pz = ux, core = r.kind === 'core', yo = Math.abs(x2 - x1) < 0.01 ? 0.01 : 0;
+      const elev = r.y1 > 0.05 || r.y2 > 0.05;
+      if(elev){
+        this.stats.elevated++;
+        const rp = rampPlan.get(r.id), isSlope = Math.abs(r.y2 - r.y1) >= 0.05, N = isSlope ? Math.max(12, Math.ceil(len / 2.5)) : 2;
+        const frames = [];
+        for(let i = 0; i <= N; i++){
+          const s = s0 + (s1 - s0) * i / N, yy = rp.evalY(s), dH = 0.08 + (rp.deckH - 0.08) * sm(yy / 1.4);
+          const pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
+          frames.push({ x: r.x1 + ux * s, y: yy + 0.10, z: r.z1 + uz * s, nx: px, nz: pz, w: r.width, dH, pS });
         }
-        if (i % 2 === 0) this._pushGeo('dash', 0xf4f1e6, new THREE.BoxGeometry(hl * 0.7, 0.03, 0.2), mx, my + 0.03, mz, ry, pitch);
+        emitElevatedFrames(frames, !(tr && tr[0] > 0), !(tr && tr[1] > 0));
+        for(const fl of [...rp.lf1.fillets, ...rp.lf2.fillets]){
+          const fy = 0.19, rad = 2.8, iry = -Math.atan2(fl.uz, fl.ux);
+          push('asphalt', 0x34383c, new THREE.BoxGeometry(fl.gw + 2.6, 0.04, fl.w + 2.6), fl.ix, fy - 0.02, fl.iz, iry);
+          for(const s1g of [-1, 1]){
+            const ox = fl.ix + fl.gux * s1g * (fl.w/2 + rad) + fl.ux * (fl.gw/2 + rad);
+            const oz = fl.iz + fl.guz * s1g * (fl.w/2 + rad) + fl.uz * (fl.gw/2 + rad);
+            const vx = -fl.gux * s1g, vz = -fl.guz * s1g, wx = -fl.ux, wz = -fl.uz;
+            const pts = [], seg = 6;
+            for(let k = 0; k <= seg; k++){ const a = k / seg * Math.PI / 2; pts.push([ox + (vx*Math.cos(a) + wx*Math.sin(a))*rad, oz + (vz*Math.cos(a) + wz*Math.sin(a))*rad]); }
+            const cx0 = ox + (vx + wx)*rad, cz0 = oz + (vz + wz)*rad, fpos = [];
+            for(let k = 0; k < seg; k++){ const A = pts[k], B = pts[k+1]; fpos.push(cx0,fy,cz0, A[0],fy,A[1], B[0],fy,B[1], cx0,fy,cz0, B[0],fy,B[1], A[0],fy,A[1]); }
+            const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+            fg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(fpos.length / 3 * 2), 2)); fg.computeVertexNormals();
+            push('asphalt', 0x34383c, fg, 0, 0, 0);
+          }
+        }
+        if(r.pierSp > 0){
+          for(let t = Math.max(r.pierSp, 6); t < len - 2; t += Math.max(r.pierSp, 6)){
+            const s = s0 + t, yy = rp.evalY(s), under = yy + 0.10 - rp.deckH;
+            if(under < 1.2) continue;
+            const bx = r.x1 + ux * s, bz = r.z1 + uz * s; this.stats.piers++; this.stats.pierColumns += 2;
+            for(const sg of [-1, 1]){
+              push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), bx + px * sg * (r.width/2 - 1.1), (under - 1)/2, bz + pz * sg * (r.width/2 - 1.1));
+              push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), bx + px * sg * (r.width/2 - 1.1), 0.1, bz + pz * sg * (r.width/2 - 1.1), ry);
+            }
+            push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, r.width - 0.6), bx, under - 0.5, bz, ry);
+          }
+        }
+      } else if(r.kind === 'bridge'){
+        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.12, r.width), cx, 0.08 + yo, cz, ry);
+        push('pier', 0x9aa0a6, new THREE.BoxGeometry(len + 0.6, 0.52, r.width + 2.4), cx, -0.22, cz, ry);
+        for(const sg of [-1, 1]){
+          push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
+          push('parapet', 0xb9bec4, new THREE.BoxGeometry(len, 0.34, 0.22), cx + px*sg*(r.width/2 + 1.06), 0.36 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
+          push('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.09, 0.12), cx + px*sg*(r.width/2 + 1.06), 0.88 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
+          for(let pt = 0.6; pt <= len - 0.5; pt += 2.6){
+            push('rail', 0x8a949c, new THREE.BoxGeometry(0.11, 0.44, 0.11), x1 + ux*pt + px*sg*(r.width/2 + 1.06), 0.68 + yo, z1 + uz*pt + pz*sg*(r.width/2 + 1.06), ry);
+          }
+        }
+        for(const endT of [0.4, len - 0.4]) push('pier', 0x8a9096, new THREE.BoxGeometry(1.2, 0.9, r.width + 2.8), x1 + ux*endT, -0.45, z1 + uz*endT, ry);
+        for(let t = 5; t < len; t += 10) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.18 + yo, z1 + uz*t, ry);
+      } else {
+        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
+        if(r.kind !== 'quay'){
+          for(const sg of [-1, 1]) push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
+        }
+        const step = core ? 5 : 10;
+        for(let t = step / 2; t < len; t += step) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.14 + yo, z1 + uz*t, ry);
       }
-      const M = pt(0.5), A = pt(0.45), B = pt(0.55);
-      const dx = B[0] - A[0], dz = B[1] - A[1], hl = Math.hypot(dx, dz), px = -dz / hl, pz = dx / hl, under = M[2] - a.deckH;
-      this.stats.piers++;
-      for (const sg of [-1, 1]) {
-        this.stats.pierColumns++;
-        this._pushGeo('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), M[0] + px * sg * (a.w / 2 - 1.1), (under - 1) / 2, M[1] + pz * sg * (a.w / 2 - 1.1));
-        this._pushGeo('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), M[0] + px * sg * (a.w / 2 - 1.1), 0.1, M[1] + pz * sg * (a.w / 2 - 1.1), -Math.atan2(dz, dx));
+    }
+
+    for(const a of arcs){
+      const N = 24, rpA = rampPlan.get(a.a.r.id), rpB = rampPlan.get(a.b.r.id);
+      const aIsSlope = Math.abs(rpA.y2 - rpA.y1) >= 0.05, bIsSlope = Math.abs(rpB.y2 - rpB.y1) >= 0.05;
+      const arcY = t => {
+        const d = t * a.arcLen;
+        if(aIsSlope && !bIsSlope){ const s = a.a.e === 2 ? rpA.L0 - rpA.tr[1] + d : rpA.tr[0] - d; return rpA.evalY(s); }
+        if(bIsSlope && !aIsSlope){ const s = a.b.e === 1 ? rpB.tr[0] - (a.arcLen - d) : rpB.L0 - rpB.tr[1] + (a.arcLen - d); return rpB.evalY(s); }
+        const y0 = rpA.evalY(a.a.e === 1 ? rpA.tr[0] : rpA.L0 - rpA.tr[1]);
+        const y1 = rpB.evalY(a.b.e === 1 ? rpB.tr[0] : rpB.L0 - rpB.tr[1]);
+        return y0 + (y1 - y0) * sm(t);
+      };
+      const frames = [];
+      for(let i = 0; i <= N; i++){
+        const t = i / N, q = 1 - t;
+        const x = q*q*a.p0[0] + 2*q*t*a.c[0] + t*t*a.p1[0], z = q*q*a.p0[1] + 2*q*t*a.c[1] + t*t*a.p1[1];
+        const tx = 2*q*(a.c[0] - a.p0[0]) + 2*t*(a.p1[0] - a.c[0]), tz = 2*q*(a.c[1] - a.p0[1]) + 2*t*(a.p1[1] - a.c[1]);
+        const tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
+        const yy = arcY(t), w = a.w0 + (a.w1 - a.w0) * t, dH = 0.08 + (a.deckH - 0.08) * sm(yy / 1.4), pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
+        frames.push({ x, y: yy + 0.10, z, nx, nz, w, dH, pS });
       }
-      this._pushGeo('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, a.w - 0.6), M[0], under - 0.5, M[1], -Math.atan2(dz, dx));
+      a.w = (a.w0 + a.w1) / 2; a.arcY = arcY;
+      emitElevatedFrames(frames, false, false);
+      const M = frames[N >> 1], under = M.y - a.deckH;
+      if(under >= 1.2){
+        this.stats.piers++; this.stats.pierColumns += 2;
+        const ry = -Math.atan2(frames[(N >> 1) + 1].z - frames[(N >> 1) - 1].z, frames[(N >> 1) + 1].x - frames[(N >> 1) - 1].x);
+        for(const sg of [-1, 1]){
+          push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), M.x + M.nx*sg*(M.w/2 - 1.1), (under - 1)/2, M.z + M.nz*sg*(M.w/2 - 1.1));
+          push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), M.x + M.nx*sg*(M.w/2 - 1.1), 0.1, M.z + M.nz*sg*(M.w/2 - 1.1), ry);
+        }
+        push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, M.w - 0.6), M.x, under - 0.5, M.z, ry);
+      }
     }
 
     // Water surfaces + plazas + stadium + harbor + street foliage/lamps (canonical coordinates)
@@ -1167,7 +1267,7 @@ export class CanonicalBackendMap {
         const ax = q * q * a.p0[0] + 2 * q * t * a.c[0] + t * t * a.p1[0];
         const az = q * q * a.p0[1] + 2 * q * t * a.c[1] + t * t * a.p1[1];
         if (Math.hypot(x - ax, z - az) <= hw) {
-          const ay = q * q * a.y0 + 2 * q * t * a.yc + t * t * a.y1 + 0.12;
+          const ay = (a.arcY ? a.arcY(t) : q * q * a.y0 + 2 * q * t * a.yc + t * t * a.y1) + 0.12;
           if (curY >= ay - 2.6 && Math.abs(ay - curY) < bestDist) {
             bestDist = Math.abs(ay - curY);
             bestY = ay;
