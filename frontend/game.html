@@ -9849,6 +9849,7 @@ window.__portPerf = function(){
     gate.classList.add('hidden');
     loginPane.style.display = 'none';
     homePane.style.display = '';
+    if(window.__openCharSelect && !state._charSelectShown){ state._charSelectShown = true; window.__openCharSelect(window.__heroKind || 'sky_flyer', () => { chunkSync.update(heroState.pos.x, heroState.pos.z); }); }
     chunkSync.update(heroState.pos.x, heroState.pos.z);
     if(window.__webglHealth) window.__webglHealth.ensureValidCameraAndViewport();
     updateTopAccountLabel();
