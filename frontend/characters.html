@@ -92,8 +92,8 @@ function makeViewer(el,m){
    const size=box.getSize(new THREE.Vector3()); const center=box.getCenter(new THREE.Vector3());
    const targetH=m.height_m||size.y; const s=targetH/Math.max(size.y,0.001); obj.scale.setScalar(s);
    obj.position.set(-center.x*s,-center.y*s,-center.z*s);
-   const fitH=targetH, fitW=size.x*s;
-   const dist=Math.max(fitH/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2))), fitW/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))*0.8)*1.18;
+   const fitH=targetH, fitW=Math.max(size.x,size.z)*s;
+   const dist=Math.max(fitH/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2))), fitW/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))*0.8)*1.34;
    v.baseDist=Math.max(dist,1.6); cam.position.set(0,0,v.baseDist); cam.lookAt(0,0,0);
    if(anims.length){ mixer=new THREE.AnimationMixer(obj); const clip=anims.find(a=>/idle/i.test(a.name))||anims[0]; mixer.clipAction(clip).play(); }
    el.querySelector('.loading')?.remove();
