@@ -6540,10 +6540,10 @@ document.getElementById('growthFast').addEventListener('click',e=>{
 // 模型 models/pet_tiger.glb + Textures/kenney_cubepets_colormap.png，License 见 models/pet_tiger-License.txt）
 // 幼年小老虎 0.42 → 成年大老虎 1.0 封顶不再长大（成年后再长大需别的系统，以后再做）→ 老年 0.9
 const petCat=(()=>{
-  const g=new THREE.Group(); g.userData.dynamic=true; g.position.set(2,0,6.5); scene.add(g);
+  const g=new THREE.Group(); g.userData.dynamic=true; g.position.set(2,0,6.5); g.visible=false; scene.add(g); // 绑定宠物只有pet_001一只，小老虎旧跟随模型不再展示
   const holder=new THREE.Group(); holder.rotation.y=Math.PI/2; g.add(holder); // 模型头朝 -z，转到 +x 前进向
   const st={ g, holder, bounce:0, mixer:null, actions:{}, cur:null, ready:false };
-  loader.load('models/pet_tiger.glb', gltf=>{
+  if(false) loader.load('models/pet_tiger.glb', gltf=>{ // 已停用：只留pet_001绑定跟随
     const obj=gltf.scene;
     obj.traverse(o=>{ if(o.isMesh){ o.castShadow=true; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh&&o.geometry.boundingSphere) o.geometry.boundingSphere.radius=Math.max(o.geometry.boundingSphere.radius,2.5); } o.frustumCulled=true; } });
     holder.add(obj);
@@ -12882,7 +12882,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
   }catch(_e){ st.phase = 'ready_partial'; st.pct = 100; st.ready = true; }
 })();
 
-// ===== 跟随宠物 5只 pet_001/009/010/012/013：后端动态加载，后端换模型刷新自动跟 =====
+// ===== 绑定宠物只有pet_001一只：后端动态加载，后端换模型刷新自动跟，其余只是宠物库候选 =====
 (async()=>{
   try{
     const r=await fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'});
