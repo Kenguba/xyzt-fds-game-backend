@@ -667,3 +667,7 @@
   display: block;
   background: transparent !important;
 }
+
+#cf-sky-root.cf-flight.cf-hero-flight{z-index:auto}
+#cf-sky-root.cf-flight.cf-hero-flight canvas{z-index:1}
+#cf-sky-root.cf-flight.cf-hero-flight #hud{z-index:10}

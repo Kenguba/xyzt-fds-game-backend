@@ -231,7 +231,7 @@
   <button class="hp-btn" type="button" data-hero="ranger">游侠</button>
   <button class="hp-btn" type="button" data-hero="robert">罗伯特</button>
   <button class="hp-btn" type="button" data-hero="yuki">雪女</button>
-  <button class="hp-btn" type="button" data-hero="sky_flyer">长风</button>
+  <button class="hp-btn" type="button" data-hero="sky_flyer">长风机甲</button>
   <button class="hp-close" type="button" id="heroPickerClose">收起</button>
 </div>
 <button id="btnVehicle" type="button">上车 (E)</button>
@@ -3159,7 +3159,7 @@ async function loadCharacters(){
     ['ranger', ()=>window.__heroRanger, '主角: 游侠', '游侠'],
     ['robert', ()=>window.__heroRobert, '主角: 罗伯特', '罗伯特'],
     ['yuki', ()=>window.__heroYuki, '主角: 雪女', '雪女'],
-    ['sky_flyer', ()=>window.__heroSkyFlyer, '主角: 长风', '长风']
+    ['sky_flyer', ()=>window.__heroSkyFlyer, '主角: 长风机甲', '长风机甲']
   ];
   window.__heroKind = 'soldier';
   function _syncHeroPickerUi(){
@@ -3706,7 +3706,7 @@ let _camCurDist = 7, _camFocusY = 1.55, _camFocusX = -20, _camFocusZ = 3.4, _pre
 const _jitterStats = { samples:0, maxCm:0, sumSqCm:0, lastCm:0 };
 window.__jitterStats = _jitterStats;
 function updateFollowCamera(dt){
-  if(!hero) return;
+  if(!hero && !heroState) return;
   const rp = heroState.renderPos;
   const targetFX = rp.x, targetFY = rp.y + 1.55, targetFZ = rp.z;
   const jumpFar = snapCamera || Math.hypot(targetFX - _camFocusX, targetFZ - _camFocusZ) > 4.0 || Math.abs(targetFY - _camFocusY) > 2.5;
@@ -10904,19 +10904,33 @@ const _skyManager = new ScriptZoneManager({
     renderer.domElement.style.pointerEvents = isFlight ? 'none' : 'auto';
     controls.enabled = !isFlight;
     if(isFlight){
+      const useMecha = window.__heroKind === 'sky_flyer';
       _skySavedFov = camera.fov;
-      scene.background = _flightBgColor;
-      renderer.setClearColor(_flightBgColor, 1);
-      if(hero && hero.holder) hero.holder.visible = false;
+      if(useMecha){
+        scene.background = _flightBgColor;
+        renderer.setClearColor(_flightBgColor, 1);
+        if(hero && hero.holder) hero.holder.visible = false;
+      } else {
+        scene.background = null;
+        renderer.setClearColor(0x000000, 0);
+        if(hero && hero.holder) hero.holder.visible = true;
+      }
     } else {
       scene.background = null;
       renderer.setClearColor(0x000000, 0);
       camera.fov = _skySavedFov;
+      camera.up.set(0, 1, 0);
       camera.updateProjectionMatrix();
-      if(hero && hero.holder) hero.holder.visible = true;
+      if(hero && hero.holder){
+        hero.holder.visible = true;
+        hero.holder.position.copy(heroState.pos);
+        hero.holder.rotation.set(0, heroState.heading, 0);
+        if(hero.play) hero.play('Idle', 0.12);
+      }
       setFollowMode();
       snapCamera = true;
       updateFollowCamera(0.016);
+      controls.target.set(heroState.pos.x, heroState.pos.y + 1.55, heroState.pos.z);
     }
   }
 });
@@ -10938,7 +10952,7 @@ _skyManager.loadAndMount({
       heroState.heading = Math.PI - yaw;
       camYaw = -yaw;
     }
-    camPitch = 0.28;
+    camPitch = 0.32;
     if(hero && hero.holder){
       hero.holder.position.copy(heroState.pos);
       hero.holder.rotation.set(0, heroState.heading, 0);
@@ -10953,7 +10967,7 @@ window.__skyFlight = {
   enter: () => {
     if(typeof driving !== 'undefined' && driving && typeof exitVehicle === 'function') exitVehicle();
     if(typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function') stopFishing();
-    return _skyManager.enterFlight({ x: heroState.pos.x, y: heroState.pos.y, z: heroState.pos.z, yaw: Math.PI - heroState.heading });
+    return _skyManager.enterFlight({ x: heroState.pos.x, y: heroState.pos.y, z: heroState.pos.z, yaw: Math.PI - heroState.heading, useMecha: window.__heroKind === 'sky_flyer' });
   },
   exit: () => _skyManager.exitFlight(),
   land: () => _skyManager.requestCityLanding(),
@@ -10966,6 +10980,18 @@ window.__skyFlight = {
     _flyExtInput.brake = !!_flyPad.hover;
     _flyExtInput.boost = !!_flyPad.boost;
     const res = _skyManager.update(dt, null, _flyExtInput);
+    if(res && res.pilotWorld && window.__heroKind !== 'sky_flyer' && hero && hero.holder){
+      const pw = res.pilotWorld;
+      hero.holder.visible = true;
+      hero.holder.position.set(pw.x, pw.y - 0.85, pw.z);
+      hero.holder.rotation.order = 'YXZ';
+      const fPitch = Math.max(-0.55, Math.min(0.65, 0.28 - (pw.pitch || 0) * 0.55));
+      hero.holder.rotation.set(fPitch, Math.PI - (pw.yaw || 0), -(pw.bank || 0) * 0.75);
+      if(hero.actions && hero.actions.Jump && hero.current !== hero.actions.Jump && hero.play) hero.play('Jump', 0.15);
+      if(hero.mixer) hero.mixer.update(dt);
+      heroState.pos.set(pw.x, pw.y, pw.z);
+      if(heroState.renderPos) heroState.renderPos.set(pw.x, pw.y, pw.z);
+    }
     if(res && res.cameraWorld){
       camera.position.set(res.cameraWorld.x, res.cameraWorld.y, res.cameraWorld.z);
       camera.quaternion.copy(res.quaternion);

@@ -184,6 +184,7 @@ export async function mountSkyZone(ctx = {}) {
   let loaded = true;
   let disposed = false;
   let cityLanding = false;
+  let useMecha = true;
   const flightQuality = Math.max(0, stage.P?.quality ?? 2);
   let _groundFrame = 0;
   let _prevQx = 0, _prevQy = 0, _prevQz = 0, _prevQw = 1;
@@ -203,16 +204,27 @@ export async function mountSkyZone(ctx = {}) {
     const p = stage.s.p;
     const wy = p.y + yOffset;
     const gy = typeof ctx.getGroundY === 'function' ? ctx.getGroundY(p.x, p.z, wy + 1.5) : 0;
-    return { x: p.x, y: wy, z: p.z, yaw: stage.s.yaw, groundY: gy };
+    return { x: p.x, y: wy, z: p.z, yaw: stage.s.yaw, pitch: stage.s.pitch || 0, bank: stage.s.bank || 0, speed: stage.s.speed || 0, groundY: gy };
+  }
+
+  function setHeroVisual(flag) {
+    useMecha = flag !== false;
+    stage.setPilotVisible?.(useMecha);
+    root.classList.toggle('cf-hero-flight', mode === 'flight' && !useMecha);
+    if (stage.P?.u?.bay?.value) {
+      stage.P.u.bay.value.x = (mode === 'flight' && useMecha) ? 1 : 0;
+    }
   }
 
   function applyModeClass() {
     root.classList.toggle('cf-flight', mode === 'flight');
     root.classList.toggle('cf-ground', mode !== 'flight');
+    root.classList.toggle('cf-hero-flight', mode === 'flight' && !useMecha);
     engine.setInputActive(mode === 'flight');
+    stage.setPilotVisible?.(useMecha);
     stage.setGroundMode(mode !== 'flight');
     if (stage.P?.u?.bay?.value) {
-      stage.P.u.bay.value.x = mode === 'flight' ? 1 : 0;
+      stage.P.u.bay.value.x = (mode === 'flight' && useMecha) ? 1 : 0;
     }
     stage.P?.resize?.(mode === 'flight' ? flightQuality : 0);
     stage.P?.clearHistory?.();
@@ -222,6 +234,7 @@ export async function mountSkyZone(ctx = {}) {
   function enterFlight(opts = null) {
     if (disposed || mode === 'flight') return mode;
     setCityLanding(false);
+    if (opts && typeof opts.useMecha === 'boolean') useMecha = opts.useMecha;
     if (opts && Number.isFinite(opts.x) && Number.isFinite(opts.z)) {
       const startY = Number.isFinite(opts.y) ? opts.y : 0;
       stage.auto?.stop?.();
@@ -282,7 +295,7 @@ export async function mountSkyZone(ctx = {}) {
     if (mode === 'flight') {
       const bayActive = !!stage.hangar?.active;
       if (stage.P?.u?.bay?.value) {
-        stage.P.u.bay.value.x = bayActive ? 0 : 1;
+        stage.P.u.bay.value.x = (bayActive || !useMecha) ? 0 : 1;
       }
       if (cityLanding && extInput && (Math.abs(extInput.turn || 0) > 0.25 || (extInput.gas || 0) > 0.25 || (extInput.lift || 0) > 0.1 || extInput.boost)) {
         setCityLanding(false);
@@ -369,6 +382,7 @@ export async function mountSkyZone(ctx = {}) {
     get stats() { return stage.P?.stats || null; },
     enterFlight,
     exitFlight,
+    setHeroVisual,
     requestCityLanding,
     get cityLanding() { return cityLanding; },
     getPilotWorld,
