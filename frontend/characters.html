@@ -122,8 +122,8 @@ function makeViewer(el,m){
    else{ const g=await loadGLB(MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
    if(m.model_code.startsWith('zombie')) obj.traverse(o=>{if(o.isMesh&&o.material){o.material=o.material.clone();o.material.color?.multiply(new THREE.Color(0.55,0.95,0.55));}});
    holder.add(obj); obj.updateMatrixWorld(true);
-   const box=new THREE.Box3(); const v=new THREE.Vector3(); let bones=0;
-   obj.traverse(o=>{ if(o.isBone){ o.getWorldPosition(v); box.expandByPoint(v); bones++; } });
+   const box=new THREE.Box3(); const bv=new THREE.Vector3(); let bones=0;
+   obj.traverse(o=>{ if(o.isBone){ o.getWorldPosition(bv); box.expandByPoint(bv); bones++; } });
    if(!bones) box.setFromObject(obj,true); else { box.min.y-=0.05; box.max.y+=0.28; box.min.x-=0.45; box.max.x+=0.45; box.min.z-=0.35; box.max.z+=0.35; }
    const size=box.getSize(new THREE.Vector3()); const center=box.getCenter(new THREE.Vector3());
    const targetH=m.height_m||size.y; const s=targetH/Math.max(size.y,0.001); obj.scale.setScalar(s);
