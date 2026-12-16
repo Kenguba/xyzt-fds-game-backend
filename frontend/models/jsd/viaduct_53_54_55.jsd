@@ -1,0 +1,33 @@
+// viaduct_53_54_55.jsd — JS模型(纯JS代码生成), 与.glb文件模型同表统一登记
+// 空间定义: 坐标系 x东/z南/y上, 单位米; 起点→控制点→终点, 方向向量, 包围盒
+export const model = {
+  code: 'viaduct_53_54_55',
+  name: '高架桥53/54/55',
+  type: 'jsd',
+  version: '1.0.0',
+  builder_id: 'viaduct_builder', // 生成器正本: frontend/shared/world-core.js 道路放样逻辑(game本体同源)
+  space: {
+    origin: [126, 0, -44],
+    start: [126, 0, -44],
+    end: [220, 0, 86],
+    control_points: [[126, 0, -44], [126, 12, 26], [220, 12, 26], [220, 0, 86]],
+    direction_vectors: [[0, 12, 70], [94, 0, 0], [0, -12, 60]],
+    bbox_min: [126, 0, -44],
+    bbox_max: [220, 12, 86],
+    anchor: [126, 0, -44],
+    rotation_y_deg: 0,
+    scale: [1, 1, 1],
+  },
+  params: {
+    segments: [
+      { id: 53, kind: 'ramp', from: [126, 0, -44], to: [126, 12, 26], width: 9, deck_h: 1.2, pier_spacing: 18 },
+      { id: 54, kind: 'elevated_bridge', from: [126, 12, 26], to: [220, 12, 26], width: 10, deck_h: 1.2, pier_spacing: 24 },
+      { id: 55, kind: 'ramp', from: [220, 12, 26], to: [220, 0, 86], width: 9, deck_h: 1.2, pier_spacing: 18 },
+    ],
+    corner_fillet_radius: 18,
+    parapet_h: 0.55,
+    colors: { asphalt: 0x34383c, parapet: 0xb9bec4, rail: 0x8a949c, pier: 0x9aa0a6 },
+  },
+  source: 'backend /api/roads map_id=0 roads 53/54/55 (2026-12-17 保存)',
+};
+export default model;
