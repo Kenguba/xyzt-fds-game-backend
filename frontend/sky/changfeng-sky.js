@@ -215,10 +215,11 @@ export async function mountSkyZone(ctx = {}) {
 
   function setHeroVisual(flag) {
     useMecha = flag !== false;
-    stage.setPilotVisible?.(useMecha);
-    root.classList.toggle('cf-hero-flight', mode === 'flight' && !useMecha);
+    // 前景主场景(#app canvas, z-index:2)统一渲染建筑与飞行主角，背景天空画布(z-index:1)只绘远景云海与山体，避免后景山体遮挡前景建筑
+    stage.setPilotVisible?.(false);
+    root.classList.toggle('cf-hero-flight', mode === 'flight');
     if (stage.P?.u?.bay?.value) {
-      stage.P.u.bay.value.x = (mode === 'flight' && useMecha) ? 1 : 0;
+      stage.P.u.bay.value.x = 0;
       stage.P.u.bay.value.y = mode === 'flight' ? computeSkyVis() : 0;
     }
   }
@@ -226,12 +227,12 @@ export async function mountSkyZone(ctx = {}) {
   function applyModeClass() {
     root.classList.toggle('cf-flight', mode === 'flight');
     root.classList.toggle('cf-ground', mode !== 'flight');
-    root.classList.toggle('cf-hero-flight', mode === 'flight' && !useMecha);
+    root.classList.toggle('cf-hero-flight', mode === 'flight');
     engine.setInputActive(mode === 'flight');
-    stage.setPilotVisible?.(useMecha);
+    stage.setPilotVisible?.(false);
     stage.setGroundMode(mode !== 'flight');
     if (stage.P?.u?.bay?.value) {
-      stage.P.u.bay.value.x = (mode === 'flight' && useMecha) ? 1 : 0;
+      stage.P.u.bay.value.x = 0;
     }
     stage.P?.resize?.(mode === 'flight' ? flightQuality : 0);
     stage.P?.clearHistory?.();

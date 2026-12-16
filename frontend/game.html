@@ -282,11 +282,11 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <button id="btnFish" type="button" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
   <button id="btnFishLeave" type="button" style="display:none" title="起身离开">起身离开</button>
   <button id="btnHero" type="button" title="选择/切换主角 (H)">主角: 长风机甲</button>
-  <button id="btnFlyUp" class="fly-keep fly-only" type="button" title="上升 (E)">上升</button>
-  <button id="btnFlyDown" class="fly-keep fly-only" type="button" title="下降 (Q)">下降</button>
-  <button id="btnFlyBoost" class="fly-keep fly-only" type="button" title="加速 (Shift)">加速</button>
-  <button id="btnFlyHover" class="fly-keep fly-only" type="button" title="悬停 (Space)">悬停</button>
-  <button id="btnFlyToggle" class="fly-keep" type="button" title="起飞 / 着陆">✈ 起飞</button>
+  <button id="btnFlyUp" class="fly-keep fly-only" type="button" title="上升 (E)">上升 E</button>
+  <button id="btnFlyDown" class="fly-keep fly-only" type="button" title="下降 (Q)">下降 Q</button>
+  <button id="btnFlyBoost" class="fly-keep fly-only" type="button" title="加速 (R / Shift)">加速 R</button>
+  <button id="btnFlyHover" class="fly-keep fly-only" type="button" title="悬停 (C / Space)">悬停 C</button>
+  <button id="btnFlyToggle" class="fly-keep" type="button" title="起飞 / 着陆 (V)">✈ 起飞 V</button>
 </div>
 <div id="heroPicker" role="dialog" aria-label="选择主角">
   <span id="heroPickerList" style="display:contents"></span>
@@ -9849,8 +9849,8 @@ window.__portPerf = function(){
     gate.classList.add('hidden');
     loginPane.style.display = 'none';
     homePane.style.display = '';
-    if(window.__openCharSelect && !state._charSelectShown){ state._charSelectShown = true; window.__openCharSelect(window.__heroKind || 'sky_flyer', () => { chunkSync.update(heroState.pos.x, heroState.pos.z); }); }
     chunkSync.update(heroState.pos.x, heroState.pos.z);
+    if(window.__openCharSelect && !state._charSelectShown){ state._charSelectShown = true; window.__openCharSelect(window.__heroKind || 'sky_flyer', () => { chunkSync.update(heroState.pos.x, heroState.pos.z); }); }
     if(window.__webglHealth) window.__webglHealth.ensureValidCameraAndViewport();
     updateTopAccountLabel();
     if(state.online){
@@ -11221,10 +11221,12 @@ const _btnFlyToggle = document.getElementById('btnFlyToggle');
 function _syncFlyToggleLabel(isFlight, isLanding = false){
   if(!_btnFlyToggle) return;
   _btnFlyToggle.classList.toggle('airborne', isFlight);
-  _btnFlyToggle.textContent = !isFlight ? '✈ 起飞' : (isLanding ? '取消降落' : '⬇ 着陆');
+  _btnFlyToggle.textContent = !isFlight ? '✈ 起飞 V' : (isLanding ? '取消降落 V' : '⬇ 着陆 V');
 }
+const _flyBtnEls = {};
 function _bindFlyHold(id, key){
   const el = document.getElementById(id); if(!el) return;
+  _flyBtnEls[key] = el;
   const down = e => { e.preventDefault(); _flyPad[key] = 1; el.classList.add('held'); try{ el.setPointerCapture(e.pointerId); }catch{} };
   const up = () => { _flyPad[key] = 0; el.classList.remove('held'); };
   el.addEventListener('pointerdown', down);
@@ -11242,6 +11244,41 @@ if(_btnFlyToggle){
     else window.__skyFlight.enter();
   });
 }
+// 飞行按钮键盘字母映射：E=上升, Q=下降, R/Shift=加速, C/Space=悬停, V(及飞行中F)=起飞/着陆
+const _FLY_KEY_HOLD_MAP = { KeyE: 'up', KeyQ: 'down', KeyR: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'hover', Space: 'hover' };
+window.__flyKeyMap = { up: 'E', down: 'Q', boost: 'R (Shift)', hover: 'C (Space)', toggle: 'V (飞行中兼F)' };
+function _isTypingInInput(ev){
+  const t = ev && ev.target;
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
+}
+window.addEventListener('keydown', (ev) => {
+  if(_isTypingInInput(ev)) return;
+  const code = ev.code;
+  if(code === 'KeyV' || (code === 'KeyF' && _skyManager.mode === 'flight')){
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if(ev.repeat) return;
+    if(_skyManager.mode === 'flight') _skyManager.requestCityLanding();
+    else window.__skyFlight.enter();
+    return;
+  }
+  if(_skyManager.mode !== 'flight') return;
+  const action = _FLY_KEY_HOLD_MAP[code];
+  if(action){
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    _flyPad[action] = 1;
+    if(_flyBtnEls[action]) _flyBtnEls[action].classList.add('held');
+  }
+}, true);
+window.addEventListener('keyup', (ev) => {
+  const action = _FLY_KEY_HOLD_MAP[ev.code];
+  if(action){
+    if(_skyManager.mode === 'flight') ev.stopImmediatePropagation();
+    _flyPad[action] = 0;
+    if(_flyBtnEls[action]) _flyBtnEls[action].classList.remove('held');
+  }
+}, true);
 const _skyManager = new ScriptZoneManager({
   THREE, scene, cam: camera, ren: renderer, ctl: controls, apiClient: _skyApiClient,
   onModeChange: (m) => {
@@ -11252,17 +11289,11 @@ const _skyManager = new ScriptZoneManager({
     renderer.domElement.style.pointerEvents = isFlight ? 'none' : 'auto';
     controls.enabled = !isFlight;
     if(isFlight){
-      const useMecha = window.__heroKind === 'sky_flyer';
       _skySavedFov = camera.fov;
-      if(useMecha){
-        scene.background = _flightBgColor;
-        renderer.setClearColor(_flightBgColor, 1);
-        if(hero && hero.holder) hero.holder.visible = false;
-      } else {
-        scene.background = null;
-        renderer.setClearColor(0x000000, 0);
-        if(hero && hero.holder) hero.holder.visible = true;
-      }
+      // 透明前景画布(z-index:2)绘制城市建筑与飞行主角，后景天空与远山画布(z-index:1)永远在建筑之后，彻底消除远山遮挡前景建筑的物理错位
+      scene.background = null;
+      renderer.setClearColor(0x000000, 0);
+      if(hero && hero.holder) hero.holder.visible = true;
     } else {
       scene.background = new THREE.Color(0x9bc4e2);
       renderer.setClearColor(0x9bc4e2, 1);
@@ -11513,22 +11544,29 @@ window.__skyFlight = {
   land: () => _skyManager.requestCityLanding(),
   onHeroChanged: () => {},
   update(dt){
-    _flyExtInput.turn = joyVec.x;
-    _flyExtInput.gas = -joyVec.y;
+    const kTurn = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    const kGas = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+    _flyExtInput.turn = Math.abs(joyVec.x) > 0.08 ? joyVec.x : kTurn;
+    _flyExtInput.gas = Math.abs(joyVec.y) > 0.08 ? -joyVec.y : kGas;
     _flyExtInput.pitch = 0;
     _flyExtInput.lift = _flyPad.up - _flyPad.down;
     _flyExtInput.brake = !!_flyPad.hover;
     _flyExtInput.boost = !!_flyPad.boost;
     const res = _skyManager.update(dt, null, _flyExtInput);
-    if(res && res.pilotWorld && window.__heroKind !== 'sky_flyer' && hero && hero.holder){
+    if(res && res.pilotWorld && hero && hero.holder){
       const pw = res.pilotWorld;
+      const isMecha = window.__heroKind === 'sky_flyer';
       hero.holder.visible = true;
-      hero.holder.position.set(pw.x, pw.y - 0.85, pw.z);
+      hero.holder.position.set(pw.x, pw.y - (isMecha ? 1.1 : 0.85), pw.z);
       hero.holder.rotation.order = 'YXZ';
-      const fPitch = Math.max(-0.55, Math.min(0.65, 0.28 - (pw.pitch || 0) * 0.55));
+      const fPitch = Math.max(-0.55, Math.min(0.65, (isMecha ? 0.22 : 0.28) - (pw.pitch || 0) * 0.55));
       hero.holder.rotation.set(fPitch, Math.PI - (pw.yaw || 0), -(pw.bank || 0) * 0.75);
-      if(hero.actions && hero.actions.Jump && hero.current !== hero.actions.Jump && hero.play) hero.play('Jump', 0.15);
-      if(hero.mixer) hero.mixer.update(dt);
+      if(isMecha && hero.updateMechaRig){
+        hero.updateMechaRig(dt, { flying: true, speed: pw.speed || 0, air: true, t: clock.elapsedTime });
+      } else {
+        if(hero.actions && hero.actions.Jump && hero.current !== hero.actions.Jump && hero.play) hero.play('Jump', 0.15);
+        if(hero.mixer) hero.mixer.update(dt);
+      }
       heroState.pos.set(pw.x, pw.y, pw.z);
       if(heroState.renderPos) heroState.renderPos.set(pw.x, pw.y, pw.z);
     }

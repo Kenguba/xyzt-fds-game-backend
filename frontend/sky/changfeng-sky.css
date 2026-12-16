@@ -640,8 +640,22 @@
   pointer-events: none;
 }
 #cf-sky-root.cf-flight {
-  z-index: 6;
+  z-index: auto;
+  pointer-events: none;
+}
+#cf-sky-root.cf-flight canvas {
+  z-index: 1;
   pointer-events: auto;
+}
+#cf-sky-root.cf-flight #hud {
+  z-index: 10;
+}
+#cf-sky-root #insignia,
+#cf-sky-root #hangarKey,
+#cf-sky-root #tools {
+  display: none !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
 }
 #cf-sky-root.cf-unified-pad #touch,
 #cf-sky-root.cf-unified-pad #stick {
