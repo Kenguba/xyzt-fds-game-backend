@@ -13046,7 +13046,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
   try{
     const r=await fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'});
     const d=await r.json();
-    const codes=['pet_001','pet_009','pet_010','pet_012','pet_013','pet_016','pet_017','pet_018'];
+    const codes=['pet_001'];
     const offs=[[1.1,0.55],[1.7,-0.55],[2.3,0.7],[2.9,-0.7],[3.5,0.55]];
     window.__petFollow=[];
     const pets=[];
