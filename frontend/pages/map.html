@@ -38,7 +38,7 @@ scene.background = null;
 scene.fog = new THREE.Fog(0x9fc5e8, 1100, 2900);
 
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1.5, 3200);
-const _asp = innerWidth / innerHeight, _zs = _asp < 1 ? Math.min(3.4, 1.55 / _asp) : 1, _cx = _asp < 1 ? 70 : 40;
+const _asp = innerWidth / innerHeight, _zs = _asp < 1 ? Math.min(4.6, 2.0 / _asp) : 1, _cx = _asp < 1 ? 70 : 40;
 cam.position.set(_cx, 260 * _zs, -8 + 448 * _zs); // 竖屏拉远+中心东移, 整座城居中入画
 cam.far = 3200 * _zs; cam.updateProjectionMatrix();
 scene.fog.near = 1100 * _zs; scene.fog.far = 2900 * _zs;
