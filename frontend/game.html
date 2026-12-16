@@ -41,26 +41,33 @@
   .sheet table{width:100%;border-collapse:collapse;font-size:12px}
   .sheet th,.sheet td{text-align:left;padding:5px 4px;border-bottom:1px solid #e6ebef}
   .sheet td:last-child,.sheet th:last-child{text-align:right}
-  #fdsGate{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 34%,#182b40 0%,#0b1420 68%,#060a10 100%);padding:14px}
-  .dragon-eye-stage{position:relative;width:min(82vw,260px);height:112px;flex:none;pointer-events:none;filter:drop-shadow(0 8px 22px rgba(245,184,76,.32))}
+  #fdsGate{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse 80% 55% at 50% 18%,rgba(34,76,126,.48) 0%,rgba(12,24,42,.92) 52%,#050912 100%);padding:20px;overflow:hidden}
+  #fdsGate::before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(120,180,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(120,180,255,.045) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(circle at 50% 42%,rgba(0,0,0,.75),transparent 76%);pointer-events:none}
+  .dragon-eye-stage{position:relative;width:min(80vw,280px);height:112px;flex:none;pointer-events:none;filter:drop-shadow(0 12px 32px rgba(245,184,76,.36))}
   .dragon-eye-frame{position:absolute;inset:0;width:100%;height:100%;transition:opacity .12s ease-out}
   .dragon-eye-frame.slow{transition:opacity .38s ease-in-out}
   #fdsGate.hidden{display:none}
-  .gate-card{width:min(92vw,420px);max-height:86dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(13,24,38,.94);border:1px solid rgba(226,174,77,.32);border-radius:18px;padding:18px 20px 16px;box-shadow:0 20px 56px rgba(0,0,0,.5);color:#e9f2fb;font-size:13px}
-  .gate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-  .gate-card h2{margin:0;font-size:16px;color:#f5d078;letter-spacing:.02em}
-  .gate-close{padding:5px 11px;font-size:12px;background:rgba(255,255,255,.1);color:#c9dced;border-radius:999px}
-  .gate-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;margin-bottom:10px}
-  .gate-badge.on{background:rgba(29,158,87,.22);color:#6ee7a8;border:1px solid rgba(110,231,168,.3)}.gate-badge.off{background:rgba(229,178,76,.18);color:#ffd17a;border:1px solid rgba(255,209,122,.3)}
-  .gate-guest-cta{width:100%;padding:12px 14px;font-size:15px;font-weight:750;background:linear-gradient(135deg,#1d9e57,#158044);color:#fff;border-radius:12px;margin-bottom:10px;box-shadow:0 6px 18px rgba(29,158,87,.32)}
-  .gate-sep{font-size:11px;color:#8fa6bd;text-align:center;margin:6px 0 10px}
-  .gate-row{margin-bottom:9px}.gate-row label{display:block;font-size:11px;color:#a7bdd3;margin-bottom:4px}
-  .gate-row input,.gate-row select{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid rgba(255,255,255,.16);background:rgba(6,13,22,.72);color:#eef5fc;border-radius:10px;font-size:13px}
-  .gate-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .gate-card{position:relative;width:min(92vw,480px);max-height:84dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:linear-gradient(165deg,rgba(16,29,48,.94),rgba(9,16,29,.97));border:1px solid rgba(227,177,79,.36);border-radius:22px;padding:24px 26px 20px;box-shadow:0 28px 80px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.08);color:#eaf2fc;font-size:13px}
+  .gate-eyebrow{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#8ab4e8;margin-bottom:4px}
+  .gate-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+  .gate-card h2{margin:0;font-size:19px;font-weight:750;color:#ffe6a8;letter-spacing:.03em}
+  .gate-close{padding:6px 13px;font-size:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#d3e3f5;border-radius:999px;cursor:pointer;white-space:nowrap}
+  .gate-close:hover{background:rgba(255,255,255,.16);color:#fff}
+  .gate-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;margin-bottom:14px}
+  .gate-badge.on{background:rgba(29,158,87,.2);color:#7cf0b4;border:1px solid rgba(110,231,168,.35)}.gate-badge.off{background:rgba(229,178,76,.16);color:#ffd584;border:1px solid rgba(255,209,122,.32)}
+  .gate-guest-cta{width:100%;padding:13px 16px;font-size:15px;font-weight:750;letter-spacing:.03em;background:linear-gradient(135deg,#1fb362,#158246);color:#fff;border:none;border-radius:12px;margin-bottom:12px;box-shadow:0 8px 24px rgba(29,158,87,.36);cursor:pointer}
+  .gate-guest-cta:hover{filter:brightness(1.06)}
+  .gate-sep{display:flex;align-items:center;gap:10px;font-size:11px;color:#8ea7c4;text-align:center;margin:8px 0 12px}
+  .gate-sep::before,.gate-sep::after{content:'';flex:1;height:1px;background:rgba(160,195,240,.18)}
+  .gate-row{margin-bottom:11px}.gate-row label{display:block;font-size:11px;color:#a9c0da;margin-bottom:5px;letter-spacing:.02em}
+  .gate-row input,.gate-row select{width:100%;box-sizing:border-box;padding:10px 13px;border:1px solid rgba(160,195,245,.2);background:rgba(5,11,20,.78);color:#f1f6fd;border-radius:10px;font-size:13px;outline:none}
+  .gate-row input:focus,.gate-row select:focus{border-color:rgba(227,177,79,.65);box-shadow:0 0 0 2px rgba(227,177,79,.16)}
+  .gate-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .gate-btns button{padding:9px 15px;border-radius:10px;font-weight:650;cursor:pointer}
   .gate-msg{margin-top:8px;font-size:12px;color:#ff8a80;min-height:16px}
-  .gate-kv{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#dbe8f5;border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.6;margin:8px 0}
-  .gate-adv{margin-top:10px;padding-top:8px;border-top:1px solid #e6ebef;font-size:12px;color:#4a5c6d}
-  .gate-adv summary{cursor:pointer;font-weight:600;user-select:none}
+  .gate-kv{background:rgba(255,255,255,.06);border:1px solid rgba(160,195,245,.16);color:#dce9f7;border-radius:12px;padding:11px 13px;font-size:12px;line-height:1.65;margin:10px 0}
+  .gate-adv{margin-top:12px;padding-top:10px;border-top:1px solid rgba(160,195,245,.16);font-size:12px;color:#9bb3ce}
+  .gate-adv summary{cursor:pointer;font-weight:600;user-select:none;color:#bdd2ea}
   #joy{position:fixed;left:18px;bottom:86px;z-index:8;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.65);box-shadow:0 6px 20px rgba(0,0,0,.18);touch-action:none;display:none}
   #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:rgba(23,105,170,.85);transform:translate(-50%,-50%);pointer-events:none}
   body.follow #joy{display:block}
@@ -100,13 +107,18 @@
 body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 #charSelectOverlay{position:fixed;inset:0;z-index:52;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 24%,rgba(22,38,68,.94),rgba(7,12,22,.98));color:#eef4ff;font-family:system-ui,-apple-system,sans-serif;padding:16px}
 #charSelectOverlay.open{display:flex}
-.cs-shell{width:min(960px,96vw);max-height:92vh;overflow:auto;display:grid;grid-template-columns:minmax(280px,1.15fr) minmax(260px,1fr);gap:18px;background:rgba(13,22,40,.92);border:1px solid rgba(227,177,79,.32);border-radius:16px;padding:18px;box-shadow:0 22px 60px rgba(0,0,0,.55)}
-@media (max-width:740px){.cs-shell{grid-template-columns:1fr}}
-.cs-stage{position:relative;min-height:340px;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 42%,rgba(44,72,118,.55),rgba(10,16,28,.96));border:1px solid rgba(140,185,255,.22)}
-#charPreviewCanvas{width:100%;height:340px;display:block;cursor:grab}
+.cs-shell{width:min(1180px,95vw);max-height:94vh;overflow:auto;display:grid;grid-template-columns:minmax(420px,1.35fr) minmax(330px,1fr);gap:22px;background:rgba(13,22,40,.94);border:1px solid rgba(227,177,79,.36);border-radius:20px;padding:22px;box-shadow:0 28px 80px rgba(0,0,0,.64)}
+@media (max-width:840px){.cs-shell{grid-template-columns:1fr}}
+.cs-stage{position:relative;display:flex;flex-direction:column;min-height:460px;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 42%,rgba(44,72,118,.58),rgba(10,16,28,.97));border:1px solid rgba(140,185,255,.24)}
+#charPreviewCanvas{width:100%;flex:1;min-height:400px;display:block;cursor:grab}
 #charPreviewCanvas:active{cursor:grabbing}
-.cs-stage-hint{position:absolute;left:10px;bottom:8px;font-size:11px;color:rgba(220,235,255,.78);background:rgba(7,12,22,.56);padding:3px 8px;border-radius:99px;pointer-events:none}
-.cs-actions{position:absolute;right:10px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap}
+.cs-stage-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;background:rgba(7,12,22,.82);border-top:1px solid rgba(140,185,255,.16)}
+.cs-stage-hint{font-size:11px;color:rgba(220,235,255,.82);pointer-events:none}
+.cs-actions{display:flex;gap:6px;flex-wrap:wrap}
+.cs-preload{padding:9px 11px;border-radius:10px;background:rgba(8,14,26,.68);border:1px solid rgba(140,185,255,.16)}
+.cs-preload-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#b8cff0;margin-bottom:6px}
+.cs-preload-track{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.cs-preload-fill{height:100%;width:12%;border-radius:99px;background:linear-gradient(90deg,#38bdf8,#e3b14f);transition:width .28s ease}
 .cs-actions button{padding:4px 9px;font-size:11px;border-radius:99px;border:1px solid rgba(227,177,79,.45);background:rgba(14,24,42,.82);color:#f7e4b4;cursor:pointer}
 .cs-actions button.active,.cs-actions button:hover{background:#e3b14f;color:#121b2c;font-weight:700}
 .cs-right{display:flex;flex-direction:column;gap:12px}
@@ -185,16 +197,17 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
     </svg>
   </div>
   <div class="gate-card">
+    <div class="gate-eyebrow">FDSGAME · YOKOHAMA OPEN WORLD</div>
     <div class="gate-head">
-      <h2>FDSGAME 大世界 · 账号与联动</h2>
-      <button id="gateCloseBtn" class="gate-close" type="button">跳过 / 进世界 ×</button>
+      <h2>Cloud Access · 账号与大世界联动</h2>
+      <button id="gateCloseBtn" class="gate-close" type="button">Skip · 进世界 ×</button>
     </div>
-    <span id="gateStatus" class="gate-badge off">正在探活 /api/ping ...</span>
+    <span id="gateStatus" class="gate-badge off">Connecting / 正在探活 /api/ping ...</span>
     <div id="gateLoginPane">
-      <button id="gateGuestBtn" class="gate-guest-cta" type="button">免登录游客进入</button>
-      <div class="gate-sep">或使用正式账号登录 / 注册</div>
-      <div class="gate-row"><label>账号（仅自动填充，绝不自动登录）</label><input id="gateAcc" type="text" autocomplete="username" placeholder="输入账号"></div>
-      <div class="gate-row"><label>密码（RSA-OAEP-256 加密，明文不上网）</label><input id="gatePwd" type="password" autocomplete="current-password" placeholder="输入密码"></div>
+      <button id="gateGuestBtn" class="gate-guest-cta" type="button">Quick Play · 免登录游客进入</button>
+      <div class="gate-sep">Or Sign In with Account / 正式账号登录注册</div>
+      <div class="gate-row"><label>Account / 账号（仅自动填充，不自动登录）</label><input id="gateAcc" type="text" autocomplete="username" placeholder="Enter account / 输入账号"></div>
+      <div class="gate-row"><label>Password / 密码（RSA-OAEP-256 端到端加密）</label><input id="gatePwd" type="password" autocomplete="current-password" placeholder="Enter password / 输入密码"></div>
       <div id="gateRegExtra" style="display:none">
         <div class="gate-row"><label>昵称</label><input id="gateNick" type="text" placeholder="显示昵称（留空默认同账号）"></div>
         <div class="gate-row"><label>性别（可选）</label><select id="gateSex"><option value="0">保密</option><option value="1">男</option><option value="2">女</option></select></div>
@@ -234,13 +247,15 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 <div id="charSelectOverlay" role="dialog" aria-modal="true" aria-label="主菜单角色选择">
   <div class="cs-shell">
     <div class="cs-stage">
-      <canvas id="charPreviewCanvas" width="520" height="340"></canvas>
-      <div class="cs-stage-hint">拖拽旋转 3D 实模预览</div>
-      <div class="cs-actions">
-        <button type="button" class="cs-act-btn active" data-act="Idle">待机</button>
-        <button type="button" class="cs-act-btn" data-act="Run">跑步</button>
-        <button type="button" class="cs-act-btn" data-act="Attack">挥剑/攻击</button>
-        <button type="button" class="cs-act-btn" data-act="Jump">跳跃</button>
+      <canvas id="charPreviewCanvas" width="660" height="420"></canvas>
+      <div class="cs-stage-bar">
+        <div class="cs-stage-hint">拖拽旋转 3D 实模预览</div>
+        <div class="cs-actions">
+          <button type="button" class="cs-act-btn active" data-act="Idle">待机</button>
+          <button type="button" class="cs-act-btn" data-act="Run">跑步</button>
+          <button type="button" class="cs-act-btn" data-act="Attack">挥剑/攻击</button>
+          <button type="button" class="cs-act-btn" data-act="Jump">跳跃</button>
+        </div>
       </div>
     </div>
     <div class="cs-right">
@@ -250,6 +265,10 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
       </div>
       <div id="csRosterGrid" class="cs-grid"></div>
       <div id="csStatsBox" class="cs-stats"></div>
+      <div id="csPreloadWrap" class="cs-preload">
+        <div class="cs-preload-row"><span id="csPreloadText">渐进预加载：准备角色与天空资源...</span><span id="csPreloadPct">0%</span></div>
+        <div class="cs-preload-track"><div id="csPreloadBar" class="cs-preload-fill"></div></div>
+      </div>
       <div class="cs-foot">
         <button id="csEnterBtn" type="button">进入横滨大世界</button>
         <button id="csBackBtn" type="button">返回登录</button>
@@ -11457,12 +11476,13 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     if(pvRenderer) return;
     pvRenderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
     pvRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    pvRenderer.setSize(canvas.clientWidth || 520, canvas.clientHeight || 340, false);
+    const cw = canvas.clientWidth || 660, ch = canvas.clientHeight || 420;
+    pvRenderer.setSize(cw, ch, false);
     pvRenderer.outputColorSpace = THREE.SRGBColorSpace;
     pvScene = new THREE.Scene();
-    pvCam = new THREE.PerspectiveCamera(36, (canvas.clientWidth || 520) / (canvas.clientHeight || 340), 0.1, 40);
-    pvCam.position.set(0, 1.45, 4.4);
-    pvCam.lookAt(0, 1.15, 0);
+    pvCam = new THREE.PerspectiveCamera(38, cw / ch, 0.1, 40);
+    pvCam.position.set(0, 1.72, 5.55);
+    pvCam.lookAt(0, 1.08, 0);
     pvScene.add(new THREE.HemisphereLight(0xdceaff, 0x1b2436, 1.4));
     const keyL = new THREE.DirectionalLight(0xfff1d6, 2.2); keyL.position.set(3, 5, 4); pvScene.add(keyL);
     const rimL = new THREE.DirectionalLight(0x6ec6ff, 1.1); rimL.position.set(-4, 3, -3); pvScene.add(rimL);
@@ -11484,7 +11504,9 @@ window.__skyMountPromise = _skyManager.loadAndMount({
         const m = sky.cloneMechaToScene(THREE, 2.45);
         if(m){ obj = m; pvMechaAnim = window.__createChangfengBigMechaHero(sky); if(pvMechaAnim){ obj = pvMechaAnim.holder; } }
       }
-      pvCam.position.set(0, 1.65, 5.1); pvCam.lookAt(0, 1.25, 0);
+      const cw = canvas.clientWidth || 660, ch = canvas.clientHeight || 420;
+      if(pvCam && cw > 0 && ch > 0){ pvCam.aspect = cw / ch; pvCam.updateProjectionMatrix(); pvRenderer.setSize(cw, ch, false); }
+      pvCam.position.set(0, 1.72, 5.55); pvCam.lookAt(0, 1.08, 0);
     } else {
       const mapKey = { soldier:'char_hero', ranger:'char_ranger', robert:'char_robert', yuki:'char_yuki' }[code] || 'char_hero';
       if(code === 'yuki' && !charTemplates.has('char_yuki')){
@@ -11496,7 +11518,9 @@ window.__skyMountPromise = _skyManager.loadAndMount({
         obj.userData._pvChar = ch;
         if(ch.play) ch.play(pvAct === 'Attack' ? (ch.actions.Attack ? 'Attack' : 'Idle') : (ch.actions[pvAct] ? pvAct : 'Idle'), 0.1);
       }
-      pvCam.position.set(0, 1.35, 3.9); pvCam.lookAt(0, 0.98, 0);
+      const cw = canvas.clientWidth || 660, ch = canvas.clientHeight || 420;
+      if(pvCam && cw > 0 && ch > 0){ pvCam.aspect = cw / ch; pvCam.updateProjectionMatrix(); pvRenderer.setSize(cw, ch, false); }
+      pvCam.position.set(0, 1.28, 4.25); pvCam.lookAt(0, 0.86, 0);
     }
     if(obj){
       obj.visible = true;
@@ -11572,11 +11596,35 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     if(gate) gate.classList.remove('hidden');
   });
 
+  let _preloadStarted = false;
+  async function runProgressivePreload(){
+    if(_preloadStarted) return;
+    _preloadStarted = true;
+    const txt = document.getElementById('csPreloadText');
+    const pct = document.getElementById('csPreloadPct');
+    const bar = document.getElementById('csPreloadBar');
+    const setP = (v, label) => {
+      if(bar) bar.style.width = Math.min(100, Math.max(0, v)) + '%';
+      if(pct) pct.textContent = Math.round(v) + '%';
+      if(txt && label) txt.textContent = label;
+    };
+    setP(18, '渐进预加载 (1/4)：同步角色名册与属性...');
+    try{ if(typeof charsPromise !== 'undefined') await Promise.race([charsPromise, new Promise(r=>setTimeout(r, 3500))]); }catch(_e){}
+    setP(48, '渐进预加载 (2/4)：长风机甲实模与云海天空区...');
+    try{ if(window.__skyMountPromise) await Promise.race([window.__skyMountPromise, new Promise(r=>setTimeout(r, 4000))]); }catch(_e){}
+    setP(76, '渐进预加载 (3/4)：后台预热雪女与城市角色实模...');
+    if(!charTemplates.has('char_yuki')){
+      try{ const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb'); charTemplates.set('char_yuki', gltf); }catch(_e){}
+    }
+    setP(100, '渐进预加载完成：全部角色与飞行区已就绪');
+    window.__charPreloadDone = true;
+  }
   window.__openCharSelect = async (initialCode, cb) => {
     pvSelected = initialCode || window.__heroKind || 'sky_flyer';
     onEnterCb = cb || null;
     ov.classList.add('open');
     renderCards();
+    runProgressivePreload();
     await mountPreviewModel(pvSelected);
     cancelAnimationFrame(pvRaf);
     tickPreview();
