@@ -1201,7 +1201,7 @@ export class ScriptZoneManager {
     this.disposed = false;
   }
 
-  async loadAndMount({ initialMode = 'ground', automatic = false, clean = false, unifiedPad = false, getGroundY = null, onCityTouchdown = null, onLandingState = null } = {}) {
+  async loadAndMount({ initialMode = 'ground', automatic = false, clean = false, unifiedPad = false, getGroundY = null, resolveFlightCollision = null, onCityTouchdown = null, onLandingState = null } = {}) {
     let zones = [];
     try {
       const r = await Promise.race([this.api.fetchAuth('/api/script-zones?map_id=0', 2), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))]);
@@ -1244,6 +1244,7 @@ export class ScriptZoneManager {
             clean,
             unifiedPad,
             getGroundY,
+            resolveFlightCollision,
             onCityTouchdown,
             onLandingState,
             mobile: innerWidth < 800,
@@ -1270,6 +1271,7 @@ export class ScriptZoneManager {
   exitFlight() { return this.primarySky?.exitFlight?.(); }
   requestCityLanding() { return this.primarySky?.requestCityLanding?.(); }
   toggleFlight(opts) { return this.mode === 'flight' ? this.exitFlight() : this.enterFlight(opts); }
+  setMasterVolume(vol, dur = 0.25) { this.primarySky?.setMasterVolume?.(vol, dur); }
 
   update(dt, extCam = null, extInput = null) {
     let flightResult = null;

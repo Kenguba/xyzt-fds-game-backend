@@ -17,7 +17,7 @@ INSERT INTO character_models (
    '["models/anim_ladder.json"]'::jsonb,
    'char_yuki', 1.68, 1.0, 100, 3.3, 6.4, 38.0, 6.5, 4, TRUE),
   ('sky_flyer', '长风机甲', 'script:changfeng_mecha',         'changfeng-sky', '2.3.0', '[]'::jsonb,
-   '["procedural:changfeng_mecha"]'::jsonb,
+   '["mecha:Idle","mecha:Walk","mecha:Run","mecha:Jump","mecha:Attack","mecha:Attack2","mecha:PunchR","mecha:PunchL","mecha:Kick","mecha:Block","mecha:Takeoff","mecha:Flight","mecha:Landing","mecha:Hit","mecha:Death"]'::jsonb,
    'changfeng_mecha', 2.45, 1.0, 120, 3.8, 7.2, 52.0, 7.2, 5, TRUE)
 ON CONFLICT (code) DO UPDATE SET
   name=EXCLUDED.name, model_asset=EXCLUDED.model_asset, script_id=EXCLUDED.script_id,
@@ -27,7 +27,7 @@ ON CONFLICT (code) DO UPDATE SET
   fly_speed=EXCLUDED.fly_speed, jump_speed=EXCLUDED.jump_speed, sort_order=EXCLUDED.sort_order,
   enabled=EXCLUDED.enabled, updated_at=NOW();
 
--- 已有账号默认初始化（默认士兵、满血 100、出生点现行横滨坐标 (-20, 0, 3.4)，幂等不覆盖）
+-- 已有账号默认初始化（默认长风机甲 sky_flyer、满血 100、出生点现行横滨坐标 (-20, 0, 3.4)，幂等不覆盖）
 INSERT INTO player_characters (account_id, character_code, pos_x, pos_y, pos_z, heading, hp, max_hp, level, exp)
 SELECT id, 'sky_flyer', -20.0, 0.0, 3.4, 1.57079632679, 100, 100, 1, 0
 FROM accounts

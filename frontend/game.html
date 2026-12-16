@@ -93,6 +93,37 @@
   body.flight-mode #joy{display:block!important;left:20px;bottom:24px;z-index:12}
   body.flight-mode #actBtns{display:grid!important;right:16px;bottom:24px;z-index:12;grid-template-columns:repeat(3,52px);gap:10px}
   body.flight-mode #actBtns button.fly-only{display:block}
+
+#deathGrayOverlay{position:fixed;inset:0;z-index:11;pointer-events:none;opacity:0;backdrop-filter:grayscale(1) contrast(1.06) brightness(0.76);-webkit-backdrop-filter:grayscale(1) contrast(1.06) brightness(0.76);background:radial-gradient(circle at center,rgba(12,16,22,0.08) 32%,rgba(4,6,10,0.68) 100%);transition:opacity 1.35s ease}
+#deathGrayOverlay.active{opacity:1}
+#app canvas{transition:filter 1.35s ease}
+body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
+#charSelectOverlay{position:fixed;inset:0;z-index:52;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 24%,rgba(22,38,68,.94),rgba(7,12,22,.98));color:#eef4ff;font-family:system-ui,-apple-system,sans-serif;padding:16px}
+#charSelectOverlay.open{display:flex}
+.cs-shell{width:min(960px,96vw);max-height:92vh;overflow:auto;display:grid;grid-template-columns:minmax(280px,1.15fr) minmax(260px,1fr);gap:18px;background:rgba(13,22,40,.92);border:1px solid rgba(227,177,79,.32);border-radius:16px;padding:18px;box-shadow:0 22px 60px rgba(0,0,0,.55)}
+@media (max-width:740px){.cs-shell{grid-template-columns:1fr}}
+.cs-stage{position:relative;min-height:340px;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 42%,rgba(44,72,118,.55),rgba(10,16,28,.96));border:1px solid rgba(140,185,255,.22)}
+#charPreviewCanvas{width:100%;height:340px;display:block;cursor:grab}
+#charPreviewCanvas:active{cursor:grabbing}
+.cs-stage-hint{position:absolute;left:10px;bottom:8px;font-size:11px;color:rgba(220,235,255,.78);background:rgba(7,12,22,.56);padding:3px 8px;border-radius:99px;pointer-events:none}
+.cs-actions{position:absolute;right:10px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap}
+.cs-actions button{padding:4px 9px;font-size:11px;border-radius:99px;border:1px solid rgba(227,177,79,.45);background:rgba(14,24,42,.82);color:#f7e4b4;cursor:pointer}
+.cs-actions button.active,.cs-actions button:hover{background:#e3b14f;color:#121b2c;font-weight:700}
+.cs-right{display:flex;flex-direction:column;gap:12px}
+.cs-head h2{margin:0;font-size:20px;color:#ffe6a7;letter-spacing:.4px}
+.cs-head p{margin:4px 0 0;font-size:12px;color:rgba(210,226,255,.78)}
+.cs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cs-card{padding:10px 11px;border-radius:10px;border:1px solid rgba(150,185,255,.22);background:rgba(22,35,60,.65);color:#e9f1ff;text-align:left;cursor:pointer;transition:all .18s ease}
+.cs-card:hover{border-color:rgba(227,177,79,.65);background:rgba(30,48,80,.82)}
+.cs-card.active{border-color:#e3b14f;background:linear-gradient(135deg,rgba(227,177,79,.24),rgba(34,58,96,.9));box-shadow:0 0 0 1px rgba(227,177,79,.4)}
+.cs-card .cs-name{font-size:14px;font-weight:700;color:#fff}
+.cs-card .cs-tag{font-size:11px;color:#f3cf7a;margin-top:2px}
+.cs-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;border-radius:10px;background:rgba(8,14,26,.62);border:1px solid rgba(140,185,255,.15)}
+.cs-stat-k{font-size:11px;color:rgba(195,215,248,.72)}
+.cs-stat-v{font-size:15px;font-weight:700;color:#fff;margin-top:2px}
+.cs-foot{display:flex;gap:10px;margin-top:auto}
+#csEnterBtn{flex:1;padding:12px 16px;font-size:15px;font-weight:700;border:none;border-radius:10px;background:linear-gradient(135deg,#1d9e57,#28b86a);color:#fff;cursor:pointer}
+#csBackBtn{padding:12px 14px;font-size:13px;border-radius:10px;border:1px solid rgba(175,205,255,.32);background:rgba(24,38,64,.8);color:#dce8ff;cursor:pointer}
 </style>
 <script type="importmap">
 {"imports":{
@@ -199,6 +230,33 @@
 <div id="fishBadge">🐟 0</div>
 <div id="fishCard"></div>
 <div id="hpWrap" style="position:fixed;left:10px;top:58px;z-index:6;width:150px;height:14px;border-radius:99px;background:rgba(18,31,43,.55);overflow:hidden"><div id="hpBar" style="height:100%;width:100%;background:#43c465;border-radius:99px"></div><span id="hpText" style="position:absolute;left:8px;top:0;font-size:10px;line-height:14px;color:#fff;font-weight:700">HP 100</span></div>
+<div id="deathGrayOverlay" aria-hidden="true"></div>
+<div id="charSelectOverlay" role="dialog" aria-modal="true" aria-label="主菜单角色选择">
+  <div class="cs-shell">
+    <div class="cs-stage">
+      <canvas id="charPreviewCanvas" width="520" height="340"></canvas>
+      <div class="cs-stage-hint">拖拽旋转 3D 实模预览</div>
+      <div class="cs-actions">
+        <button type="button" class="cs-act-btn active" data-act="Idle">待机</button>
+        <button type="button" class="cs-act-btn" data-act="Run">跑步</button>
+        <button type="button" class="cs-act-btn" data-act="Attack">挥剑/攻击</button>
+        <button type="button" class="cs-act-btn" data-act="Jump">跳跃</button>
+      </div>
+    </div>
+    <div class="cs-right">
+      <div class="cs-head">
+        <h2>选择出战主角 · FDSGAME</h2>
+        <p>默认出战「长风机甲」，可切换 5 名可选角色并自动同步后端存档</p>
+      </div>
+      <div id="csRosterGrid" class="cs-grid"></div>
+      <div id="csStatsBox" class="cs-stats"></div>
+      <div class="cs-foot">
+        <button id="csEnterBtn" type="button">进入横滨大世界</button>
+        <button id="csBackBtn" type="button">返回登录</button>
+      </div>
+    </div>
+  </div>
+</div>
 <button id="btnRevive" type="button" style="display:none;position:fixed;left:50%;top:58%;transform:translate(-50%,-50%);z-index:12;padding:16px 42px;font-size:20px;background:#c0392b">复活</button>
 <div id="manifest" role="dialog" aria-modal="true" aria-label="模型与碰撞">
   <div class="sheet">
@@ -223,7 +281,7 @@
   <button id="btnKick" type="button" title="脚踢 (F)">脚踢</button>
   <button id="btnFish" type="button" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
   <button id="btnFishLeave" type="button" style="display:none" title="起身离开">起身离开</button>
-  <button id="btnHero" type="button" title="选择/切换主角 (H)">主角: 士兵</button>
+  <button id="btnHero" type="button" title="选择/切换主角 (H)">主角: 长风机甲</button>
   <button id="btnFlyUp" class="fly-keep fly-only" type="button" title="上升 (E)">上升</button>
   <button id="btnFlyDown" class="fly-keep fly-only" type="button" title="下降 (Q)">下降</button>
   <button id="btnFlyBoost" class="fly-keep fly-only" type="button" title="加速 (Shift)">加速</button>
@@ -328,8 +386,8 @@ camera.fov = camera.aspect < 0.75 ? 68 : 58;
 camera.updateProjectionMatrix();
 renderer.setSize(_initVpW, _initVpH, false);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.autoUpdate = !_isMob;
-if(_isMob) renderer.shadowMap.needsUpdate = true;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 // R41: 云安卓模拟器虚拟 GPU 禁止使用易触发 FBO 失败的 PCFSoftShadowMap 与 HalfFloat PMREM（根治浅蓝空白无3D场景）
 renderer.shadowMap.type = _isCloudEmulatorGpu ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
 let _pmremApplied = false;
@@ -503,9 +561,9 @@ sun.shadow.camera.top = _sr;
 sun.shadow.camera.bottom = -_sr;
 sun.shadow.camera.near = 10;
 sun.shadow.camera.far = _isMob ? 220 : 380;
-sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.025;
-sun.shadow.radius = 2;
+sun.shadow.bias = -0.00015;
+sun.shadow.normalBias = 0.015;
+sun.shadow.radius = 1.5;
 scene.add(sun); scene.add(sun.target);
 
 const mat = (color, roughness=0.92) => new THREE.MeshStandardMaterial({ color, roughness, metalness:0 });
@@ -2415,26 +2473,50 @@ function applyFallDamage(dropH, impactV = null){
   heroHealth.hp -= dmg;
   hitFeedback(heroState.pos.x, heroState.pos.y + 1.2, heroState.pos.z, dmg);
   if(heroHealth.hp <= 0){
-    heroHealth.hp = 0; heroHealth.dead = true;
-    heroAct.jump = null; heroAct.climb = null; heroAct.lying = true;
-    heroState.speed = 0; heroState.vx = 0; heroState.vz = 0;
-    if(hero && hero.actions.Death) hero.playOnce('Death'); else startPose('lie', 0.9);
-  } else if(hero && hero.actions.Hit) hero.playOnce('Hit');
+    triggerHeroDeath('fall');
+  } else if(hero && hero.actions && hero.actions.Hit) hero.playOnce('Hit');
   refreshHp();
   return dmg;
 }
+function getHeroBaseHp(){
+  const list = window.__charModels || [];
+  const rec = list.find(c => c && c.code === window.__heroKind);
+  if(rec && Number.isFinite(rec.base_hp)) return rec.base_hp;
+  return window.__heroKind === 'sky_flyer' ? 120 : 100;
+}
+function setDeathVisuals(dead){
+  document.body.classList.toggle('hero-dead', !!dead);
+  const ov = document.getElementById('deathGrayOverlay');
+  if(ov) ov.classList.toggle('active', !!dead);
+  if(typeof fadeAllAudio === 'function') fadeAllAudio(dead ? 0.0001 : 1.0, dead ? 1.4 : 0.6);
+  window.__deathVisualState = { dead: !!dead, grayscale: dead ? 1 : 0, audioTarget: dead ? 0 : 1, ts: performance.now() };
+}
+function triggerHeroDeath(reason = 'unknown'){
+  if(heroHealth.dead) return;
+  heroHealth.hp = 0; heroHealth.dead = true; heroHealth.lastDeathReason = reason;
+  heroAct.jump = null; heroAct.climb = null; heroAct.lying = true;
+  heroState.speed = 0; heroState.vx = 0; heroState.vz = 0; heroState.vy = 0;
+  if(window.__skyFlight && window.__skyFlight.isActive()) window.__skyFlight.exit();
+  if(hero && hero.actions && hero.actions.Death) hero.playOnce('Death');
+  else if(hero && hero.play) hero.play('Death', 0.12);
+  else startPose('lie', 0.9);
+  setDeathVisuals(true);
+  refreshHp();
+}
+window.__triggerHeroDeath = triggerHeroDeath;
 window.__health = heroHealth; window.__applyFallDamage = applyFallDamage;
 function resetHeroMotion(){ heroAct.jump=null; heroAct.climb=null; heroAct.busyLeft=0; poseState=null;
   heroState.speed=0; heroState.vx=0; heroState.vz=0; heroState.vy=0;
   heroState.supportY=heroState.pos.y; heroState.wasAir=false; }
 window.__resetHeroMotion = resetHeroMotion;
 window.__revive = () => {
-  heroHealth.hp = 100; heroHealth.dead = false; heroAct.lying = false;
+  heroHealth.hp = getHeroBaseHp(); heroHealth.dead = false; heroAct.lying = false;
   heroAct.jump = null; heroAct.climb = null; poseState = null;
   heroState.pos.set(-20, 0, 3.4); heroState.heading = Math.PI/2;
   heroState.speed = 0; heroState.vx = 0; heroState.vz = 0; heroState.vy = 0;
   heroState.supportY = 0; heroState.wasAir = false;
-  if(hero){ hero.holder.rotation.x = 0; hero.play('Idle', 0.2); }
+  if(hero){ hero.holder.rotation.x = 0; if(hero.play) hero.play('Idle', 0.2); }
+  setDeathVisuals(false);
   refreshHp();
 };
 document.getElementById('btnRevive').addEventListener('click', () => window.__revive());
@@ -2664,22 +2746,57 @@ const NPC_STAND = [
   ['char_woman', 26, 6.3, 'Idle'], ['char_doctor', 43, -52, 'Idle'],
 ];
 // 打击命中：前方 2.4m、±65° 扇形内最近行人受击倒地，躺 3 秒站起来继续走
+function _segmentBlockedByWall(x0, y0, z0, x1, y1, z1){
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const len = Math.hypot(dx, dy, dz);
+  if(len < 0.05) return false;
+  const near = _nearColliders({ x:(x0+x1)*0.5, z:(z0+z1)*0.5 }, len * 0.5 + 1.0);
+  const invL = 1 / len, rdx = dx*invL, rdy = dy*invL, rdz = dz*invL;
+  for(let i = 0; i < near.length; i++){
+    const c = near[i];
+    if(c.key === 'step') continue;
+    const minY = c.minY !== undefined ? c.minY : -1, maxY = c.maxY !== undefined ? c.maxY : 18;
+    if(Math.max(y0, y1) < minY + 0.05 || Math.min(y0, y1) > maxY - 0.05) continue;
+    let tmin = 0.05, tmax = len - 0.05;
+    if(c.ux !== undefined){
+      const rx = x0 - c.cx, rz = z0 - c.cz;
+      const ox = rx*c.ux + rz*c.uz, oz = rx*c.vx + rz*c.vz;
+      const lx = rdx*c.ux + rdz*c.uz, lz = rdx*c.vx + rdz*c.vz;
+      if(Math.abs(lx) < 1e-6){ if(ox < -c.hx || ox > c.hx) continue; }
+      else { let t1=(-c.hx-ox)/lx, t2=(c.hx-ox)/lx; if(t1>t2){const q=t1;t1=t2;t2=q;} tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) continue; }
+      if(Math.abs(lz) < 1e-6){ if(oz < -c.hz || oz > c.hz) continue; }
+      else { let t1=(-c.hz-oz)/lz, t2=(c.hz-oz)/lz; if(t1>t2){const q=t1;t1=t2;t2=q;} tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) continue; }
+      return true;
+    }
+    if(Math.abs(rdx) < 1e-6){ if(x0 < c.minX || x0 > c.maxX) continue; }
+    else { let t1=(c.minX-x0)/rdx, t2=(c.maxX-x0)/rdx; if(t1>t2){const q=t1;t1=t2;t2=q;} tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) continue; }
+    if(Math.abs(rdz) < 1e-6){ if(z0 < c.minZ || z0 > c.maxZ) continue; }
+    else { let t1=(c.minZ-z0)/rdz, t2=(c.maxZ-z0)/rdz; if(t1>t2){const q=t1;t1=t2;t2=q;} tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) continue; }
+    return true;
+  }
+  return false;
+}
+window.__segmentBlockedByWall = _segmentBlockedByWall;
 function knockNearestNpc(){
   const fwdX = Math.sin(heroState.heading), fwdZ = Math.cos(heroState.heading), rx = fwdZ, rz = -fwdX;
-  const px = heroState.pos.x, pz = heroState.pos.z;
-  const fanPoly = [[px+rx*0.45,pz+rz*0.45],[px-rx*0.45,pz-rz*0.45],[px+fwdX*2.4-rx*1.45,pz+fwdZ*2.4-rz*1.45],[px+fwdX*2.4+rx*1.45,pz+fwdZ*2.4+rz*1.45]];
-  let best = null, bestDist = 2.6;
+  const px = heroState.pos.x, py = heroState.pos.y + 1.25, pz = heroState.pos.z;
+  const isMecha = window.__heroKind === 'sky_flyer';
+  const reach = isMecha ? 3.15 : 2.4;
+  const wallBlockedSwing = _segmentBlockedByWall(px, py, pz, px + fwdX * reach, py, pz + fwdZ * reach);
+  const fanPoly = [[px+rx*0.45,pz+rz*0.45],[px-rx*0.45,pz-rz*0.45],[px+fwdX*reach-rx*1.55,pz+fwdZ*reach-rz*1.55],[px+fwdX*reach+rx*1.55,pz+fwdZ*reach+rz*1.55]];
+  let best = null, bestDist = reach + 0.25;
   for(const npc of npcs){
     if(npc.state !== 'walk' && npc.state !== 'stand') continue;
     const nx = npc.holder.position.x, nz = npc.holder.position.z, dist = Math.hypot(nx-px, nz-pz);
     if(dist > bestDist || dist < 0.01) continue;
     if(!gjkIntersect(fanPoly, obbPoly(nx, nz, 0.34, 0.34, 1, 0, 0, 1))) continue;
+    if(_segmentBlockedByWall(px, py, pz, nx, 1.2, nz)) continue;
     best = npc; bestDist = dist;
   }
-  window.__lastKnock = best ? { hit:true, key:best.key, dist:+bestDist.toFixed(2), gjk:true } : { hit:false };
+  window.__lastKnock = best ? { hit:true, key:best.key, dist:+bestDist.toFixed(2), gjk:true, wallBlocked:false, bladeReach:reach } : { hit:false, wallBlocked:wallBlockedSwing, bladeReach:reach };
   hitSound('slash');
-  slashFx(px + fwdX * 1.3, pz + fwdZ * 1.3, heroState.heading);
-  if(window.__zombies) window.__zombies.hitByPlayer(px + fwdX * 1.3, heroState.pos.y, pz + fwdZ * 1.3, 3.2, 30);
+  slashFx(px + fwdX * (isMecha ? 1.65 : 1.3), pz + fwdZ * (isMecha ? 1.65 : 1.3), heroState.heading);
+  if(!wallBlockedSwing && window.__zombies) window.__zombies.hitByPlayer(px + fwdX * (isMecha ? 1.65 : 1.3), heroState.pos.y, pz + fwdZ * (isMecha ? 1.65 : 1.3), isMecha ? 3.5 : 3.2, isMecha ? 42 : 30);
   if(!best) return;
   showToast('GJK 命中！伤害 120');
   const dx = best.holder.position.x - heroState.pos.x;
@@ -3018,152 +3135,178 @@ async function loadCharacters(){
         if(window.__heroYuki && pack.yuki) _bindSwimClips(window.__heroYuki, pack.yuki);
       }
     });
-  // R47: 100% 原创程序化「长风」飞行主角（白金玄甲翼装轮廓 + 可动双翼 + 背部金环 + 推进光锥，零外部盗用资源）
-  function makeSkyFlyerHero(){
+  // 长风机甲地面/空中统一真模型 + 15态骨骼动画控制器（旧程序化小人形已彻底删除）
+  function createChangfengBigMechaHero(sky){
+    const bigMecha = sky && typeof sky.cloneMechaToScene === 'function' ? sky.cloneMechaToScene(THREE, 2.45) : null;
+    if(!bigMecha) return null;
     const holder = new THREE.Group();
-    holder.name = 'HeroSkyFlyerChangfeng';
+    holder.name = 'HeroChangfengBigMecha';
     holder.userData.dynamic = true;
-    const body = new THREE.Group();
-    holder.add(body);
-
-    const mIvory = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.36, metalness: 0.28 });
-    const mObsidian = new THREE.MeshStandardMaterial({ color: 0x1e2b3c, roughness: 0.45, metalness: 0.48 });
-    const mGold = new THREE.MeshStandardMaterial({ color: 0xe3b14f, roughness: 0.24, metalness: 0.82, emissive: 0x452b06, emissiveIntensity: 0.35 });
-    const mGlow = new THREE.MeshStandardMaterial({ color: 0xffe49e, emissive: 0xffc857, emissiveIntensity: 1.35, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.92 });
-    const mVisor = new THREE.MeshStandardMaterial({ color: 0x7ae6ff, emissive: 0x2ec4f1, emissiveIntensity: 1.15, roughness: 0.12, metalness: 0.3 });
-
-    // 躯干与胸甲
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), mIvory);
-    torso.position.set(0, 1.16, 0); body.add(torso);
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.28), mGold);
-    chestPlate.position.set(0, 1.28, 0.02); body.add(chestPlate);
-    const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 8), mObsidian);
-    waist.position.set(0, 0.86, 0); body.add(waist);
-
-    // 头盔与青金目镜 + 金羽冠饰
-    const head = new THREE.Group();
-    head.position.set(0, 1.56, 0);
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 12), mIvory);
-    head.add(helm);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.085, 0.14), mVisor);
-    visor.position.set(0, 0.01, 0.09); head.add(visor);
-    for(const sg of [-1, 1]){
-      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.16), mGold);
-      crest.position.set(sg * 0.12, 0.10, -0.02);
-      crest.rotation.z = -sg * 0.38; crest.rotation.x = -0.25;
-      head.add(crest);
-    }
-    body.add(head);
-
-    // 四肢（带肩甲与胫甲，支持地面行走/奔跑与高空飞行姿态切换）
-    const makeLimb = (w, len, matA, matB) => {
-      const g = new THREE.Group();
-      const up = new THREE.Mesh(new THREE.CapsuleGeometry(w * 0.52, len * 0.44, 4, 8), matA);
-      up.position.y = -len * 0.26; g.add(up);
-      const lo = new THREE.Mesh(new THREE.CapsuleGeometry(w * 0.44, len * 0.44, 4, 8), matB);
-      lo.position.y = -len * 0.72; g.add(lo);
-      return g;
+    bigMecha.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
+    holder.add(bigMecha);
+    const rig = bigMecha.userData.rig || {};
+    const dims = bigMecha.userData.dims || { height:2.45, radius:0.82, spanFolded:1.64, spanOpen:2.96 };
+    const restHipsY = rig.hips ? rig.hips.position.y : 1.25;
+    const anim = { state:'Idle', once:null, onceT:0, onceDur:0, walkPhase:0, wingOpen:0, speed:0 };
+    const MECHA_CLIP_DURS = {
+      Idle:1.0, Walk:0.85, Run:0.58, Jump:0.75, Jump_Start:0.22, Jump_Air:0.6, Jump_Land:0.26,
+      Attack:0.56, Attack2:0.56, PunchR:0.46, PunchL:0.46, Kick:0.62, Block:0.85,
+      Takeoff:0.9, Flight:1.0, Landing:0.65, Hit:0.48, Death:1.25
     };
-    const armL = makeLimb(0.11, 0.58, mObsidian, mIvory); armL.position.set(-0.29, 1.40, 0); body.add(armL);
-    const armR = makeLimb(0.11, 0.58, mObsidian, mIvory); armR.position.set(0.29, 1.40, 0); body.add(armR);
-    for(const [sg, a] of [[-1, armL], [1, armR]]){
-      const paul = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.13, 0.22), mGold);
-      paul.position.set(sg * 0.03, 0.02, 0); paul.rotation.z = -sg * 0.22; a.add(paul);
+    const actions = {};
+    for(const k of Object.keys(MECHA_CLIP_DURS)) actions[k] = { name:'mecha:'+k, duration:MECHA_CLIP_DURS[k] };
+    function play(name){
+      if(!name) return;
+      if(anim.once && anim.once !== 'Death' && (name === 'Idle' || name === 'Walk' || name === 'Run')) return;
+      anim.state = actions[name] ? name : 'Idle';
+      if(name === 'Idle' && anim.once === 'Death'){ anim.once = null; anim.onceT = 0; anim.onceDur = 0; }
     }
-    const legL = makeLimb(0.13, 0.76, mObsidian, mIvory); legL.position.set(-0.12, 0.78, 0); body.add(legL);
-    const legR = makeLimb(0.13, 0.76, mObsidian, mIvory); legR.position.set(0.12, 0.78, 0); body.add(legR);
-
-    // 背部推进器、金环光轮与多羽片可动双翼
-    const pack = new THREE.Group();
-    pack.position.set(0, 1.24, -0.17);
-    const core = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.14), mObsidian);
-    pack.add(core);
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.024, 8, 28), mGold);
-    halo.position.set(0, 0.16, -0.09); pack.add(halo);
-    const plumes = [];
-    for(const sg of [-1, 1]){
-      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.16, 8), mGold);
-      noz.position.set(sg * 0.10, -0.14, -0.04); noz.rotation.x = 0.28; pack.add(noz);
-      const pl = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.52, 8), mGlow);
-      pl.position.set(sg * 0.10, -0.44, -0.12); pl.rotation.x = Math.PI + 0.28;
-      pack.add(pl); plumes.push(pl);
+    function playOnce(name, _reverse, timeScale = 1){
+      const key = actions[name] ? name : 'Attack';
+      const dur = (MECHA_CLIP_DURS[key] || 0.55) / Math.max(0.35, timeScale || 1);
+      anim.once = key; anim.onceT = 0; anim.onceDur = dur; anim.state = key;
+      return dur;
     }
-
-    const buildWing = (sg) => {
-      const wg = new THREE.Group();
-      wg.position.set(sg * 0.14, 0.10, -0.04);
-      const blades = [
-        [0.92, 0.14, 0.024, 0.46, 0.14, 0.14, mIvory],
-        [1.18, 0.11, 0.020, 0.62, 0.02, 0.04, mGold],
-        [0.98, 0.10, 0.020, 0.54, -0.11, -0.08, mIvory],
-        [0.74, 0.08, 0.018, 0.42, -0.22, -0.20, mGlow]
-      ];
-      for(const [bw, bh, bd, ox, oy, rz, mat] of blades){
-        const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
-        b.position.set(sg * ox, oy, -0.04);
-        b.rotation.z = sg * rz;
-        b.rotation.y = -sg * 0.16;
-        wg.add(b);
+    function updateMechaRig(dt, st){
+      const t = st.t || 0, spd = st.speed || 0, air = !!st.air, flying = !!st.flying;
+      anim.speed = spd;
+      if(anim.once){
+        anim.onceT += dt;
+        if(anim.once !== 'Death' && anim.onceT >= anim.onceDur){ anim.once = null; anim.onceT = 0; anim.onceDur = 0; }
       }
-      return wg;
-    };
-    const wingL = buildWing(-1), wingR = buildWing(1);
-    pack.add(wingL, wingR);
-    body.add(pack);
-
-    holder.visible = false;
-    scene.add(holder);
-
-    let animName = 'Idle', walkPhase = 0;
-    const obj = {
-      holder,
-      mixer: null,
-      actions: {},
-      current: null,
-      _proceduralFlyer: true,
-      _parts: { body, head, armL, armR, legL, legR, wingL, wingR, halo, plumes },
-      play(name){ animName = name || 'Idle'; },
-      updateFlyerAnim(dt, st){
-        const t = st.t || 0;
-        const flying = !!st.flying;
-        const spd = st.speed || 0;
-        const boost = !!st.boost;
-        halo.rotation.z = t * (flying ? 1.8 : 0.45);
-        if(flying){
-          // 飞行姿态：前倾俯冲、双翼完全展开并随速度/滚转微振、推进光锥拉长
-          const pitch = boost ? 0.92 : (spd > 6 ? 0.68 : 0.22);
-          body.rotation.x += (pitch - body.rotation.x) * Math.min(1, dt * 8);
-          body.position.y = Math.sin(t * 3.2) * 0.08;
-          const spread = boost ? 0.12 : 0.24 + Math.sin(t * 4.5) * 0.05;
-          wingL.rotation.y = spread; wingR.rotation.y = -spread;
-          wingL.rotation.z = 0.08 + Math.sin(t * 5.0) * 0.04;
-          wingR.rotation.z = -(0.08 + Math.sin(t * 5.0) * 0.04);
-          armL.rotation.x = 0.28; armR.rotation.x = 0.28;
-          armL.rotation.z = -0.22; armR.rotation.z = 0.22;
-          legL.rotation.x = 0.18; legR.rotation.x = 0.26;
-          const pScale = boost ? 2.1 + Math.sin(t * 28) * 0.28 : (spd > 4 ? 1.15 + Math.sin(t * 18) * 0.12 : 0.55);
-          for(const pl of plumes){ pl.visible = true; pl.scale.set(1, pScale, 1); }
-        } else {
-          // 地面姿态：双翼优雅后收，四肢随行走/奔跑自然摆动
-          body.rotation.x += (0 - body.rotation.x) * Math.min(1, dt * 10);
-          const moving = spd > 0.25;
-          walkPhase += dt * (moving ? Math.min(13, 5.5 + spd * 1.1) : 2.0);
-          const sw = moving ? Math.sin(walkPhase) * Math.min(0.65, spd * 0.12) : Math.sin(walkPhase) * 0.04;
-          body.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.06 : Math.sin(t * 2.2) * 0.02;
-          wingL.rotation.y = 0.72 + Math.sin(t * 2.0) * 0.03;
-          wingR.rotation.y = -(0.72 + Math.sin(t * 2.0) * 0.03);
-          wingL.rotation.z = -0.18; wingR.rotation.z = 0.18;
-          armL.rotation.x = -sw; armR.rotation.x = sw;
-          armL.rotation.z = -0.06; armR.rotation.z = 0.06;
-          legL.rotation.x = sw; legR.rotation.x = -sw;
-          for(const pl of plumes){ pl.visible = false; }
+      const cur = anim.once || (heroHealth.dead ? 'Death' : (flying ? 'Flight' : (air ? 'Jump' : (spd > 4.2 ? 'Run' : (spd > 0.25 ? 'Walk' : 'Idle')))));
+      const p = anim.onceDur > 0 ? Math.min(1, anim.onceT / anim.onceDur) : 0;
+      const strideLen = cur === 'Run' ? 1.85 : 1.25;
+      if(spd > 0.25 && !air && !flying && cur !== 'Death'){
+        anim.walkPhase += (spd / strideLen) * Math.PI * 2 * dt;
+      } else if(cur === 'Idle'){
+        anim.walkPhase += dt * 1.6;
+      }
+      const sw = Math.sin(anim.walkPhase), cw = Math.cos(anim.walkPhase);
+      const wantWing = (cur === 'Flight' || cur === 'Takeoff') ? 1.0 : (cur === 'Jump' || cur === 'Attack' || cur === 'Attack2') ? 0.52 : (cur === 'Run' ? 0.28 : (cur === 'Death' ? -0.35 : 0.06));
+      anim.wingOpen += (wantWing - anim.wingOpen) * Math.min(1, dt * 8);
+      // Hips & torso
+      if(rig.hips){
+        let hy = restHipsY, hx = 0, hz = 0, hyaw = 0;
+        if(cur === 'Idle'){ hy += Math.sin(t * 2.1) * 0.035; }
+        else if(cur === 'Walk'){ hy += Math.abs(cw) * 0.065; hx = 0.06; hz = sw * 0.04; hyaw = sw * 0.07; }
+        else if(cur === 'Run'){ hy += Math.abs(cw) * 0.11 - 0.04; hx = 0.17; hz = sw * 0.06; hyaw = sw * 0.12; }
+        else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ hy += 0.08; hx = 0.12; }
+        else if(cur === 'Attack' || cur === 'Attack2'){ const dir = cur === 'Attack' ? 1 : -1; hy -= Math.sin(p * Math.PI) * 0.08; hx = 0.12; hyaw = dir * Math.sin(p * Math.PI * 1.15 - 0.4) * 0.42; }
+        else if(cur === 'PunchR' || cur === 'PunchL'){ const dir = cur === 'PunchR' ? 1 : -1; hyaw = dir * Math.sin(p * Math.PI) * 0.36; hx = 0.1; }
+        else if(cur === 'Kick'){ hy += 0.04; hx = -0.14 * Math.sin(p * Math.PI); }
+        else if(cur === 'Block'){ hy -= 0.12; hx = 0.1; }
+        else if(cur === 'Hit'){ hx = -0.24 * Math.sin(p * Math.PI); }
+        else if(cur === 'Death'){ const k = Math.min(1, p * 1.25); hy = restHipsY * (1 - 0.62 * k); hx = 1.22 * k; hz = 0.18 * k; }
+        rig.hips.position.y = hy; rig.hips.rotation.set(hx, hyaw, hz);
+      }
+      if(rig.chest){
+        let cx = 0, cy = 0;
+        if(cur === 'Walk') cy = -sw * 0.1;
+        else if(cur === 'Run'){ cx = 0.1; cy = -sw * 0.18; }
+        else if(cur === 'Attack' || cur === 'Attack2'){ const d = cur === 'Attack' ? 1 : -1; cy = d * (p < 0.3 ? -0.45 * (p/0.3) : (p < 0.7 ? -0.45 + 1.15 * ((p-0.3)/0.4) : 0.7 * (1 - (p-0.7)/0.3))); cx = 0.14 * Math.sin(p * Math.PI); }
+        else if(cur === 'Death'){ cx = 0.38 * Math.min(1, p); }
+        rig.chest.rotation.set(cx, cy, 0);
+      }
+      if(rig.skull){
+        rig.skull.rotation.set(cur === 'Death' ? 0.45 * Math.min(1, p) : Math.sin(t * 1.7) * 0.03, 0, 0);
+      }
+      // Legs (real thigh + knee + ankle articulation)
+      const legs = rig.legs || [];
+      for(let i = 0; i < legs.length; i++){
+        const lg = legs[i], phase = i === 0 ? anim.walkPhase : anim.walkPhase + Math.PI;
+        const s = Math.sin(phase), c = Math.cos(phase);
+        let thX = 0, knX = 0, anX = 0;
+        if(cur === 'Walk'){ thX = s * 0.48; knX = Math.max(0, -c) * 0.62 + 0.06; anX = -knX * 0.35; }
+        else if(cur === 'Run'){ thX = s * 0.82; knX = Math.max(0, -c) * 1.12 + 0.12; anX = -knX * 0.4; }
+        else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ thX = i === 0 ? -0.45 : 0.28; knX = i === 0 ? 0.72 : 0.42; }
+        else if(cur === 'Kick' && i === 1){ const k = Math.sin(p * Math.PI); thX = -1.15 * k; knX = 0.25 * (1 - k); }
+        else if(cur === 'Block'){ thX = i === 0 ? -0.26 : 0.24; knX = 0.36; }
+        else if(cur === 'Death'){ const k = Math.min(1, p * 1.2); thX = -0.35 * k; knX = 0.95 * k; }
+        if(lg.thigh) lg.thigh.rotation.x = thX;
+        if(lg.knee) lg.knee.rotation.x = knX;
+        if(lg.ankle) lg.ankle.rotation.x = anX;
+      }
+      // Arms (real shoulder + elbow + hand + energy blade slash)
+      const arms = rig.arms || [];
+      for(let i = 0; i < arms.length; i++){
+        const ar = arms[i], isR = i === 1, s = Math.sin(anim.walkPhase + (isR ? 0 : Math.PI));
+        let shX = 0, shZ = isR ? -0.08 : 0.08, elX = -0.18;
+        if(cur === 'Idle'){ shX = Math.sin(t * 2.0 + i) * 0.04; elX = -0.22; }
+        else if(cur === 'Walk'){ shX = s * 0.42; elX = -0.32 - Math.max(0, -s) * 0.25; }
+        else if(cur === 'Run'){ shX = s * 0.78; elX = -0.82; }
+        else if((cur === 'Attack' || cur === 'Attack2') && isR){
+          if(p < 0.28){ const k = p / 0.28; shX = -2.15 * k; shZ = -0.45 * k; elX = -0.55 * k; }
+          else if(p < 0.68){ const k = (p - 0.28) / 0.40; shX = -2.15 + 3.25 * k; shZ = -0.45 + 1.05 * k; elX = -0.55 + 0.42 * k; }
+          else { const k = (p - 0.68) / 0.32; shX = 1.1 * (1 - k); shZ = 0.6 * (1 - k) - 0.08 * k; elX = -0.13 - 0.09 * k; }
+        } else if((cur === 'PunchR' && isR) || (cur === 'PunchL' && !isR)){
+          const k = Math.sin(p * Math.PI); shX = -1.48 * k; elX = -0.1 * k;
+        } else if(cur === 'Block'){
+          shX = -1.05; shZ = isR ? 0.55 : -0.55; elX = -1.15;
+        } else if(cur === 'Jump' || cur === 'Jump_Air'){
+          shX = -0.65; shZ = isR ? -0.38 : 0.38; elX = -0.4;
+        } else if(cur === 'Death'){
+          const k = Math.min(1, p * 1.2); shX = 0.32 * k; shZ = (isR ? -0.48 : 0.48) * k; elX = -0.15;
         }
+        if(ar.armBone){ ar.armBone.rotation.x = shX; ar.armBone.rotation.z = shZ; }
+        if(ar.elbow) ar.elbow.rotation.x = elX;
       }
-    };
-    return obj;
+      // Wings & energy blade glow & ribbons
+      const wings = rig.wings || [];
+      for(let i = 0; i < wings.length; i++){
+        const wNode = wings[i] && (wings[i].wing || wings[i]);
+        if(!wNode || !wNode.rotation) continue;
+        const side = (wings[i].s !== undefined) ? wings[i].s : (i % 2 === 0 ? -1 : 1);
+        wNode.rotation.y = side * (0.18 + anim.wingOpen * 0.72);
+        wNode.rotation.z = side * (-0.08 + anim.wingOpen * 0.24 + Math.sin(t * 3.2 + i) * 0.03);
+      }
+      const bladeNode = rig.blade || rig.energyBlade;
+      if(bladeNode){
+        const atk = (cur === 'Attack' || cur === 'Attack2');
+        bladeNode.visible = (cur !== 'Death') && (atk || cur === 'Block' || cur === 'Run');
+        bladeNode.scale.set(1, atk ? 1.18 : 1.0, 1);
+      }
+      const rbs = rig.ribbons || bigMecha.userData.ribbons || [];
+      for(let i = 0; i < rbs.length; i++){
+        const s0 = rbs[i] && (rbs[i].seg0 || rbs[i]);
+        const s1 = rbs[i] && (rbs[i].seg1 || (s0 && s0.children && s0.children[0]));
+        const amp = spd > 0.25 ? 0.28 : 0.09, freq = spd > 0.25 ? 6.8 : 2.5;
+        if(s0 && s0.rotation) s0.rotation.x = 0.14 + Math.sin(t * freq + i * 1.35) * amp;
+        if(s1 && s1.rotation) s1.rotation.x = Math.sin(t * freq - 0.8 + i) * amp * 0.8;
+      }
+      window.__mechaRigState = {
+        state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
+        wingOpen: +anim.wingOpen.toFixed(2),
+        thighLX: legs[0]?.thigh ? +legs[0].thigh.rotation.x.toFixed(3) : 0,
+        kneeLX: legs[0]?.knee ? +legs[0].knee.rotation.x.toFixed(3) : 0,
+        armRX: arms[1]?.armBone ? +arms[1].armBone.rotation.x.toFixed(3) : 0,
+        bladeVisible: !!(bladeNode && bladeNode.visible),
+        dims
+      };
+    }
+    return { holder, mixer:null, actions, current:null, _isChangfengBigMecha:true, dims, rig, play, playOnce, updateMechaRig };
   }
-  window.__heroSkyFlyer = makeSkyFlyerHero();
-  if(window.__upgradeChangfengBigMecha) window.__upgradeChangfengBigMecha();
+  window.__createChangfengBigMechaHero = createChangfengBigMechaHero;
+  window.__heroSkyFlyer = null;
+  window.__mountChangfengBigMecha = () => {
+    if(window.__heroSkyFlyer && window.__heroSkyFlyer._isChangfengBigMecha) return window.__heroSkyFlyer;
+    const sky = window.__skyManager && window.__skyManager.primarySky;
+    if(!sky) return null;
+    const mecha = createChangfengBigMechaHero(sky);
+    if(!mecha) return null;
+    mecha.holder.position.copy(heroState.pos);
+    mecha.holder.rotation.set(0, heroState.heading, 0);
+    mecha.holder.visible = (window.__heroKind === 'sky_flyer' && window.__skyManager.mode !== 'flight');
+    scene.add(mecha.holder);
+    window.__heroSkyFlyer = mecha;
+    if(window.__heroKind === 'sky_flyer'){
+      if(hero && hero.holder && hero !== mecha) hero.holder.visible = false;
+      hero = mecha;
+      hero.holder.visible = (window.__skyManager.mode !== 'flight');
+      if(typeof refreshHp === 'function') refreshHp();
+    }
+    return mecha;
+  };
 
   const _heroGetter = {
     soldier: ()=>window.__heroSoldier,
@@ -3196,7 +3339,10 @@ async function loadCharacters(){
     }
   }
   window.__heroKind = 'sky_flyer';
+  heroHealth.hp = 120;
   if(hero && window.__heroSkyFlyer){ hero.holder.visible = false; hero = window.__heroSkyFlyer; hero.holder.visible = true; hero.holder.position.copy(heroState.pos); hero.holder.rotation.set(0, heroState.heading, 0); }
+  else if(window.__mountChangfengBigMecha && window.__mountChangfengBigMecha()){ }
+  else if(hero && hero.holder){ hero.holder.visible = false; }
   try{
     const cached = JSON.parse(localStorage.getItem('fds_char_models_v1') || 'null');
     _applyRoster(cached);
@@ -3325,7 +3471,7 @@ async function loadCharacters(){
   if(_hpClose) _hpClose.addEventListener('click', () => window.__toggleHeroPicker(false));
   for(const [key, z, x0, x1, speed] of NPC_PLAN){
     if(!charTemplates.has(key)) continue;
-    const npc = makeCharacter(key, 1.66 + Math.random() * 0.12);
+    const npc = makeCharacter(key, 1.66 + Math.random() * 0.12, true);
     const t = Math.random();
     npc.holder.position.set(x0 + (x1 - x0) * t, 0, z + (Math.random() - 0.5) * 0.5);
     npc.play(speed > 2 ? 'Run' : 'Walk', 0);
@@ -3335,7 +3481,7 @@ async function loadCharacters(){
   }
   for(const [key, x, z, anim] of NPC_STAND){
     if(!charTemplates.has(key)) continue;
-    const npc = makeCharacter(key, 1.68);
+    const npc = makeCharacter(key, 1.68, true);
     npc.holder.position.set(x, 0, z);
     npc.holder.rotation.y = Math.random() * Math.PI * 2;
     npc.play(npc.actions[anim] ? anim : 'Idle', 0);
@@ -3414,6 +3560,9 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 let _colGrid=null,_colGridN=-1; const _colSeen=new Set(); const _colOut=[]; // 预分配复用，调用方勿保留引用
 const _colQueryObj = { total:0, near:0 };
 const HERO_CAPSULE = Object.freeze({ radius: 0.34, height: 1.65 });
+const MECHA_CAPSULE = Object.freeze({ radius: 0.82, height: 2.45, spanFolded: 1.64, spanOpen: 2.96 });
+function getHeroCapsule(){ return window.__heroKind === 'sky_flyer' ? MECHA_CAPSULE : HERO_CAPSULE; }
+window.__getHeroCapsule = getHeroCapsule;
 function _nearColliders(pos,radius){
   if(_colGridN!==colliders.length){ _colGrid=new Map(); _colGridN=colliders.length;
     for(const c of colliders){ const x0=Math.floor(c.minX/16),x1=Math.floor(c.maxX/16),z0=Math.floor(c.minZ/16),z1=Math.floor(c.maxZ/16);
@@ -3427,8 +3576,11 @@ function _nearColliders(pos,radius){
   _colQueryObj.total=colliders.length; _colQueryObj.near=out.length; window.__colQuery=_colQueryObj;
   return out;
 }
-function resolveCollision(pos, radius = HERO_CAPSULE.radius){
-  const capTop = pos.y + HERO_CAPSULE.height;
+function resolveCollision(pos, radius, height, opts){
+  const cap = getHeroCapsule();
+  if(radius === undefined) radius = cap.radius;
+  const h = height !== undefined ? height : cap.height;
+  const capTop = pos.y + h;
   for(let pass = 0; pass < 3; pass++) for(const c of _nearColliders(pos,radius)){
     if(c.key === 'step'){ if(pos.y >= c.maxY - 0.13) continue; }
     else {
@@ -3468,6 +3620,30 @@ function resolveCollision(pos, radius = HERO_CAPSULE.radius){
   }
   if(window.__gpt63Collide) window.__gpt63Collide(pos, radius);
   if(window.__shipCollide) window.__shipCollide(pos, radius);
+  // 统一载具（含停驻/低速车辆）防穿模外推
+  if(!opts?.skipVehicles && typeof traffic !== 'undefined' && typeof vehCapsule === 'function'){
+    for(let i = 0; i < traffic.length; i++){
+      const v = traffic[i]; if(!v || v === driving) continue;
+      if(pos.y > 2.3) continue;
+      const vc = vehCapsule(v), dx = vc.bx - vc.ax, dz = vc.bz - vc.az, L2 = dx*dx + dz*dz || 1;
+      const t = Math.max(0, Math.min(1, ((pos.x - vc.ax)*dx + (pos.z - vc.az)*dz) / L2));
+      const cx = vc.ax + dx*t, cz = vc.az + dz*t;
+      let ox = pos.x - cx, oz = pos.z - cz; const od = Math.hypot(ox, oz), minD = vc.r + radius;
+      if(od < minD){
+        if(od < 1e-4){ ox = Math.cos(v.heading || 0); oz = -Math.sin(v.heading || 0); } else { ox /= od; oz /= od; }
+        pos.x = cx + ox * minD; pos.z = cz + oz * minD;
+      }
+    }
+  }
+  // 统一 NPC 与丧尸胶囊防穿模
+  if(!opts?.skipChars && Array.isArray(npcs)){
+    for(let i = 0; i < npcs.length; i++){
+      const n = npcs[i]; if(!n || !n.holder || n.state === 'lie') continue;
+      const np = n.holder.position; if(Math.abs(np.y - pos.y) > h) continue;
+      let ox = pos.x - np.x, oz = pos.z - np.z; const od = Math.hypot(ox, oz), minD = radius + 0.34;
+      if(od < minD && od > 1e-5){ const p = (minD - od) * 0.65; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
+    }
+  }
   pos.x = THREE.MathUtils.clamp(pos.x, -505, 505);
   pos.z = THREE.MathUtils.clamp(pos.z, -355, 560);
 }
@@ -3520,8 +3696,25 @@ function updateCharacters(dt, stepMode = false){
       npc.dir *= -1;
       p.x = THREE.MathUtils.clamp(p.x, Math.min(npc.x0, npc.x1), Math.max(npc.x0, npc.x1));
     }
+    resolveCollision(p, 0.34, 1.7, { skipChars: true });
     const targetHeading = npc.dir > 0 ? Math.PI/2 : -Math.PI/2;
     npc.holder.rotation.y += (targetHeading - npc.holder.rotation.y) * Math.min(1, dt*6);
+  }
+  // 行人两两分离防重叠穿模
+  for(let i = 0; i < npcs.length; i++){
+    const a = npcs[i]; if(!a || !a.holder || !a.holder.visible) continue;
+    const pa = a.holder.position;
+    for(let j = i + 1; j < npcs.length; j++){
+      const b = npcs[j]; if(!b || !b.holder || !b.holder.visible) continue;
+      const pb = b.holder.position;
+      const dx = pb.x - pa.x, dz = pb.z - pa.z, d2 = dx*dx + dz*dz;
+      if(d2 < 0.4624 && d2 > 1e-6){
+        const d = Math.sqrt(d2), push = (0.68 - d) * 0.5;
+        const nx = dx / d, nz = dz / d;
+        if(!a.stand){ pa.x -= nx * push; pa.z -= nz * push; }
+        if(!b.stand){ pb.x += nx * push; pb.z += nz * push; }
+      }
+    }
   }
   if(!hero) return;
   // 输入向量（摇杆优先，键盘其次），相对镜头方向
@@ -3828,17 +4021,27 @@ function updateFollowCamera(dt){
     const minY = c.minY !== undefined ? c.minY : -2;
     if(oy > maxY + 1.2) continue;
     let tmin = 0, tmax = dist;
-    if(Math.abs(dx) < 1e-6){ if(ox <= c.minX || ox >= c.maxX) continue; }
-    else { let t1 = (c.minX - ox) / dx, t2 = (c.maxX - ox) / dx; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
     if(Math.abs(dy) < 1e-6){ if(oy <= minY || oy >= maxY) continue; }
     else { let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-    if(Math.abs(dz) < 1e-6){ if(oz <= c.minZ || oz >= c.maxZ) continue; }
-    else { let t1 = (c.minZ - oz) / dz, t2 = (c.maxZ - oz) / dz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-    if(tmin > 0.25 && tmin - 0.35 < dist) dist = Math.max(1.4, tmin - 0.35);
+    if(c.ux !== undefined){
+      const rx = ox - c.cx, rz = oz - c.cz;
+      const lox = rx*c.ux + rz*c.uz, loz = rx*c.vx + rz*c.vz;
+      const ldx = dx*c.ux + dz*c.uz, ldz = dx*c.vx + dz*c.vz;
+      if(Math.abs(ldx) < 1e-6){ if(lox <= -c.hx || lox >= c.hx) continue; }
+      else { let t1 = (-c.hx - lox) / ldx, t2 = (c.hx - lox) / ldx; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
+      if(Math.abs(ldz) < 1e-6){ if(loz <= -c.hz || loz >= c.hz) continue; }
+      else { let t1 = (-c.hz - loz) / ldz, t2 = (c.hz - loz) / ldz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
+    } else {
+      if(Math.abs(dx) < 1e-6){ if(ox <= c.minX || ox >= c.maxX) continue; }
+      else { let t1 = (c.minX - ox) / dx, t2 = (c.maxX - ox) / dx; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
+      if(Math.abs(dz) < 1e-6){ if(oz <= c.minZ || oz >= c.maxZ) continue; }
+      else { let t1 = (c.minZ - oz) / dz, t2 = (c.maxZ - oz) / dz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
+    }
+    if(tmin > 0.08 && tmin - 0.35 < dist) dist = Math.max(0.45, tmin - 0.35);
   }
-  dist = Math.max(dist, 1.4);
-  if(snapCamera){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
-  else _camCurDist += (dist - _camCurDist) * (1 - Math.exp(-dt * (dist < _camCurDist ? 18 : 8)));
+  dist = Math.max(dist, 0.45);
+  if(snapCamera || dist < _camCurDist){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
+  else _camCurDist += (dist - _camCurDist) * (1 - Math.exp(-dt * 8));
   camTargetPos.copy(_camFocus).addScaledVector(_camDir, _camCurDist);
   camTargetPos.y = Math.max(camTargetPos.y, 0.7);
   camera.position.copy(camTargetPos);
@@ -3956,23 +4159,51 @@ window.__resourceTiers.mark('P0', 1);
 
 // ===== 命中反馈链（恢复）：火花/伤害数字/打击音/顿帧/震屏，打击·脚踢·真箭共用 =====
 const hitFx=[];
-let hitstopT=0, shakeT=0, audioCtx=null;
+let hitstopT=0, shakeT=0, audioCtx=null, masterGain=null, _masterGainVal=1.0;
+function _ensureMasterGain(){
+  audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+  if(!masterGain){
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = _masterGainVal;
+    masterGain.connect(audioCtx.destination);
+  }
+  return masterGain;
+}
+function fadeAllAudio(targetGain = 1.0, durationSec = 1.2){
+  const g = Math.max(0.0001, Math.min(1.0, targetGain));
+  _masterGainVal = g;
+  try{
+    if(audioCtx && masterGain){
+      const now = audioCtx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now);
+      masterGain.gain.exponentialRampToValueAtTime(g, now + Math.max(0.05, durationSec));
+    }
+  }catch(_e){}
+  try{
+    if(window.__skyManager && typeof window.__skyManager.setMasterVolume === 'function'){
+      window.__skyManager.setMasterVolume(g <= 0.001 ? 0 : g, durationSec);
+    }
+  }catch(_e){}
+  window.__audioMasterState = { targetGain: g <= 0.001 ? 0 : g, durationSec, ts: performance.now() };
+}
+window.__fadeAllAudio = fadeAllAudio;
 function hitSound(kind='hit'){
   try{
-    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const out = _ensureMasterGain();
     const t=audioCtx.currentTime, o=audioCtx.createOscillator(), g=audioCtx.createGain();
-    if(kind==='bite'){ o.type='sine'; o.frequency.setValueAtTime(720,t); o.frequency.exponentialRampToValueAtTime(1180,t+0.14); g.gain.setValueAtTime(0.25,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.2); o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+0.21); return; }
-    if(kind==='step'){ o.type='sine'; o.frequency.setValueAtTime(95,t); o.frequency.exponentialRampToValueAtTime(45,t+0.06); g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.07); o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+0.08); return; }
-    if(kind==='slash'){ o.type='sawtooth'; o.frequency.setValueAtTime(340,t); o.frequency.exponentialRampToValueAtTime(120,t+0.09); g.gain.setValueAtTime(0.16,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.1); o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+0.11); return; }
+    if(kind==='bite'){ o.type='sine'; o.frequency.setValueAtTime(720,t); o.frequency.exponentialRampToValueAtTime(1180,t+0.14); g.gain.setValueAtTime(0.25,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.2); o.connect(g).connect(out); o.start(t); o.stop(t+0.21); return; }
+    if(kind==='step'){ o.type='sine'; o.frequency.setValueAtTime(95,t); o.frequency.exponentialRampToValueAtTime(45,t+0.06); g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.07); o.connect(g).connect(out); o.start(t); o.stop(t+0.08); return; }
+    if(kind==='slash'){ o.type='sawtooth'; o.frequency.setValueAtTime(340,t); o.frequency.exponentialRampToValueAtTime(120,t+0.09); g.gain.setValueAtTime(0.16,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.1); o.connect(g).connect(out); o.start(t); o.stop(t+0.11); return; }
     o.type='triangle'; o.frequency.setValueAtTime(190,t); o.frequency.exponentialRampToValueAtTime(55,t+0.13);
     g.gain.setValueAtTime(0.5,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.16);
-    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+0.17);
+    o.connect(g).connect(out); o.start(t); o.stop(t+0.17);
     const nb=audioCtx.createBuffer(1,2205,44100), d=nb.getChannelData(0);
     for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
     const ns=audioCtx.createBufferSource(); ns.buffer=nb;
     const ng=audioCtx.createGain(); ng.gain.value=0.28;
     const nf=audioCtx.createBiquadFilter(); nf.type='bandpass'; nf.frequency.value=1800;
-    ns.connect(nf).connect(ng).connect(audioCtx.destination); ns.start(t);
+    ns.connect(nf).connect(ng).connect(out); ns.start(t);
   }catch(e){}
 }
 function slashFx(x,z,heading){ // 挥砍弧光：打空也可见
@@ -6694,7 +6925,7 @@ function renderLoop(){
       hero.holder.position.y -= Math.sin((heroState.landCushion / heroState.landCushionDur) * Math.PI) * 0.08;
     }
     if(hero.mixer) hero.mixer.update(dt);
-    if(hero.updateFlyerAnim) hero.updateFlyerAnim(dt, { flying:false, speed:heroState.speed || 0, air:!!heroState.wasAir, t:clock.elapsedTime });
+    if(hero.updateMechaRig) hero.updateMechaRig(dt, { flying:false, speed:heroState.speed || 0, air:!!heroState.wasAir, t:clock.elapsedTime });
   } else if(hero && _isAirborne){
     if(hero.mixer) hero.mixer.update(dt);
   }
@@ -6714,15 +6945,12 @@ function renderLoop(){
   updatePhysics(dt);
   if(window.__updateGpt63) window.__updateGpt63(dt, false);
   if(_g) _g.endPhase('physics', _t);
-  const _heroMoving = driving || (heroState && (heroState.speed > 0.05 || Math.abs(heroState.vy || 0) > 0.05));
-  const _shMask = _heroMoving ? 0 : (_isMob ? 3 : 1);
-  if((_frameIdx & _shMask) === 0){
-    const _texel = (_sr * 2) / _sm;
-    const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
-    const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
-    sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
-    renderer.shadowMap.needsUpdate = true;
-  }
+  // 动态角色（主角/行人NPC/丧尸/车辆/宠物）运动时每帧刷新阴影贴图，彻底消除静止主角观察移动NPC时的阴影拖影
+  const _texel = (_sr * 2) / _sm;
+  const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
+  const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
+  sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
+  renderer.shadowMap.needsUpdate = true;
   if(window.__skyFlight && window.__skyFlight.isActive()){
     window.__skyFlight.update(dt, clock.elapsedTime);
   } else {
@@ -6855,8 +7083,8 @@ window.__zombies = (function(){
     setTimeout(() => { flashEl.style.background = 'rgba(220,38,38,0)'; }, 180);
     hitFeedback(heroState.pos.x, heroState.pos.y + 1.2, heroState.pos.z, CFG.damage);
     if(heroHealth.hp <= 0){
-      heroHealth.dead = true; heroState.speed = 0;
-      showToast('被丧尸击倒！3秒后自动在出生点复活');
+      triggerHeroDeath('zombie');
+      showToast('被丧尸击倒！可点击复活或 3 秒后自动复活');
       setTimeout(() => { if(heroHealth.dead && window.__revive) window.__revive(); }, 3000);
     }
     if(typeof refreshHp === 'function') refreshHp();
@@ -7483,7 +7711,8 @@ window.__realPhysics = (function(){
       const dmg = Math.min(45, Math.round(spd * 2.8));
       if(typeof heroHealth !== 'undefined' && !heroHealth.dead){
         heroHealth.hp = Math.max(0, heroHealth.hp - dmg);
-        if(typeof refreshHp === 'function') refreshHp();
+        if(heroHealth.hp <= 0 && typeof triggerHeroDeath === 'function') triggerHeroDeath('vehicle');
+        else if(typeof refreshHp === 'function') refreshHp();
       }
       if(typeof hitFeedback === 'function') hitFeedback(heroState.pos.x, heroState.pos.y + 1.2, heroState.pos.z, dmg);
       _playRealHeroClip('launched', spd);
@@ -9939,11 +10168,23 @@ window.__portPerf = function(){
     if(apiIn && apiIn.value.trim().replace(/\/+$/,'') !== state.apiBase) window.__fdsNet.setApiBase(apiIn.value);
     probePingAndTime();
   });
-  document.getElementById('gateStartBtn')?.addEventListener('click', ()=>{
-    state.enteredWorld = true; gate.classList.add('hidden');
-    if(window.__restorePlayerCharacter) window.__restorePlayerCharacter();
-    chunkSync.update(heroState.pos.x, heroState.pos.z);
-    showToast((state.online && (!state.isGuest || state.guestSynced)) ? '已进入世界（在线模式）' : '已进入世界（游客/本地模式）');
+  document.getElementById('gateStartBtn')?.addEventListener('click', async ()=>{
+    gate.classList.add('hidden');
+    let savedCode = null;
+    if(window.__restorePlayerCharacter){
+      const pc = await window.__restorePlayerCharacter();
+      if(pc && pc.character_code) savedCode = pc.character_code;
+    }
+    if(window.__openCharSelect){
+      window.__openCharSelect(savedCode || window.__heroKind || 'sky_flyer', () => {
+        state.enteredWorld = true;
+        chunkSync.update(heroState.pos.x, heroState.pos.z);
+        showToast((state.online && (!state.isGuest || state.guestSynced)) ? '已进入世界（在线模式）' : '已进入世界（游客/本地模式）');
+      });
+    } else {
+      state.enteredWorld = true;
+      chunkSync.update(heroState.pos.x, heroState.pos.z);
+    }
   });
   document.getElementById('gateLogoutBtn')?.addEventListener('click', async ()=>{
     await window.__fdsNet.logout();
@@ -11044,11 +11285,38 @@ window.__skyManager = _skyManager;
 window.__scriptZones = _skyManager.instances;
 scene.background = new THREE.Color(0x9bc4e2);
 renderer.setClearColor(0x9bc4e2, 1);
+function resolveFlightCollision(x, y, z, r = 1.48){
+  const p = { x, y, z };
+  const gy = groundHeightAt(x, z, y) + 1.25;
+  let hit = false;
+  if(p.y < gy){ p.y = gy; hit = true; }
+  const near = _nearColliders(p, r + 1.5);
+  for(let i = 0; i < near.length; i++){
+    const c = near[i];
+    if(c.key === 'step') continue;
+    const minY = c.minY !== undefined ? c.minY : -1;
+    const maxY = c.maxY !== undefined ? c.maxY : 20;
+    if(p.y + 1.2 < minY || p.y - 1.2 > maxY) continue;
+    // 若接近屋顶则向上抬升避免穿入屋顶
+    if(p.y > maxY - 1.35){
+      const insideX = c.ux !== undefined ? Math.abs((p.x-c.cx)*c.ux + (p.z-c.cz)*c.uz) < c.hx + r : (p.x > c.minX - r && p.x < c.maxX + r);
+      const insideZ = c.ux !== undefined ? Math.abs((p.x-c.cx)*c.vx + (p.z-c.cz)*c.vz) < c.hz + r : (p.z > c.minZ - r && p.z < c.maxZ + r);
+      if(insideX && insideZ){ p.y = maxY + 1.25; hit = true; continue; }
+    }
+    const bx = p.x, bz = p.z;
+    resolveCollision(p, r, 2.45, { skipVehicles: true, skipChars: true });
+    if(p.x !== bx || p.z !== bz) hit = true;
+  }
+  return { x: p.x, y: p.y, z: p.z, hit };
+}
+window.__resolveFlightCollision = resolveFlightCollision;
+
 window.__skyMountPromise = _skyManager.loadAndMount({
   initialMode: 'ground',
   clean: false,
   unifiedPad: true,
   getGroundY: (x, z, curY) => groundHeightAt(x, z, curY),
+  resolveFlightCollision,
   onLandingState: (flag) => _syncFlyToggleLabel(_skyManager.mode === 'flight', flag),
   onCityTouchdown: ({ x, y, z, yaw }) => {
     heroState.pos.set(x, y, z);
@@ -11064,59 +11332,181 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     if(hero && hero.holder){
       hero.holder.position.copy(heroState.pos);
       hero.holder.rotation.set(0, heroState.heading, 0);
+      if(hero.playOnce) hero.playOnce('Landing', false, 1.0);
     }
     if(window.__syncPlayerCharacter) window.__syncPlayerCharacter(true);
   }
 }).then(() => {
-  if(window.__upgradeChangfengBigMecha) window.__upgradeChangfengBigMecha();
+  if(typeof window.__mountChangfengBigMecha === 'function') window.__mountChangfengBigMecha();
 });
 
-window.__upgradeChangfengBigMecha = function(){
-  try{
-    if(!window.__heroSkyFlyer || window.__heroSkyFlyer._isChangfengBigMecha) return !!window.__heroSkyFlyer?._isChangfengBigMecha;
-    const sky = _skyManager.primarySky;
-    const bigMecha = sky && typeof sky.cloneMechaToScene === 'function' ? sky.cloneMechaToScene(THREE, 2.45) : null;
-    if(!bigMecha) return false;
-    const oldF = window.__heroSkyFlyer;
-    const wasActive = (hero === oldF);
-    const holder = new THREE.Group();
-    holder.name = 'HeroChangfengBigMecha';
-    holder.userData.dynamic = true;
-    holder.add(bigMecha);
-    holder.visible = wasActive && _skyManager.mode !== 'flight';
-    holder.position.copy(heroState.pos);
-    holder.rotation.set(0, heroState.heading, 0);
-    scene.add(holder);
-    if(oldF.holder && oldF.holder.parent) oldF.holder.parent.remove(oldF.holder);
-    let walkPhase = 0;
-    const upgraded = {
-      holder, mixer: null, actions: {}, current: null, _proceduralFlyer: true, _isChangfengBigMecha: true,
-      play(){},
-      updateFlyerAnim(dt, st){
-        const t = st.t || 0, spd = st.speed || 0, moving = spd > 0.25;
-        walkPhase += dt * (moving ? Math.min(12, 5.2 + spd * 1.05) : 1.8);
-        bigMecha.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.07 : Math.sin(t * 2.0) * 0.025;
-        bigMecha.rotation.z = moving ? Math.sin(walkPhase) * 0.04 : 0;
-        const rbs = bigMecha.userData.ribbons || [];
-        for(let i=0;i<rbs.length;i++){
-          rbs[i].rotation.x = 0.14 + Math.sin(t * (moving ? 6.5 : 2.6) + i * 1.4) * (moving ? 0.24 : 0.08);
-        }
+// 主菜单 3D 角色选择器（统一风格 + 5角色真3D实模旋转与动作预览 + 后端属性同步）
+(function setupMainMenuCharSelector(){
+  const ov = document.getElementById('charSelectOverlay');
+  const canvas = document.getElementById('charPreviewCanvas');
+  const grid = document.getElementById('csRosterGrid');
+  const statsBox = document.getElementById('csStatsBox');
+  const enterBtn = document.getElementById('csEnterBtn');
+  const backBtn = document.getElementById('csBackBtn');
+  if(!ov || !canvas || !grid) return;
+  let pvRenderer = null, pvScene = null, pvCam = null, pvRoot = null, pvModel = null;
+  let pvSelected = 'sky_flyer', pvAct = 'Idle', pvYaw = 0.35, pvDrag = false, pvLastX = 0, pvRaf = 0, pvClock = 0, onEnterCb = null;
+  let pvMechaAnim = null;
+
+  function ensurePreviewRenderer(){
+    if(pvRenderer) return;
+    pvRenderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+    pvRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    pvRenderer.setSize(canvas.clientWidth || 520, canvas.clientHeight || 340, false);
+    pvRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    pvScene = new THREE.Scene();
+    pvCam = new THREE.PerspectiveCamera(36, (canvas.clientWidth || 520) / (canvas.clientHeight || 340), 0.1, 40);
+    pvCam.position.set(0, 1.45, 4.4);
+    pvCam.lookAt(0, 1.15, 0);
+    pvScene.add(new THREE.HemisphereLight(0xdceaff, 0x1b2436, 1.4));
+    const keyL = new THREE.DirectionalLight(0xfff1d6, 2.2); keyL.position.set(3, 5, 4); pvScene.add(keyL);
+    const rimL = new THREE.DirectionalLight(0x6ec6ff, 1.1); rimL.position.set(-4, 3, -3); pvScene.add(rimL);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.32, 0.14, 32), new THREE.MeshStandardMaterial({ color:0x1b2b46, metalness:0.55, roughness:0.35 }));
+    ped.position.y = -0.07; pvScene.add(ped);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.025, 10, 48), new THREE.MeshStandardMaterial({ color:0xe3b14f, emissive:0x7a5210, metalness:0.8, roughness:0.22 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.01; pvScene.add(ring);
+    pvRoot = new THREE.Group(); pvScene.add(pvRoot);
+  }
+
+  async function mountPreviewModel(code){
+    ensurePreviewRenderer();
+    if(pvModel){ pvRoot.remove(pvModel); pvModel = null; pvMechaAnim = null; }
+    let obj = null;
+    if(code === 'sky_flyer'){
+      if(window.__skyMountPromise) await Promise.race([window.__skyMountPromise, new Promise(r=>setTimeout(r, 3500))]);
+      const sky = _skyManager && _skyManager.primarySky;
+      if(sky && typeof sky.cloneMechaToScene === 'function'){
+        const m = sky.cloneMechaToScene(THREE, 2.45);
+        if(m){ obj = m; pvMechaAnim = window.__createChangfengBigMechaHero(sky); if(pvMechaAnim){ obj = pvMechaAnim.holder; } }
       }
-    };
-    window.__heroSkyFlyer = upgraded;
-    if(wasActive) hero = upgraded;
-    return true;
-  }catch(e){ console.warn('Changfeng big mecha ground clone skipped', e); return false; }
-};
+      pvCam.position.set(0, 1.65, 5.1); pvCam.lookAt(0, 1.25, 0);
+    } else {
+      const mapKey = { soldier:'char_hero', ranger:'char_ranger', robert:'char_robert', yuki:'char_yuki' }[code] || 'char_hero';
+      if(code === 'yuki' && !charTemplates.has('char_yuki')){
+        try{ const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb'); charTemplates.set('char_yuki', gltf); }catch(_e){}
+      }
+      if(charTemplates.has(mapKey)){
+        const ch = makeCharacter(mapKey, code === 'yuki' ? 1.68 : 1.72, false);
+        obj = ch.holder;
+        obj.userData._pvChar = ch;
+        if(ch.play) ch.play(pvAct === 'Attack' ? (ch.actions.Attack ? 'Attack' : 'Idle') : (ch.actions[pvAct] ? pvAct : 'Idle'), 0.1);
+      }
+      pvCam.position.set(0, 1.35, 3.9); pvCam.lookAt(0, 0.98, 0);
+    }
+    if(obj){
+      obj.visible = true;
+      obj.position.set(0, 0, 0);
+      obj.rotation.set(0, pvYaw, 0);
+      pvRoot.add(obj);
+      pvModel = obj;
+    }
+  }
+
+  function renderCards(){
+    const list = (window.__charModels && window.__charModels.length) ? window.__charModels : [];
+    grid.innerHTML = list.map(c => `<button type="button" class="cs-card${c.code===pvSelected?' active':''}" data-code="${c.code}"><div class="cs-name">${c.name}</div><div class="cs-tag">${c.code==='sky_flyer'?'默认 · 重装翼甲':'可选角色'} · ${c.height_m||1.72}m</div></button>`).join('');
+    const cur = list.find(c => c.code === pvSelected) || list[0] || { name:'长风机甲', base_hp:120, move_speed:3.8, fly_speed:52, height_m:2.45 };
+    statsBox.innerHTML = `
+      <div><div class="cs-stat-k">基础生命 (base_hp)</div><div class="cs-stat-v">${cur.base_hp ?? 100}</div></div>
+      <div><div class="cs-stat-k">移动速度 (move_speed)</div><div class="cs-stat-v">${cur.move_speed ?? 3.2} m/s</div></div>
+      <div><div class="cs-stat-k">飞行速度 (fly_speed)</div><div class="cs-stat-v">${cur.fly_speed ?? 38} m/s</div></div>
+      <div><div class="cs-stat-k">模型身高 (height_m)</div><div class="cs-stat-v">${cur.height_m ?? 1.72} m</div></div>`;
+  }
+
+  function tickPreview(){
+    if(!ov.classList.contains('open')) return;
+    pvRaf = requestAnimationFrame(tickPreview);
+    const dt = 0.016; pvClock += dt;
+    if(pvModel){
+      if(!pvDrag) pvYaw += dt * 0.32;
+      pvModel.rotation.y = pvYaw;
+      if(pvMechaAnim && pvMechaAnim.updateMechaRig){
+        pvMechaAnim.updateMechaRig(dt, { t: pvClock, speed: pvAct === 'Run' ? 6.0 : (pvAct === 'Walk' ? 3.2 : 0), air: pvAct === 'Jump', flying: false });
+      } else if(pvModel.userData._pvChar && pvModel.userData._pvChar.mixer){
+        pvModel.userData._pvChar.mixer.update(dt);
+      }
+    }
+    if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam);
+  }
+
+  canvas.addEventListener('pointerdown', e => { pvDrag = true; pvLastX = e.clientX; });
+  window.addEventListener('pointerup', () => { pvDrag = false; });
+  window.addEventListener('pointermove', e => { if(!pvDrag) return; pvYaw += (e.clientX - pvLastX) * 0.012; pvLastX = e.clientX; });
+
+  grid.addEventListener('click', e => {
+    const btn = e.target.closest('.cs-card');
+    if(!btn) return;
+    pvSelected = btn.getAttribute('data-code') || 'sky_flyer';
+    renderCards();
+    mountPreviewModel(pvSelected);
+  });
+
+  ov.querySelectorAll('.cs-act-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ov.querySelectorAll('.cs-act-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      pvAct = btn.getAttribute('data-act') || 'Idle';
+      if(pvMechaAnim && pvMechaAnim.playOnce && (pvAct === 'Attack' || pvAct === 'Jump')) pvMechaAnim.playOnce(pvAct);
+      else if(pvModel && pvModel.userData._pvChar && pvModel.userData._pvChar.play){
+        const ch = pvModel.userData._pvChar;
+        ch.play(ch.actions[pvAct] ? pvAct : 'Idle', 0.12);
+      }
+    });
+  });
+
+  enterBtn?.addEventListener('click', async () => {
+    ov.classList.remove('open');
+    cancelAnimationFrame(pvRaf);
+    await window.__switchHero(pvSelected);
+    if(typeof onEnterCb === 'function'){ const cb = onEnterCb; onEnterCb = null; cb(); }
+  });
+  backBtn?.addEventListener('click', () => {
+    ov.classList.remove('open');
+    cancelAnimationFrame(pvRaf);
+    const gate = document.getElementById('gate');
+    if(gate) gate.classList.remove('hidden');
+  });
+
+  window.__openCharSelect = async (initialCode, cb) => {
+    pvSelected = initialCode || window.__heroKind || 'sky_flyer';
+    onEnterCb = cb || null;
+    ov.classList.add('open');
+    renderCards();
+    await mountPreviewModel(pvSelected);
+    cancelAnimationFrame(pvRaf);
+    tickPreview();
+  };
+  window.__selectCharPreview = async (code, act) => {
+    if(code) pvSelected = code;
+    if(act) pvAct = act;
+    renderCards();
+    await mountPreviewModel(pvSelected);
+    if(pvMechaAnim && pvMechaAnim.playOnce && (pvAct === 'Attack' || pvAct === 'Jump')) pvMechaAnim.playOnce(pvAct);
+    if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam);
+  };
+  window.__confirmCharSelect = async () => { if(enterBtn) enterBtn.click(); };
+})();
 
 window.__skyFlight = {
   isActive: () => _skyManager.mode === 'flight',
   toggle: () => _skyManager.mode === 'flight' ? _skyManager.requestCityLanding() : window.__skyFlight.enter(),
   setActive: (flag) => flag ? window.__skyFlight.enter() : _skyManager.exitFlight(),
   enter: () => {
+    if(heroHealth.dead) return false;
     if(typeof driving !== 'undefined' && driving && typeof exitVehicle === 'function') exitVehicle();
     if(typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function') stopFishing();
-    return _skyManager.enterFlight({ x: heroState.pos.x, y: heroState.pos.y, z: heroState.pos.z, yaw: Math.PI - heroState.heading, useMecha: window.__heroKind === 'sky_flyer' });
+    return _skyManager.enterFlight({
+      x: heroState.pos.x, y: heroState.pos.y, z: heroState.pos.z,
+      yaw: Math.PI - heroState.heading,
+      useMecha: window.__heroKind === 'sky_flyer',
+      camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      camQuat: camera.quaternion.clone()
+    });
   },
   exit: () => _skyManager.exitFlight(),
   land: () => _skyManager.requestCityLanding(),

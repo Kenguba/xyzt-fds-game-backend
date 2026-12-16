@@ -238,6 +238,8 @@ export async function mountSkyZone(ctx = {}) {
   }
   applyModeClass();
 
+  let _takeoffBlend = 0;
+  let _takeoffFromCam = null;
   function enterFlight(opts = null) {
     if (disposed || mode === 'flight') return mode;
     setCityLanding(false);
@@ -245,16 +247,22 @@ export async function mountSkyZone(ctx = {}) {
     if (opts && Number.isFinite(opts.x) && Number.isFinite(opts.z)) {
       const startY = Number.isFinite(opts.y) ? opts.y : 0;
       stage.auto?.stop?.();
-      stage.s.p.set(opts.x, startY - yOffset + 2.2, opts.z);
-      stage.s.v.set(0, 16, 0);
+      // 原地连续起飞：严格保持当前街道坐标与朝向，不瞬移不跳高，由静止柔和离地渐升
+      stage.s.p.set(opts.x, startY - yOffset + 0.05, opts.z);
+      stage.s.v.set(0, 3.6, 0);
       if (Number.isFinite(opts.yaw)) { stage.s.yaw = opts.yaw; stage.s.stableYaw = opts.yaw; }
-      stage.s.pitch = 0.25;
-      stage.s.throttle = 0.34;
-      stage.s.forward = 10;
-      stage.s.takeoff = 0.7;
+      stage.s.pitch = 0.06;
+      stage.s.throttle = 0.16;
+      stage.s.forward = 1.2;
+      stage.s.takeoff = 1.25;
       stage.s.landed = false;
       stage.s.approach = null;
       stage.s.braking = false;
+      _takeoffBlend = 1.0;
+      _takeoffFromCam = opts.camPos ? {
+        x: opts.camPos.x, y: opts.camPos.y, z: opts.camPos.z,
+        fov: Number.isFinite(opts.camFov) ? opts.camFov : 56
+      } : null;
       stage.cameraCtl?.home?.();
       stage.cameraCtl?.snap?.();
     }
@@ -314,7 +322,24 @@ export async function mountSkyZone(ctx = {}) {
         : (extInput || null);
       stage.setExternalInput?.(effInput);
       const stepDt = Math.min(0.125, Math.max(0, dt || 0));
+      if (_takeoffBlend > 0) _takeoffBlend = Math.max(0, _takeoffBlend - stepDt / 0.85);
       stage.update(stepDt);
+      // 低空建筑与屋顶防穿模（复用主场景统一碰撞体积）
+      if (typeof ctx.resolveFlightCollision === 'function' && !bayActive) {
+        const pw0 = getPilotWorld();
+        if (pw0.y < 95) {
+          const r = useMecha ? 0.95 : 0.45;
+          const fixed = ctx.resolveFlightCollision(pw0.x, pw0.y, pw0.z, r);
+          if (fixed) {
+            stage.s.p.x = fixed.x;
+            stage.s.p.z = fixed.z;
+            if (Number.isFinite(fixed.y) && fixed.y > pw0.y) {
+              stage.s.p.y = fixed.y - yOffset;
+              if (stage.s.v.y < 0) stage.s.v.y = 0;
+            }
+          }
+        }
+      }
       if (typeof ctx.getGroundY === 'function' && !bayActive) {
         const pw = getPilotWorld();
         if (stage.s.takeoff <= 0 && pw.y <= pw.groundY + 1.85 && (stage.s.v.y <= 0.8 || cityLanding)) {
@@ -328,14 +353,23 @@ export async function mountSkyZone(ctx = {}) {
       const oy = stage.origin?.y || 0;
       const oz = stage.origin?.z || 0;
       const pw = getPilotWorld();
+      let camX = eye.position.x + ox, camY = eye.position.y + yOffset + oy, camZ = eye.position.z + oz, camFov = eye.fov;
+      if (_takeoffBlend > 0 && _takeoffFromCam) {
+        const b = _takeoffBlend * _takeoffBlend * (3 - 2 * _takeoffBlend);
+        camX = camX * (1 - b) + _takeoffFromCam.x * b;
+        camY = camY * (1 - b) + _takeoffFromCam.y * b;
+        camZ = camZ * (1 - b) + _takeoffFromCam.z * b;
+        camFov = camFov * (1 - b) + _takeoffFromCam.fov * b;
+      }
       return {
         mode: 'flight',
         hangarActive: bayActive,
         cityLanding,
+        takeoffBlend: _takeoffBlend,
         pilotWorld: pw,
-        cameraWorld: { x: eye.position.x + ox, y: eye.position.y + yOffset + oy, z: eye.position.z + oz },
+        cameraWorld: { x: camX, y: camY, z: camZ },
         quaternion: eye.quaternion,
-        fov: eye.fov,
+        fov: camFov,
         near: eye.near,
         far: eye.far,
       };
@@ -369,6 +403,7 @@ export async function mountSkyZone(ctx = {}) {
     cloneMechaToScene: (T, h) => stage.cloneMechaToScene?.(T, h) || null,
     getSkyVis: computeSkyVis,
     get audioPaused() { return !!stage.audioPaused; },
+    setMasterVolume: (vol, dur = 0.25) => stage.setMasterVolume?.(vol, dur),
     requestCityLanding,
     get cityLanding() { return cityLanding; },
     getPilotWorld,
