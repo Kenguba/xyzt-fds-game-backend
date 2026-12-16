@@ -75,7 +75,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                 "move_speed,run_speed,fly_speed,jump_speed,attack,defense,base_level,exp_reward,"
                 "role_behavior::text,resource_manifest::text,generator_code,draw_spec::text,"
                 "time_seed,change_formula,change_params::text "
-                "FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 200", {});
+                "FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"living_models\":[";
