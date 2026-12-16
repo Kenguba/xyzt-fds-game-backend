@@ -3145,6 +3145,43 @@ async function loadCharacters(){
     bigMecha.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
     holder.add(bigMecha);
     const rig = bigMecha.userData.rig || {};
+    // 飞行特效：双背喷射器蓝白等离子尾焰 + 核心反应堆辉光 + 四翼翼尖能量尾迹
+    const flightFx = new THREE.Group();
+    flightFx.name = 'MechaFlightFx';
+    flightFx.visible = false;
+    const fxCoreMat = new THREE.MeshBasicMaterial({ color:0xe0fbff, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false });
+    const fxOuterMat = new THREE.MeshBasicMaterial({ color:0x29b6ff, transparent:true, opacity:0.62, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+    const fxTrailMat = new THREE.MeshBasicMaterial({ color:0x5ce1ff, transparent:true, opacity:0.42, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+    const jetGeoOuter = new THREE.ConeGeometry(0.15, 1.45, 12, 1, true);
+    jetGeoOuter.translate(0, -0.725, 0); jetGeoOuter.rotateX(-Math.PI * 0.5);
+    const jetGeoInner = new THREE.ConeGeometry(0.075, 0.95, 10, 1, true);
+    jetGeoInner.translate(0, -0.475, 0); jetGeoInner.rotateX(-Math.PI * 0.5);
+    const nozzleGeo = new THREE.SphereGeometry(0.11, 10, 8);
+    const thrusters = [];
+    for(const sx of [-1, 1]){
+      const tg = new THREE.Group();
+      tg.position.set(sx * 0.22, 1.48, -0.34);
+      tg.rotation.set(-0.28, sx * 0.05, 0);
+      const nz = new THREE.Mesh(nozzleGeo, fxCoreMat);
+      const inner = new THREE.Mesh(jetGeoInner, fxCoreMat);
+      const outer = new THREE.Mesh(jetGeoOuter, fxOuterMat);
+      tg.add(nz, inner, outer);
+      flightFx.add(tg);
+      thrusters.push({ tg, inner, outer, sx });
+    }
+    const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), fxCoreMat);
+    coreGlow.position.set(0, 1.64, -0.28);
+    flightFx.add(coreGlow);
+    const trailGeo = new THREE.ConeGeometry(0.055, 1.85, 8, 1, true);
+    trailGeo.translate(0, -0.925, 0); trailGeo.rotateX(-Math.PI * 0.5);
+    const wingTrails = [];
+    for(const [wx, wy] of [[-1.36, 1.84], [1.36, 1.84], [-1.22, 1.36], [1.22, 1.36]]){
+      const tr = new THREE.Mesh(trailGeo, fxTrailMat);
+      tr.position.set(wx, wy, -0.22);
+      flightFx.add(tr);
+      wingTrails.push(tr);
+    }
+    bigMecha.add(flightFx);
     const dims = bigMecha.userData.dims || { height:2.45, radius:0.82, spanFolded:1.64, spanOpen:2.96 };
     const restHipsY = rig.hips ? rig.hips.position.y : 1.25;
     const anim = { state:'Idle', once:null, onceT:0, onceDur:0, walkPhase:0, wingOpen:0, speed:0 };
@@ -3274,6 +3311,26 @@ async function loadCharacters(){
         if(s0 && s0.rotation) s0.rotation.x = 0.14 + Math.sin(t * freq + i * 1.35) * amp;
         if(s1 && s1.rotation) s1.rotation.x = Math.sin(t * freq - 0.8 + i) * amp * 0.8;
       }
+      const showFlightFx = (flying || cur === 'Takeoff') && cur !== 'Death';
+      flightFx.visible = showFlightFx;
+      let tScale = 0;
+      if(showFlightFx){
+        const spdN = Math.min(1.8, spd / 28);
+        const boostK = (_flyPad && _flyPad.boost) ? 1.55 : 1.0;
+        tScale = (0.72 + spdN * 0.85) * boostK;
+        for(let i = 0; i < thrusters.length; i++){
+          const th = thrusters[i];
+          const flick = 0.88 + 0.18 * Math.sin(t * 36 + i * 2.1);
+          th.outer.scale.set(0.95 + 0.1 * boostK, 0.95 + 0.1 * boostK, tScale * flick);
+          th.inner.scale.set(1.0, 1.0, tScale * (0.95 + 0.2 * flick));
+        }
+        coreGlow.scale.setScalar(0.9 + 0.18 * Math.sin(t * 14));
+        const trailLen = Math.max(0.25, spdN * boostK * 1.15);
+        fxTrailMat.opacity = Math.min(0.65, 0.16 + spdN * 0.32 * boostK);
+        for(let i = 0; i < wingTrails.length; i++){
+          wingTrails[i].scale.set(1, 1, trailLen * (0.92 + 0.12 * Math.sin(t * 24 + i)));
+        }
+      }
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
         wingOpen: +anim.wingOpen.toFixed(2),
@@ -3281,6 +3338,8 @@ async function loadCharacters(){
         kneeLX: legs[0]?.knee ? +legs[0].knee.rotation.x.toFixed(3) : 0,
         armRX: arms[1]?.armBone ? +arms[1].armBone.rotation.x.toFixed(3) : 0,
         bladeVisible: !!(bladeNode && bladeNode.visible),
+        flightFxActive: showFlightFx,
+        thrusterScale: +tScale.toFixed(2),
         dims
       };
     }
@@ -5081,9 +5140,11 @@ function syncRider(v, dt){
   poseRider(v.riderBones, v.kind==='bike' ? v.pedal : null);
 }
 function nearestVehicle(maxDist = 3.4){
+  if(heroHealth.dead || (window.__skyFlight && window.__skyFlight.isActive())) return null;
   let best = null, bestDist = maxDist;
   for(const v of traffic){
-    if(v === driving) continue;
+    if(!v || v === driving || (v.holder && !v.holder.visible)) continue;
+    if(Math.abs((v.pos.y || 0) - heroState.pos.y) > 2.6) continue;
     const d = Math.hypot(v.pos.x-heroState.pos.x, v.pos.z-heroState.pos.z);
     if(d < bestDist){ best = v; bestDist = d; }
   }
@@ -5118,8 +5179,7 @@ function enterVehicle(v){
   camDist = v.kind==='car' ? 9.5 : 7;
   camYaw = v.heading - Math.PI;
   snapCamera = true;
-  btnVehicle.textContent = '下车 (E)';
-  btnVehicle.style.display = 'block';
+  _setBtnVehicle('block', '下车 (E)');
   window.__driveState = { kind:v.kind, model:v.model, speed:v.speed };
   return true;
 }
@@ -5414,12 +5474,13 @@ function updateTraffic(dt){
     if(v.rider) v.rider.holder.visible = _d2 < 784;
   }
   // R40: updateDriving(dt) moved out of half-rate updateTraffic into 60Hz renderLoop
-  if(!driving && hero && mode === 'follow'){
-    const near = nearestVehicle();
+  if(!driving){
+    const near = (hero && mode === 'follow') ? nearestVehicle() : null;
     if(near){
-      btnVehicle.textContent = near.v.speed > 0.5 ? '抢车 (E)' : '上车 (E)';
-      btnVehicle.style.display = 'block';
-    } else _setBtnVehicle('none');
+      _setBtnVehicle('block', near.v.speed > 0.5 ? '抢车 (E)' : '上车 (E)');
+    } else {
+      _setBtnVehicle('none');
+    }
   }
 }
 
@@ -7733,6 +7794,9 @@ window.__realPhysics = (function(){
   }
 
   function resolveVehicleHitHero(v){
+    const vy = v.pos.y || 0, vh = v.height || 2.3;
+    if(heroState.pos.y > vy + vh || heroState.pos.y + 2.3 < vy) return null;
+    if(window.__skyFlight && window.__skyFlight.isActive() && heroState.pos.y > vy + 1.6) return null;
     const dx = heroState.pos.x - v.pos.x, dz = heroState.pos.z - v.pos.z;
     const d = Math.hypot(dx, dz);
     const minD = (v.radius || 1.45) + 0.42;
@@ -7775,8 +7839,12 @@ window.__realPhysics = (function(){
 
   function step(dt){
     if(typeof heroState === 'undefined') return;
-    // 1) 人碰人物理碰撞（主角与近距行人）
-    if(typeof npcs !== 'undefined' && !driving){
+    const isFlying = !!(window.__skyFlight && window.__skyFlight.isActive());
+    if(isFlying){
+      heroDyn.state = 'normal'; heroDyn.vx = 0; heroDyn.vz = 0; heroDyn.vy = 0;
+    }
+    // 1) 人碰人物理碰撞（主角与近距行人，飞行中跳过地面行人碰撞）
+    if(typeof npcs !== 'undefined' && !driving && !isFlying){
       const hs = heroState.speed || 0;
       const _hh = heroState.heading ?? heroState.yaw ?? 0; const hvx = Math.sin(_hh) * hs + heroDyn.vx, hvz = Math.cos(_hh) * hs + heroDyn.vz;
       for(let i = 0; i < npcs.length; i++){
