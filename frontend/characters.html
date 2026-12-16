@@ -114,7 +114,7 @@ function card(m){
  if(m.fly_speed)r.push('飞速 <b>'+m.fly_speed+' m/s</b>');
  if(m.attack!=null)r.push('攻击 <b>'+m.attack+'</b> · 防御 <b>'+(m.defense??'-')+'</b>');
  if(m.base_level!=null)r.push('等级 <b>'+m.base_level+'</b>');
- return '<div class="card"><div class="view" data-code="'+esc(m.model_code)+'"><div class="loading">模型加载中…</div><div class="hint">拖动旋转 · 双指/滚轮缩放</div></div>'
+ return '<div class="card"><div class="view" data-code="'+esc(m.model_code)+'"><div class="loading">模型加载中…</div></div>'
   +'<div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type)+'</span>'
   +'<div class="rows">'+r.join('<br>')+'</div></div>';
 }
