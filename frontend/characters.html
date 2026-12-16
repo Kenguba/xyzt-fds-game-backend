@@ -39,11 +39,19 @@ let mechaPromise=null;
 async function loadMecha(){
  if(!mechaPromise) mechaPromise=(async()=>{
   const mod=await import('/sky/changfeng-sky.js');
-  const zone=await mod.mountSkyZone({standalone:true,initialMode:'ground'});
-  await new Promise(r=>setTimeout(r,800));
-  const m=zone.cloneMechaToScene(THREE,2.45);
-  if(!m) throw new Error('机甲克隆失败');
-  return m;
+  let lastErr=null;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const zone=await mod.mountSkyZone({standalone:true,initialMode:'ground'});
+      for(let i=0;i<30;i++){
+        await new Promise(r=>setTimeout(r,400));
+        const m=zone.cloneMechaToScene(THREE,2.45);
+        if(m) return m;
+      }
+      throw new Error('机甲克隆为空');
+    }catch(e){ lastErr=e; await new Promise(r=>setTimeout(r,600)); }
+  }
+  throw lastErr||new Error('机甲加载失败');
  })();
  return mechaPromise;
 }
