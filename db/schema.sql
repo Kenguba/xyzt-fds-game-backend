@@ -530,7 +530,7 @@ CREATE TABLE IF NOT EXISTS character_models (
 
 -- 玩家角色状态持久化表（按账号存当前选角、坐标、朝向、血量、成长与外观，不破坏既有 saves）
 CREATE TABLE IF NOT EXISTS player_characters (
- account_id BIGINT PRIMARY KEY REFERENCES accounts(uid) ON DELETE CASCADE,
+ account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
  character_code TEXT NOT NULL DEFAULT 'soldier' REFERENCES character_models(code),
  pos_x DOUBLE PRECISION NOT NULL DEFAULT -20.0,
  pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
