@@ -27,8 +27,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { resolveApiBase, JsdModelRegistry, alignAndVerifyModelBBox } from '/shared/world-core.js';
 const TYPE={player:'玩家',npc:'NPC',hostile_zombie_fast:'敌对·快丧尸',hostile_zombie_slow:'敌对·慢丧尸',hostile_zombie_ability:'敌对·能力丧尸',animal:'动物',plant:'植物'};
-const MODEL={soldier:'models/char_hero_soldier.glb',ranger:'models/char_ranger.glb',robert:'models/char_robert.glb',yuki:'models/yuki_npc_sori_ko_01.glb',
+const MODEL={soldier:'models/char_hero_soldier.glb',ranger:'models/char_ranger.glb',robert:'models/char_worker.glb',yuki:'models/yuki_npc_sori_ko_01.glb',
  npc_tall_guard:'models/char_worker.glb',npc_office_m:'models/char_office.glb',npc_student_f:'models/char_runner.glb',npc_child:'models/char_runner.glb',
  zombie_runner:'models/char_runner.glb',zombie_walker:'models/char_worker.glb',zombie_spitter:'models/char_doctor.glb',
  animal_whale:'models/whale_humpback_lod0.glb',plant_sakura_tree:'models/cherry_tree.glb'};
@@ -91,7 +93,10 @@ function makeViewer(el,m){
   try{
    let obj,anims=[];
    if(m.model_code==='sky_flyer'){ obj=await loadMecha(); v.mechaFx=obj.userData?.updateMechaFx||null; if(v.mechaFx)v.mechaFx({mode:'preview',time:0,alive:true}); }
-   else{ const g=await loadGLB((m.resource_manifest&&m.resource_manifest.glb)||MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
+   else if(m.model_format==='jsd' && m.builder_id && JsdModelRegistry.has(m.builder_id)){
+     const built=JsdModelRegistry.build(m,{THREE,mergeGeometries}); obj=built.object;
+   }
+   else{ const url=(m._char_model_asset&&!String(m._char_model_asset).startsWith('script:'))?m._char_model_asset:((m.resource_manifest&&m.resource_manifest.glb)||MODEL[m.model_code]); const g=await loadGLB(url); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
    if(m.model_code.startsWith('zombie')) obj.traverse(o=>{if(o.isMesh&&o.material){o.material=o.material.clone();o.material.color?.multiply(new THREE.Color(0.55,0.95,0.55));}});
    holder.add(obj); obj.updateMatrixWorld(true);
    const box=new THREE.Box3(); const bv=new THREE.Vector3(); let bones=0;
@@ -126,8 +131,8 @@ function card(m){
   +'<div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type)+'</span>'
   +'<div class="rows">'+r.join('<br>')+'</div></div>';
 }
-const TABS=[['player','玩家角色'],['npc','NPC 角色'],['other','其他活体']];
-let groups={player:[],npc:[],other:[]},cur='player';
+const TABS=[['player','玩家角色'],['npc','NPC 角色'],['other','其他活体'],['jsd','程序化 .jsd']];
+let groups={player:[],npc:[],other:[],jsd:[]},cur='player';
 function render(){
  document.getElementById('tabs').innerHTML=TABS.map(([k,label])=>'<button class="tab'+(k===cur?' active':'')+'" data-k="'+k+'">'+label+' · '+groups[k].length+'</button>').join('');
  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=b.dataset.k;render();});
@@ -137,10 +142,23 @@ function render(){
  grid.querySelectorAll('.view').forEach(el=>{ const m=groups[cur].find(x=>x.model_code===el.dataset.code); makeViewer(el,m); });
 }
 try{
- const d=await (await fetch('https://api.game.jpedu.asia/api/models')).json();
+ const apiBase=(typeof resolveApiBase==='function')?resolveApiBase():'';
+ const [mr,cr]=await Promise.all([
+  fetch((apiBase||'')+'/api/models?category=all',{cache:'no-cache'}),
+  fetch((apiBase||'')+'/api/characters',{cache:'no-cache'}).catch(()=>null)
+ ]);
+ const d=await mr.json();
+ const cd=(cr&&cr.ok)?await cr.json():{characters:[]};
+ const charMap=new Map((cd.characters||[]).map(c=>[c.code,c]));
  const all=d.living_models||[];
- all.forEach(m=>groups[m.sub_type==='player'?'player':m.sub_type==='npc'?'npc':'other'].push(m));
- document.getElementById('status').textContent='后端模型库共 '+all.length+' 个活体模型，实时同步';
+ all.forEach(m=>{
+  const c=charMap.get(m.model_code);
+  if(c&&c.model_asset){ m._char_model_asset=c.model_asset; }
+  groups[m.sub_type==='player'?'player':m.sub_type==='npc'?'npc':'other'].push(m);
+ });
+ (d.building_models||[]).filter(b=>b.model_format==='jsd'||b.builder_id).forEach(b=>groups.jsd.push({...b,sub_type:'jsd'}));
+ window.__charactersPageCatalog={living:all,jsd:groups.jsd,apiBase};
+ document.getElementById('status').textContent='后端模型库共 '+all.length+' 个活体模型 + '+groups.jsd.length+' 个 .jsd 程序化模型，实时同步';
  render();
 }catch(e){ document.getElementById('status').textContent='后端拉取失败：'+e.message; }
 </script></body></html>

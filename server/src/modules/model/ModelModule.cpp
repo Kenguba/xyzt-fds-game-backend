@@ -74,7 +74,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                 "SELECT model_code,sub_type,name,height_m,weight_kg,body_type,hp_max,life_state,"
                 "move_speed,run_speed,fly_speed,jump_speed,attack,defense,base_level,exp_reward,"
                 "role_behavior::text,resource_manifest::text,generator_code,draw_spec::text,"
-                "time_seed,change_formula,change_params::text "
+                "time_seed,change_formula,change_params::text,"
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
                 "FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
             if (!firstSection) out += ",";
             firstSection = false;
@@ -94,7 +95,10 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                            ",\"role_behavior\":" + G(16) + ",\"resource_manifest\":" + G(17) +
                            ",\"generator_code\":\"" + Esc(G(18)) + "\",\"draw_spec\":" + G(19) +
                            ",\"time_seed\":" + G(20) + ",\"change_formula\":\"" + Esc(G(21)) +
-                           "\",\"change_params\":" + G(22) + "}";
+                           "\",\"change_params\":" + G(22) +
+                           ",\"model_format\":\"" + Esc(G(23)) + "\",\"jsd_path\":\"" + Esc(G(24)) +
+                           "\",\"builder_id\":\"" + Esc(G(25)) + "\",\"spatial_spec\":" + G(26) +
+                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\"}";
                 }
                 PQclear(res);
             }
@@ -103,8 +107,9 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         auto addBuilding = [&]() {
             PGresult* res = s->Query(
                 "SELECT model_code,name,array_to_json(categories)::text,hp_max,collapse_stages::text,"
-                "resource_manifest::text,generator_code,draw_spec::text,time_seed,change_formula,change_params::text "
-                "FROM building_models WHERE enabled=TRUE ORDER BY model_code LIMIT 200", {});
+                "resource_manifest::text,generator_code,draw_spec::text,time_seed,change_formula,change_params::text,"
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
+                "FROM building_models WHERE enabled=TRUE ORDER BY model_code LIMIT 1000", {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"building_models\":[";
@@ -117,7 +122,10 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                            ",\"collapse_stages\":" + G(4) + ",\"resource_manifest\":" + G(5) +
                            ",\"generator_code\":\"" + Esc(G(6)) + "\",\"draw_spec\":" + G(7) +
                            ",\"time_seed\":" + G(8) + ",\"change_formula\":\"" + Esc(G(9)) +
-                           "\",\"change_params\":" + G(10) + "}";
+                           "\",\"change_params\":" + G(10) +
+                           ",\"model_format\":\"" + Esc(G(11)) + "\",\"jsd_path\":\"" + Esc(G(12)) +
+                           "\",\"builder_id\":\"" + Esc(G(13)) + "\",\"spatial_spec\":" + G(14) +
+                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"}";
                 }
                 PQclear(res);
             }
@@ -126,8 +134,9 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         auto addVehObj = [&]() {
             PGresult* res = s->Query(
                 "SELECT model_code,sub_type,name,durability_max,wear_rate,resource_manifest::text,"
-                "generator_code,draw_spec::text,time_seed,change_formula,change_params::text "
-                "FROM vehicle_object_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 200", {});
+                "generator_code,draw_spec::text,time_seed,change_formula,change_params::text,"
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
+                "FROM vehicle_object_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"vehicle_object_models\":[";
@@ -140,7 +149,10 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                            ",\"wear_rate\":" + G(4) + ",\"resource_manifest\":" + G(5) +
                            ",\"generator_code\":\"" + Esc(G(6)) + "\",\"draw_spec\":" + G(7) +
                            ",\"time_seed\":" + G(8) + ",\"change_formula\":\"" + Esc(G(9)) +
-                           "\",\"change_params\":" + G(10) + "}";
+                           "\",\"change_params\":" + G(10) +
+                           ",\"model_format\":\"" + Esc(G(11)) + "\",\"jsd_path\":\"" + Esc(G(12)) +
+                           "\",\"builder_id\":\"" + Esc(G(13)) + "\",\"spatial_spec\":" + G(14) +
+                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"}";
                 }
                 PQclear(res);
             }

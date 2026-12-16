@@ -335,7 +335,7 @@ globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
-import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool } from '/shared/world-core.js';
+import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze } from '/shared/world-core.js';
 const _sharedPool = new SharedResourcePool();
 window.__sharedPool = _sharedPool;
 window.__sharedPoolStats = () => _sharedPool.stats();
@@ -2364,7 +2364,7 @@ function updatePetals(dt, time){
 const CHARACTERS = [
   { key:'char_hero',   url:'models/char_hero_soldier.glb', bytes:1212328 },
   { key:'char_ranger', url:'models/char_ranger.glb', bytes:484712 },
-  { key:'char_robert', url:'models/char_robert.glb', bytes:1656464 }, // Robert CC0 表情主角（16 morph：15眨眼/0-14口型）
+  { key:'char_robert', url:'models/char_worker.glb', bytes:324880 }, // 离线兜底（在线优先从后端 /api/characters & /api/models 动态拉取）
   { key:'char_woman',  url:'models/char_woman.glb',  bytes:317468 },
   { key:'char_office', url:'models/char_office.glb', bytes:166064 },
   { key:'char_nurse',  url:'models/char_nurse.glb',  bytes:182152 },
@@ -2889,17 +2889,36 @@ function makeFallbackHero(){
   return { holder, mixer, actions:{}, play(){}, playOnce(){ return 0; }, get current(){ return null; }, _fallback:true };
 }
 async function loadCharacters(){
-  // 模型路径动态从后端拿：后端换模型前端自动替换，写死清单只作断网兜底
+  // 模型路径动态从后端拿：优先 /api/characters 与 /api/models，本地写死清单仅作断网兜底
+  window.__jsdRegistry = JsdModelRegistry;
+  window.__alignAndVerifyModelBBox = alignAndVerifyModelBBox;
+  window.__verifyVersionFreeze = verifyVersionFreeze;
+  const _apiBase = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
   try{
-    const _r = await fetch('https://api.game.jpedu.asia/api/characters', { cache:'no-cache' });
-    if(_r.ok){
-      const _d = await _r.json();
-      const _map = { char_hero:'soldier', char_ranger:'ranger', char_robert:'robert', char_woman:'yuki' };
+    const [_r, _mr] = await Promise.all([
+      fetch((_apiBase || '') + '/api/characters', { cache:'no-cache' }).catch(() => null),
+      fetch((_apiBase || '') + '/api/models?category=living', { cache:'no-cache' }).catch(() => null),
+    ]);
+    const _d = (_r && _r.ok) ? await _r.json() : null;
+    const _md = (_mr && _mr.ok) ? await _mr.json() : null;
+    const _chars = (_d && Array.isArray(_d.characters)) ? _d.characters : [];
+    const _living = (_md && Array.isArray(_md.living_models)) ? _md.living_models : [];
+    if(_chars.length || _living.length){
+      const _map = { char_hero:'soldier', char_ranger:'ranger', char_robert:'robert', char_woman:'yuki', char_office:'npc_office_m', char_runner:'npc_student_f', char_worker:'npc_tall_guard', char_doctor:'zombie_spitter' };
+      const _resolvedUrls = {};
       for(const c of CHARACTERS){
-        const rec = (_d.characters||[]).find(x => x.code === _map[c.key]);
-        if(rec && rec.model_asset && !String(rec.model_asset).startsWith('script:')) c.url = rec.model_asset;
+        const code = _map[c.key];
+        const rec = _chars.find(x => x.code === code);
+        const lrec = _living.find(x => x.model_code === code);
+        const nextUrl = (rec && rec.model_asset && !String(rec.model_asset).startsWith('script:'))
+          ? rec.model_asset
+          : (lrec && lrec.resource_manifest && lrec.resource_manifest.glb ? lrec.resource_manifest.glb : null);
+        if(nextUrl){ c.url = nextUrl; _resolvedUrls[code || c.key] = nextUrl; }
       }
       window.__charModelSource = 'backend';
+      window.__resolvedCharModelUrls = _resolvedUrls;
+    } else {
+      window.__charModelSource = 'offline-fallback';
     }
   }catch(_e){ window.__charModelSource = 'offline-fallback'; }
   // R31 优先级：先独享带宽拉取主角士兵，立即可见可操作，不再被其余 8 个角色(3.6MB)或 134 个远景模型阻塞
@@ -3067,41 +3086,49 @@ async function loadCharacters(){
     if(ladderAnim && !hero._fallback) addLadder(hero, 'soldier');
     if(ladderAnim && window.__heroRanger) addLadder(window.__heroRanger, 'ranger');
     if(ladderAnim) window.__ladderClips = Object.keys(ladderAnim.soldier);
-    // Robert CC0 表情主角：mixamorig 骨名映射套 Ranger 真 clip（T-Pose 同型）
+    // 罗伯特主角：自动识别 17 骨标准写实骨架（与士兵同源直挂全套动画）或 Mixamo 骨架兜底
     if(charTemplates.has('char_robert')){
     window.__heroRobert = makeCharacter('char_robert', 1.72, true);
     window.__heroRobert.holder.visible = false;
     window.__heroRobert.holder.traverse(o=>{ if(o.isBone) o.userData.restQ=o.quaternion.clone(); });
-    const BONE_MAP = { hips:'Hips', spine:'Spine', chest:'Spine2', neck:'Neck', head:'Head',
-      'upperarm.l':'LeftArm', 'lowerarm.l':'LeftForeArm', 'hand.l':'LeftHand',
-      'upperarm.r':'RightArm', 'lowerarm.r':'RightForeArm', 'hand.r':'RightHand',
-      'upperleg.l':'LeftUpLeg', 'lowerleg.l':'LeftLeg', 'foot.l':'LeftFoot',
-      'upperleg.r':'RightUpLeg', 'lowerleg.r':'RightLeg', 'foot.r':'RightFoot' };
     const actualBone = {};
     window.__heroRobert.holder.traverse(o => { if(o.isBone){
       const clean = o.name.replace(/.*mixamorig:?/,'').replace(/[^A-Za-z0-9_]/g,'');
       actualBone[clean] = o.name; } });
-    const addRobert = (data) => { for(const [name, c] of Object.entries(data)){
-      let tracks = [];
-      if(c.tracks) tracks = c.tracks.map(t => { const b = actualBone[BONE_MAP[t.bone]||t.bone]; if(!b) return null;
-        if(t.type === 'vector'){ // hips 高度按 Robert 骨盆静息高缩放，不陷地
-          const vals = t.values.slice(), y0 = vals[1] || 1;
-          for(let i=1;i<vals.length;i+=3) vals[i] = 1.10 + (vals[i]-y0) * (1.10/Math.abs(y0));
-          return new THREE.VectorKeyframeTrack(b+'.position', t.times, vals); }
-        return new THREE.QuaternionKeyframeTrack(b+'.quaternion', t.times, t.values); }).filter(Boolean);
-      else if(c.rot) { for(const [bone, vals] of Object.entries(c.rot)){
-          const b = actualBone[BONE_MAP[bone]||bone]; if(b)
-            tracks.push(new THREE.QuaternionKeyframeTrack(b+'.quaternion', c.times, vals.flat())); }
-        const hb = actualBone[BONE_MAP[c.hipsBone]||c.hipsBone];
-        if(hb){ const flat = c.hipsPos.flat(), y0 = flat[1] || 1;
-          for(let i=1;i<flat.length;i+=3) flat[i] = 1.10 + (flat[i]-y0) * (1.10/Math.abs(y0));
-          tracks.push(new THREE.VectorKeyframeTrack(hb+'.position', c.times, flat)); } }
-      if(tracks.length) window.__heroRobert.actions[name] =
-        window.__heroRobert.mixer.clipAction(new THREE.AnimationClip(name,
-          c.duration || c.times[c.times.length-1], tracks)); } };
-    addRobert(mocap.ranger); addRobert(ual.ranger); addRobert(ual2.ranger); addRobert(climbAnim.ranger);
-    if(animData.ranger.Kick) addRobert({ Kick: animData.ranger.Kick }); // Robert 补脚踢
-    addLadder(window.__heroRobert, 'robert'); // Robert 原生爬梯/翻顶（mixamorig 骨名）
+    if(actualBone.UpperArm_L){
+      const addStd = (data) => { if(!data) return; for(const [name, c] of Object.entries(data)){
+        const tracks = [];
+        if(c.tracks){ for(const t of c.tracks){ const b = actualBone[t.bone]; if(!b) continue;
+          tracks.push(t.type==='vector' ? new THREE.VectorKeyframeTrack(b+'.position', t.times, t.values) : new THREE.QuaternionKeyframeTrack(b+'.quaternion', t.times, t.values)); } }
+        else if(c.rot){ for(const [bone, vals] of Object.entries(c.rot)){ const b = actualBone[bone]; if(b) tracks.push(new THREE.QuaternionKeyframeTrack(b+'.quaternion', c.times, vals.flat())); }
+          if(actualBone[c.hipsBone]) tracks.push(new THREE.VectorKeyframeTrack(actualBone[c.hipsBone]+'.position', c.times, c.hipsPos.flat())); }
+        if(tracks.length) window.__heroRobert.actions[name] = window.__heroRobert.mixer.clipAction(new THREE.AnimationClip(name, c.duration || c.times[c.times.length-1], tracks)); } };
+      addStd(animData.soldier); addStd(mocap.soldier); addStd(ual.soldier); addStd(ual2.soldier); addStd(climbAnim.soldier);
+      addLadder(window.__heroRobert, 'soldier');
+    } else {
+      const BONE_MAP = { hips:'Hips', spine:'Spine', chest:'Spine2', neck:'Neck', head:'Head',
+        'upperarm.l':'LeftArm', 'lowerarm.l':'LeftForeArm', 'hand.l':'LeftHand',
+        'upperarm.r':'RightArm', 'lowerarm.r':'RightForeArm', 'hand.r':'RightHand',
+        'upperleg.l':'LeftUpLeg', 'lowerleg.l':'LeftLeg', 'foot.l':'LeftFoot',
+        'upperleg.r':'RightUpLeg', 'lowerleg.r':'RightLeg', 'foot.r':'RightFoot' };
+      const addRobert = (data) => { for(const [name, c] of Object.entries(data)){
+        let tracks = [];
+        if(c.tracks) tracks = c.tracks.map(t => { const b = actualBone[BONE_MAP[t.bone]||t.bone]; if(!b) return null;
+          if(t.type === 'vector'){ const vals = t.values.slice(), y0 = vals[1] || 1;
+            for(let i=1;i<vals.length;i+=3) vals[i] = 1.10 + (vals[i]-y0) * (1.10/Math.abs(y0));
+            return new THREE.VectorKeyframeTrack(b+'.position', t.times, vals); }
+          return new THREE.QuaternionKeyframeTrack(b+'.quaternion', t.times, t.values); }).filter(Boolean);
+        else if(c.rot) { for(const [bone, vals] of Object.entries(c.rot)){
+            const b = actualBone[BONE_MAP[bone]||bone]; if(b) tracks.push(new THREE.QuaternionKeyframeTrack(b+'.quaternion', c.times, vals.flat())); }
+          const hb = actualBone[BONE_MAP[c.hipsBone]||c.hipsBone];
+          if(hb){ const flat = c.hipsPos.flat(), y0 = flat[1] || 1;
+            for(let i=1;i<flat.length;i+=3) flat[i] = 1.10 + (flat[i]-y0) * (1.10/Math.abs(y0));
+            tracks.push(new THREE.VectorKeyframeTrack(hb+'.position', c.times, flat)); } }
+        if(tracks.length) window.__heroRobert.actions[name] = window.__heroRobert.mixer.clipAction(new THREE.AnimationClip(name, c.duration || c.times[c.times.length-1], tracks)); } };
+      addRobert(mocap.ranger); addRobert(ual.ranger); addRobert(ual2.ranger); addRobert(climbAnim.ranger);
+      if(animData.ranger.Kick) addRobert({ Kick: animData.ranger.Kick });
+      addLadder(window.__heroRobert, 'robert');
+    }
     const RA = window.__heroRobert.actions;
     if(RA.IdleUAL) RA.Idle = RA.IdleUAL;
     if(RA.WalkUAL) RA.Walk = RA.WalkUAL;
@@ -11716,12 +11743,21 @@ window.__skyMountPromise = _skyManager.loadAndMount({
       if(pvCam && cw > 0 && ch > 0){ pvCam.aspect = cw / ch; pvCam.updateProjectionMatrix(); pvRenderer.setSize(cw, ch, false); }
       pvCam.position.set(0, 1.72, 5.55); pvCam.lookAt(0, 1.08, 0);
     } else {
-      const mapKey = { soldier:'char_hero', ranger:'char_ranger', robert:'char_robert', yuki:'char_yuki' }[code] || 'char_hero';
-      if(code === 'yuki' && !charTemplates.has('char_yuki')){
-        try{ const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb'); charTemplates.set('char_yuki', gltf); }catch(_e){}
+      const mapKey = { soldier:'char_hero', ranger:'char_ranger', robert:'char_robert', yuki:'char_yuki' }[code] || ('char_' + code);
+      const rosterRec = (window.__charModels || []).find(x => x.code === code);
+      const dynUrl = rosterRec && rosterRec.model_asset && !String(rosterRec.model_asset).startsWith('script:') ? rosterRec.model_asset : null;
+      const curSpec = CHARACTERS.find(x => x.key === mapKey);
+      const needLoad = dynUrl && (!charTemplates.has(mapKey) || (curSpec && curSpec.url !== dynUrl));
+      if(needLoad){
+        try{
+          const gltf = await loader.loadAsync(dynUrl);
+          charTemplates.set(mapKey, gltf);
+          if(curSpec) curSpec.url = dynUrl;
+        }catch(_e){}
       }
       if(charTemplates.has(mapKey)){
-        const ch = makeCharacter(mapKey, code === 'yuki' ? 1.68 : 1.72, false);
+        const targetH = (rosterRec && Number(rosterRec.height_m)) || (code === 'yuki' ? 1.68 : 1.72);
+        const ch = makeCharacter(mapKey, targetH, false);
         obj = ch.holder;
         obj.userData._pvChar = ch;
         if(ch.play) ch.play(pvAct === 'Attack' ? (ch.actions.Attack ? 'Attack' : 'Idle') : (ch.actions[pvAct] ? pvAct : 'Idle'), 0.1);
@@ -12427,7 +12463,7 @@ window.__roadNetwork = (function(){
     return out;
   }
 
-  // R47: 复用已验证的高架连续截面放样 + C1 弧弯 + 落地路口倒角 + 跨河实心桥，按材质合并以保持极低 DrawCall
+  // R48 收口：直接复用 /shared/world-core.js 的 buildCanonicalRoadNetwork 单一真源，删除游戏本体内嵌重复实现
   function buildMergedRoadMesh(segList){
     if(!segList || !segList.length) return;
     if(roadGroup){
@@ -12437,253 +12473,31 @@ window.__roadNetwork = (function(){
     }
     roadMesh = null; dashMesh = null;
     elevatedCount = 0; arcsCount = 0; piersCount = 0; mergedDrawCalls = 0;
-
     const groups = new Map();
     const normGeo = (geo) => {
       const g = geo.index ? geo.toNonIndexed() : geo;
       if(!g.attributes.normal) g.computeVertexNormals();
       if(!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      for(const k of Object.keys(g.attributes)) if(k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
       return g;
     };
-    const pushGeo = (key, color, geo, x, y, z) => {
-      const g = normGeo(geo);
-      if(x || y || z) g.translate(x, y, z);
+    const pushGeo = (key, color, geo, x, y, z, ry = 0, pitch = 0) => {
+      const gg = normGeo(geo);
+      if(pitch) gg.rotateZ(pitch);
+      if(ry) gg.rotateY(ry);
+      if(x || y || z) gg.translate(x, y, z);
       if(!groups.has(key)) groups.set(key, { color, geos: [] });
-      groups.get(key).geos.push(g);
+      groups.get(key).geos.push(gg);
     };
-    const pushGeoR = (key, color, geo, x, y, z, ry, pitch = 0) => {
-      if(pitch) geo.rotateZ(pitch);
-      if(ry) geo.rotateY(ry);
-      pushGeo(key, color, geo, x, y, z);
-    };
-    const loftQuad = (key, color, frames, profFn, cap0 = true, cap1 = true) => {
-      if(frames.length < 2) return;
-      const pos = [], rings = frames.map(f => profFn(f).map(([u, v]) => [f.x + f.nx * u, f.y + v, f.z + f.nz * u]));
-      const K = rings[0].length;
-      const tri = (a, b, c) => { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
-      for(let i = 0; i < rings.length - 1; i++){
-        for(let j = 0; j < K; j++){
-          const j2 = (j + 1) % K;
-          tri(rings[i][j], rings[i+1][j], rings[i+1][j2]);
-          tri(rings[i][j], rings[i+1][j2], rings[i][j2]);
-        }
-      }
-      if(cap0 && K >= 3) for(let j = 1; j < K - 1; j++) tri(rings[0][0], rings[0][j], rings[0][j+1]);
-      if(cap1 && K >= 3){ const R = rings[rings.length - 1]; for(let j = 1; j < K - 1; j++) tri(R[0], R[j+1], R[j]); }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      g.computeVertexNormals();
-      pushGeo(key, color, g, 0, 0, 0);
-    };
-    const emitElevatedFrames = (frames, cap0 = true, cap1 = true) => {
-      loftQuad('asphalt', 0x34383c, frames, f => [[-f.w/2, -f.dH], [f.w/2, -f.dH], [f.w/2, 0], [-f.w/2, 0]], cap0, cap1);
-      for(const sg of [-1, 1]){
-        let run = [];
-        const flush = () => {
-          if(run.length >= 2){
-            loftQuad('parapet', 0xb9bec4, run, f => { const h = 0.55 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.125,0],[c+0.125,0],[c+0.125,h],[c-0.125,h]]; }, true, true);
-            loftQuad('rail', 0x8a949c, run, f => { const h = 0.55 * f.pS, rh = 0.12 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.075,h+0.01],[c+0.075,h+0.01],[c+0.075,h+0.01+rh],[c-0.075,h+0.01+rh]]; }, true, true);
-          }
-          run = [];
-        };
-        for(const f of frames){ if(f.pS > 0.02) run.push(f); else flush(); }
-        flush();
-      }
-      let acc = 0;
-      for(let i = 0; i < frames.length - 1; i++){
-        const A = frames[i], B = frames[i+1], dx = B.x - A.x, dz = B.z - A.z, hl = Math.hypot(dx, dz);
-        if(hl < 1e-3) continue;
-        const prev = acc; acc += hl; const step = 6;
-        for(let d = Math.ceil(prev / step) * step - prev; d < hl; d += step){
-          const t = d / hl, x = A.x + dx * t, z = A.z + dz * t, y = A.y + (B.y - A.y) * t + 0.03;
-          pushGeoR('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.2), x, y, z, -Math.atan2(dz, dx), Math.atan2(B.y - A.y, hl));
-        }
-      }
-    };
-
-    const groundRoads = segList.filter(r => !(r.y1 > 0.05 || r.y2 > 0.05));
-    const landingFlat = (r, endIdx) => {
-      const x0 = endIdx === 1 ? r.x1 : r.x2, z0 = endIdx === 1 ? r.z1 : r.z2;
-      const x1 = endIdx === 1 ? r.x2 : r.x1, z1 = endIdx === 1 ? r.z2 : r.z1;
-      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, w = r.width;
-      let flat = 0; const fillets = [];
-      for(const g of groundRoads){
-        const gl = Math.hypot(g.x2 - g.x1, g.z2 - g.z1); if(gl < 0.1) continue;
-        const gux = (g.x2 - g.x1) / gl, guz = (g.z2 - g.z1) / gl;
-        if(Math.abs(ux * gux + uz * guz) > 0.35) continue;
-        const gnx = -guz, gnz = gux, d0 = (x0 - g.x1) * gnx + (z0 - g.z1) * gnz, dn = ux * gnx + uz * gnz;
-        if(Math.abs(dn) < 0.5) continue;
-        const sInt = -d0 / dn; if(sInt < -g.width / 2 - 2 || sInt > 18) continue;
-        const ix = x0 + ux * sInt, iz = z0 + uz * sInt, proj = (ix - g.x1) * gux + (iz - g.z1) * guz;
-        if(proj < -w / 2 - 2 || proj > gl + w / 2 + 2) continue;
-        const edge = sInt + g.width / 2 + 1.2; if(edge > flat) flat = edge;
-        fillets.push({ ix, iz, ux, uz, gux, guz, w, gw: g.width });
-      }
-      return { flat: Math.min(flat, L * 0.25), fillets };
-    };
-
-    const trim = new Map(), arcs = [], ends = new Map(), rampPlan = new Map();
-    for(const r of segList){
-      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
-      for(const e of [1, 2]){
-        const k = (e === 1 ? r.x1_mm : r.x2_mm) + ',' + (e === 1 ? r.z1_mm : r.z2_mm);
-        if(!ends.has(k)) ends.set(k, []);
-        ends.get(k).push({ r, e });
-      }
-    }
-    for(const list of ends.values()){
-      if(list.length !== 2) continue;
-      const [a, b] = list;
-      const corner = [(a.e === 1 ? a.r.x1 : a.r.x2), (a.e === 1 ? a.r.z1 : a.r.z2)];
-      const dir = o => {
-        const dx = (o.e === 1 ? o.r.x2 : o.r.x1) - corner[0], dz = (o.e === 1 ? o.r.z2 : o.r.z1) - corner[1], l = Math.hypot(dx, dz);
-        return [dx / l, dz / l, l];
-      };
-      const u = dir(a), v = dir(b);
-      if(u[0] * v[0] + u[1] * v[1] < -0.7) continue;
-      const R = Math.min(18, u[2] * 0.35, v[2] * 0.35);
-      for(const o of [a, b]){ if(!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]); trim.get(o.r.id)[o.e - 1] = R; }
-      const p0 = [corner[0] + u[0] * R, corner[1] + u[1] * R], p1 = [corner[0] + v[0] * R, corner[1] + v[1] * R];
-      let arcLen = 0, prev = p0;
-      for(let i = 1; i <= 24; i++){
-        const t = i / 24, q = 1 - t;
-        const nx = q*q*p0[0] + 2*q*t*corner[0] + t*t*p1[0], nz = q*q*p0[1] + 2*q*t*corner[1] + t*t*p1[1];
-        arcLen += Math.hypot(nx - prev[0], nz - prev[1]); prev = [nx, nz];
-      }
-      arcs.push({ a, b, p0, c: corner, p1, arcLen, w0: a.r.width, w1: b.r.width, deckH: Math.max(a.r.deckH || 1.2, b.r.deckH || 1.2) });
-    }
-    arcsCount = arcs.length;
-
-    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
-    for(const r of segList){
-      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
-      const L0 = r.len, tr = trim.get(r.id) || [0, 0];
-      let ext1 = 0, ext2 = 0;
-      for(const a of arcs){
-        if(a.a.r.id === r.id){ if(a.a.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
-        if(a.b.r.id === r.id){ if(a.b.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
-      }
-      const lf1 = r.y1 <= 0.05 ? landingFlat(r, 1) : { flat: 0, fillets: [] };
-      const lf2 = r.y2 <= 0.05 ? landingFlat(r, 2) : { flat: 0, fillets: [] };
-      const sA = tr[0] + lf1.flat, sB = L0 - tr[1] - lf2.flat;
-      const evalY = s => {
-        if(Math.abs(r.y2 - r.y1) < 0.05) return r.y1;
-        if(r.y1 < r.y2){ const tot = Math.max(1, (sB - sA) + ext2); return r.y1 + (r.y2 - r.y1) * sm((s - sA) / tot); }
-        const tot = Math.max(1, (sB - sA) + ext1); return r.y2 + (r.y1 - r.y2) * sm((sB - s) / tot);
-      };
-      rampPlan.set(r.id, { L0, tr, y1: r.y1, y2: r.y2, sA, sB, ext1, ext2, lf1, lf2, evalY, deckH: Math.max(r.deckH || 0, 0.6) });
-    }
-
-    for(const r of segList){
-      const L0 = r.len; if(L0 < 0.001) continue;
-      const ux = (r.x2 - r.x1) / L0, uz = (r.z2 - r.z1) / L0, tr = trim.get(r.id);
-      const s0 = tr ? tr[0] : 0, s1 = tr ? L0 - tr[1] : L0;
-      const x1 = r.x1 + ux * s0, z1 = r.z1 + uz * s0, x2 = r.x1 + ux * s1, z2 = r.z1 + uz * s1;
-      const len = Math.hypot(x2 - x1, z2 - z1); if(len < 0.001) continue;
-      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = -Math.atan2(z2 - z1, x2 - x1);
-      const px = -uz, pz = ux, core = r.kind === 'core', yo = Math.abs(x2 - x1) < 0.01 ? 0.01 : 0;
-      const elev = r.y1 > 0.05 || r.y2 > 0.05;
-      if(elev){
-        elevatedCount++;
-        const rp = rampPlan.get(r.id), isSlope = Math.abs(r.y2 - r.y1) >= 0.05, N = isSlope ? Math.max(12, Math.ceil(len / 2.5)) : 2;
-        const frames = [];
-        for(let i = 0; i <= N; i++){
-          const s = s0 + (s1 - s0) * i / N, yy = rp.evalY(s), dH = 0.08 + (rp.deckH - 0.08) * sm(yy / 1.4);
-          const pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
-          frames.push({ x: r.x1 + ux * s, y: yy + 0.10, z: r.z1 + uz * s, nx: px, nz: pz, w: r.width, dH, pS });
-        }
-        emitElevatedFrames(frames, !(tr && tr[0] > 0), !(tr && tr[1] > 0));
-        for(const fl of [...rp.lf1.fillets, ...rp.lf2.fillets]){
-          const fy = 0.19, rad = 2.8, iry = -Math.atan2(fl.uz, fl.ux);
-          pushGeoR('asphalt', 0x34383c, new THREE.BoxGeometry(fl.gw + 2.6, 0.04, fl.w + 2.6), fl.ix, fy - 0.02, fl.iz, iry);
-          for(const s1g of [-1, 1]){
-            const ox = fl.ix + fl.gux * s1g * (fl.w/2 + rad) + fl.ux * (fl.gw/2 + rad);
-            const oz = fl.iz + fl.guz * s1g * (fl.w/2 + rad) + fl.uz * (fl.gw/2 + rad);
-            const vx = -fl.gux * s1g, vz = -fl.guz * s1g, wx = -fl.ux, wz = -fl.uz;
-            const pts = [], seg = 6;
-            for(let k = 0; k <= seg; k++){ const a = k / seg * Math.PI / 2; pts.push([ox + (vx*Math.cos(a) + wx*Math.sin(a))*rad, oz + (vz*Math.cos(a) + wz*Math.sin(a))*rad]); }
-            const cx0 = ox + (vx + wx)*rad, cz0 = oz + (vz + wz)*rad, fpos = [];
-            for(let k = 0; k < seg; k++){ const A = pts[k], B = pts[k+1]; fpos.push(cx0,fy,cz0, A[0],fy,A[1], B[0],fy,B[1], cx0,fy,cz0, B[0],fy,B[1], A[0],fy,A[1]); }
-            const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
-            fg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(fpos.length / 3 * 2), 2)); fg.computeVertexNormals();
-            pushGeo('asphalt', 0x34383c, fg, 0, 0, 0);
-          }
-        }
-        if(r.pierSp > 0){
-          for(let t = Math.max(r.pierSp, 6); t < len - 2; t += Math.max(r.pierSp, 6)){
-            const s = s0 + t, yy = rp.evalY(s), under = yy + 0.10 - rp.deckH;
-            if(under < 1.2) continue;
-            const bx = r.x1 + ux * s, bz = r.z1 + uz * s; piersCount++;
-            for(const sg of [-1, 1]){
-              pushGeo('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), bx + px * sg * (r.width/2 - 1.1), (under - 1)/2, bz + pz * sg * (r.width/2 - 1.1));
-              pushGeoR('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), bx + px * sg * (r.width/2 - 1.1), 0.1, bz + pz * sg * (r.width/2 - 1.1), ry);
-            }
-            pushGeoR('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, r.width - 0.6), bx, under - 0.5, bz, ry);
-          }
-        }
-      } else if(r.kind === 'bridge'){
-        pushGeoR('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.12, r.width), cx, 0.08 + yo, cz, ry);
-        pushGeoR('pier', 0x9aa0a6, new THREE.BoxGeometry(len + 0.6, 0.52, r.width + 2.4), cx, -0.22, cz, ry);
-        for(const sg of [-1, 1]){
-          pushGeoR('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
-          pushGeoR('parapet', 0xb9bec4, new THREE.BoxGeometry(len, 0.34, 0.22), cx + px*sg*(r.width/2 + 1.06), 0.36 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
-          pushGeoR('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.09, 0.12), cx + px*sg*(r.width/2 + 1.06), 0.88 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
-          for(let pt = 0.6; pt <= len - 0.5; pt += 2.6){
-            pushGeoR('rail', 0x8a949c, new THREE.BoxGeometry(0.11, 0.44, 0.11), x1 + ux*pt + px*sg*(r.width/2 + 1.06), 0.68 + yo, z1 + uz*pt + pz*sg*(r.width/2 + 1.06), ry);
-          }
-        }
-        for(const endT of [0.4, len - 0.4]) pushGeoR('pier', 0x8a9096, new THREE.BoxGeometry(1.2, 0.9, r.width + 2.8), x1 + ux*endT, -0.45, z1 + uz*endT, ry);
-        for(let t = 5; t < len; t += 10) pushGeoR('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.18 + yo, z1 + uz*t, ry);
-      } else {
-        pushGeoR('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
-        if(r.kind !== 'quay'){
-          for(const sg of [-1, 1]) pushGeoR('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
-        }
-        const step = core ? 5 : 10;
-        for(let t = step / 2; t < len; t += step) pushGeoR('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.14 + yo, z1 + uz*t, ry);
-      }
-    }
-
-    for(const a of arcs){
-      const N = 24, rpA = rampPlan.get(a.a.r.id), rpB = rampPlan.get(a.b.r.id);
-      const aIsSlope = Math.abs(rpA.y2 - rpA.y1) >= 0.05, bIsSlope = Math.abs(rpB.y2 - rpB.y1) >= 0.05;
-      const arcY = t => {
-        const d = t * a.arcLen;
-        if(aIsSlope && !bIsSlope){ const s = a.a.e === 2 ? rpA.L0 - rpA.tr[1] + d : rpA.tr[0] - d; return rpA.evalY(s); }
-        if(bIsSlope && !aIsSlope){ const s = a.b.e === 1 ? rpB.tr[0] - (a.arcLen - d) : rpB.L0 - rpB.tr[1] + (a.arcLen - d); return rpB.evalY(s); }
-        const y0 = rpA.evalY(a.a.e === 1 ? rpA.tr[0] : rpA.L0 - rpA.tr[1]);
-        const y1 = rpB.evalY(a.b.e === 1 ? rpB.tr[0] : rpB.L0 - rpB.tr[1]);
-        return y0 + (y1 - y0) * sm(t);
-      };
-      const frames = [];
-      for(let i = 0; i <= N; i++){
-        const t = i / N, q = 1 - t;
-        const x = q*q*a.p0[0] + 2*q*t*a.c[0] + t*t*a.p1[0], z = q*q*a.p0[1] + 2*q*t*a.c[1] + t*t*a.p1[1];
-        const tx = 2*q*(a.c[0] - a.p0[0]) + 2*t*(a.p1[0] - a.c[0]), tz = 2*q*(a.c[1] - a.p0[1]) + 2*t*(a.p1[1] - a.c[1]);
-        const tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
-        const yy = arcY(t), w = a.w0 + (a.w1 - a.w0) * t, dH = 0.08 + (a.deckH - 0.08) * sm(yy / 1.4), pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
-        frames.push({ x, y: yy + 0.10, z, nx, nz, w, dH, pS });
-      }
-      emitElevatedFrames(frames, false, false);
-      const M = frames[N >> 1], under = M.y - a.deckH;
-      if(under >= 1.2){
-        piersCount++;
-        const ry = -Math.atan2(frames[(N >> 1) + 1].z - frames[(N >> 1) - 1].z, frames[(N >> 1) + 1].x - frames[(N >> 1) - 1].x);
-        for(const sg of [-1, 1]){
-          pushGeo('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), M.x + M.nx*sg*(M.w/2 - 1.1), (under - 1)/2, M.z + M.nz*sg*(M.w/2 - 1.1));
-          pushGeoR('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), M.x + M.nx*sg*(M.w/2 - 1.1), 0.1, M.z + M.nz*sg*(M.w/2 - 1.1), ry);
-        }
-        pushGeoR('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, M.w - 0.6), M.x, under - 0.5, M.z, ry);
-      }
-    }
-
+    const stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 };
+    buildCanonicalRoadNetwork({ THREE, roads: segList, pushGeo, stats });
+    elevatedCount = stats.elevated; arcsCount = stats.arcs; piersCount = stats.piers;
     roadGroup = new THREE.Group();
     roadGroup.name = 'BackendCanonicalRoadNetwork';
     for(const [key, { color, geos }] of groups.entries()){
       if(!geos.length) continue;
       const merged = BufferGeometryUtils.mergeGeometries(geos, false);
-      geos.forEach(g => g.dispose());
+      geos.forEach(gg => gg.dispose());
       if(!merged) continue;
       const mat = key === 'dash'
         ? new THREE.MeshBasicMaterial({ color })
@@ -13039,7 +12853,6 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
     if(txt) txt.textContent = `后台预加载已完成（缓存命中 ${st.cacheHits} 项 · 进入即全场景就绪）`;
   }catch(_e){ st.phase = 'ready_partial'; st.pct = 100; st.ready = true; }
 })();
-
 
 // ===== 跟随宠物 5只 pet_001/009/010/012/013：后端动态加载，后端换模型刷新自动跟 =====
 (async()=>{

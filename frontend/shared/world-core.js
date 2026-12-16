@@ -610,243 +610,8 @@ export class CanonicalBackendMap {
 
     box('earth', 0xb8bcb9, 1040, 0.1, 740, 0, -0.22, 0);
 
-    // 道路建造与 game 本体 buildMergedRoadMesh 同一份逻辑(R47 高架连续截面放样+C1弧弯+落地倒角+跨河实心桥), 不再各维护一份
-    const segList = [];
-    for (const r of roads) {
-      const x1 = r.x1_mm / 1000, z1 = r.z1_mm / 1000, x2 = r.x2_mm / 1000, z2 = r.z2_mm / 1000;
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      if (len < 0.5) continue;
-      const seg = { id: r.id, kind: String(r.kind || 'core'), x1_mm: r.x1_mm, z1_mm: r.z1_mm, x2_mm: r.x2_mm, z2_mm: r.z2_mm,
-        x1, z1, x2, z2, y1: (r.y1_mm || 0) / 1000, y2: (r.y2_mm || 0) / 1000,
-        deckH: (r.deck_h_mm || 0) / 1000, pierSp: (r.pier_spacing_mm || 0) / 1000,
-        width: Math.max(2.0, (r.width_mm || 7500) / 1000), len };
-      const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
-      if (!(seg.kind === 'bridge' || seg.y1 > 0.05 || seg.y2 > 0.05) && minX >= 134.5 && maxX <= 154.5) continue;
-      segList.push(seg);
-    }
-    const push = (key, color, geo, x, y, z, ry = 0, pitch = 0) => this._pushGeo(key, color, geo, x, y, z, ry, pitch);
-    const loftQuad = (key, color, frames, profFn, cap0 = true, cap1 = true) => {
-      if(frames.length < 2) return;
-      const pos = [], rings = frames.map(f => profFn(f).map(([u, v]) => [f.x + f.nx * u, f.y + v, f.z + f.nz * u]));
-      const K = rings[0].length;
-      const tri = (a, b, c) => { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
-      for(let i = 0; i < rings.length - 1; i++){
-        for(let j = 0; j < K; j++){
-          const j2 = (j + 1) % K;
-          tri(rings[i][j], rings[i+1][j], rings[i+1][j2]);
-          tri(rings[i][j], rings[i+1][j2], rings[i][j2]);
-        }
-      }
-      if(cap0 && K >= 3) for(let j = 1; j < K - 1; j++) tri(rings[0][0], rings[0][j], rings[0][j+1]);
-      if(cap1 && K >= 3){ const R = rings[rings.length - 1]; for(let j = 1; j < K - 1; j++) tri(R[0], R[j+1], R[j]); }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      g.computeVertexNormals();
-      push(key, color, g, 0, 0, 0);
-    };
-    const emitElevatedFrames = (frames, cap0 = true, cap1 = true) => {
-      loftQuad('asphalt', 0x34383c, frames, f => [[-f.w/2, -f.dH], [f.w/2, -f.dH], [f.w/2, 0], [-f.w/2, 0]], cap0, cap1);
-      for(const sg of [-1, 1]){
-        let run = [];
-        const flush = () => {
-          if(run.length >= 2){
-            loftQuad('parapet', 0xb9bec4, run, f => { const h = 0.55 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.125,0],[c+0.125,0],[c+0.125,h],[c-0.125,h]]; }, true, true);
-            loftQuad('rail', 0x8a949c, run, f => { const h = 0.55 * f.pS, rh = 0.12 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.075,h+0.01],[c+0.075,h+0.01],[c+0.075,h+0.01+rh],[c-0.075,h+0.01+rh]]; }, true, true);
-          }
-          run = [];
-        };
-        for(const f of frames){ if(f.pS > 0.02) run.push(f); else flush(); }
-        flush();
-      }
-      let acc = 0;
-      for(let i = 0; i < frames.length - 1; i++){
-        const A = frames[i], B = frames[i+1], dx = B.x - A.x, dz = B.z - A.z, hl = Math.hypot(dx, dz);
-        if(hl < 1e-3) continue;
-        const prev = acc; acc += hl; const step = 6;
-        for(let d = Math.ceil(prev / step) * step - prev; d < hl; d += step){
-          const t = d / hl, x = A.x + dx * t, z = A.z + dz * t, y = A.y + (B.y - A.y) * t + 0.03;
-          push('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.2), x, y, z, -Math.atan2(dz, dx), Math.atan2(B.y - A.y, hl));
-        }
-      }
-    };
-
-    const groundRoads = segList.filter(r => !(r.y1 > 0.05 || r.y2 > 0.05));
-    const landingFlat = (r, endIdx) => {
-      const x0 = endIdx === 1 ? r.x1 : r.x2, z0 = endIdx === 1 ? r.z1 : r.z2;
-      const x1 = endIdx === 1 ? r.x2 : r.x1, z1 = endIdx === 1 ? r.z2 : r.z1;
-      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, w = r.width;
-      let flat = 0; const fillets = [];
-      for(const g of groundRoads){
-        const gl = Math.hypot(g.x2 - g.x1, g.z2 - g.z1); if(gl < 0.1) continue;
-        const gux = (g.x2 - g.x1) / gl, guz = (g.z2 - g.z1) / gl;
-        if(Math.abs(ux * gux + uz * guz) > 0.35) continue;
-        const gnx = -guz, gnz = gux, d0 = (x0 - g.x1) * gnx + (z0 - g.z1) * gnz, dn = ux * gnx + uz * gnz;
-        if(Math.abs(dn) < 0.5) continue;
-        const sInt = -d0 / dn; if(sInt < -g.width / 2 - 2 || sInt > 18) continue;
-        const ix = x0 + ux * sInt, iz = z0 + uz * sInt, proj = (ix - g.x1) * gux + (iz - g.z1) * guz;
-        if(proj < -w / 2 - 2 || proj > gl + w / 2 + 2) continue;
-        const edge = sInt + g.width / 2 + 1.2; if(edge > flat) flat = edge;
-        fillets.push({ ix, iz, ux, uz, gux, guz, w, gw: g.width });
-      }
-      return { flat: Math.min(flat, L * 0.25), fillets };
-    };
-
-    const trim = new Map(), arcs = [], ends = new Map(), rampPlan = new Map();
-    for(const r of segList){
-      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
-      for(const e of [1, 2]){
-        const k = (e === 1 ? r.x1_mm : r.x2_mm) + ',' + (e === 1 ? r.z1_mm : r.z2_mm);
-        if(!ends.has(k)) ends.set(k, []);
-        ends.get(k).push({ r, e });
-      }
-    }
-    for(const list of ends.values()){
-      if(list.length !== 2) continue;
-      const [a, b] = list;
-      const corner = [(a.e === 1 ? a.r.x1 : a.r.x2), (a.e === 1 ? a.r.z1 : a.r.z2)];
-      const dir = o => {
-        const dx = (o.e === 1 ? o.r.x2 : o.r.x1) - corner[0], dz = (o.e === 1 ? o.r.z2 : o.r.z1) - corner[1], l = Math.hypot(dx, dz);
-        return [dx / l, dz / l, l];
-      };
-      const u = dir(a), v = dir(b);
-      if(u[0] * v[0] + u[1] * v[1] < -0.7) continue;
-      const R = Math.min(18, u[2] * 0.35, v[2] * 0.35);
-      for(const o of [a, b]){ if(!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]); trim.get(o.r.id)[o.e - 1] = R; }
-      const p0 = [corner[0] + u[0] * R, corner[1] + u[1] * R], p1 = [corner[0] + v[0] * R, corner[1] + v[1] * R];
-      let arcLen = 0, prev = p0;
-      for(let i = 1; i <= 24; i++){
-        const t = i / 24, q = 1 - t;
-        const nx = q*q*p0[0] + 2*q*t*corner[0] + t*t*p1[0], nz = q*q*p0[1] + 2*q*t*corner[1] + t*t*p1[1];
-        arcLen += Math.hypot(nx - prev[0], nz - prev[1]); prev = [nx, nz];
-      }
-      arcs.push({ a, b, p0, c: corner, p1, arcLen, w0: a.r.width, w1: b.r.width, deckH: Math.max(a.r.deckH || 1.2, b.r.deckH || 1.2) });
-    }
-    this.arcs = arcs; this.stats.arcs = arcs.length;
-
-    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
-    for(const r of segList){
-      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
-      const L0 = r.len, tr = trim.get(r.id) || [0, 0];
-      let ext1 = 0, ext2 = 0;
-      for(const a of arcs){
-        if(a.a.r.id === r.id){ if(a.a.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
-        if(a.b.r.id === r.id){ if(a.b.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
-      }
-      const lf1 = r.y1 <= 0.05 ? landingFlat(r, 1) : { flat: 0, fillets: [] };
-      const lf2 = r.y2 <= 0.05 ? landingFlat(r, 2) : { flat: 0, fillets: [] };
-      const sA = tr[0] + lf1.flat, sB = L0 - tr[1] - lf2.flat;
-      const evalY = s => {
-        if(Math.abs(r.y2 - r.y1) < 0.05) return r.y1;
-        if(r.y1 < r.y2){ const tot = Math.max(1, (sB - sA) + ext2); return r.y1 + (r.y2 - r.y1) * sm((s - sA) / tot); }
-        const tot = Math.max(1, (sB - sA) + ext1); return r.y2 + (r.y1 - r.y2) * sm((sB - s) / tot);
-      };
-      rampPlan.set(r.id, { L0, tr, y1: r.y1, y2: r.y2, sA, sB, ext1, ext2, lf1, lf2, evalY, deckH: Math.max(r.deckH || 0, 0.6) });
-    }
-
-    for(const r of segList){
-      const L0 = r.len; if(L0 < 0.001) continue;
-      const ux = (r.x2 - r.x1) / L0, uz = (r.z2 - r.z1) / L0, tr = trim.get(r.id);
-      const s0 = tr ? tr[0] : 0, s1 = tr ? L0 - tr[1] : L0;
-      const x1 = r.x1 + ux * s0, z1 = r.z1 + uz * s0, x2 = r.x1 + ux * s1, z2 = r.z1 + uz * s1;
-      const len = Math.hypot(x2 - x1, z2 - z1); if(len < 0.001) continue;
-      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = -Math.atan2(z2 - z1, x2 - x1);
-      const px = -uz, pz = ux, core = r.kind === 'core', yo = Math.abs(x2 - x1) < 0.01 ? 0.01 : 0;
-      const elev = r.y1 > 0.05 || r.y2 > 0.05;
-      if(elev){
-        this.stats.elevated++;
-        const rp = rampPlan.get(r.id), isSlope = Math.abs(r.y2 - r.y1) >= 0.05, N = isSlope ? Math.max(12, Math.ceil(len / 2.5)) : 2;
-        const frames = [];
-        for(let i = 0; i <= N; i++){
-          const s = s0 + (s1 - s0) * i / N, yy = rp.evalY(s), dH = 0.08 + (rp.deckH - 0.08) * sm(yy / 1.4);
-          const pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
-          frames.push({ x: r.x1 + ux * s, y: yy + 0.10, z: r.z1 + uz * s, nx: px, nz: pz, w: r.width, dH, pS });
-        }
-        emitElevatedFrames(frames, !(tr && tr[0] > 0), !(tr && tr[1] > 0));
-        for(const fl of [...rp.lf1.fillets, ...rp.lf2.fillets]){
-          const fy = 0.19, rad = 2.8, iry = -Math.atan2(fl.uz, fl.ux);
-          push('asphalt', 0x34383c, new THREE.BoxGeometry(fl.gw + 2.6, 0.04, fl.w + 2.6), fl.ix, fy - 0.02, fl.iz, iry);
-          for(const s1g of [-1, 1]){
-            const ox = fl.ix + fl.gux * s1g * (fl.w/2 + rad) + fl.ux * (fl.gw/2 + rad);
-            const oz = fl.iz + fl.guz * s1g * (fl.w/2 + rad) + fl.uz * (fl.gw/2 + rad);
-            const vx = -fl.gux * s1g, vz = -fl.guz * s1g, wx = -fl.ux, wz = -fl.uz;
-            const pts = [], seg = 6;
-            for(let k = 0; k <= seg; k++){ const a = k / seg * Math.PI / 2; pts.push([ox + (vx*Math.cos(a) + wx*Math.sin(a))*rad, oz + (vz*Math.cos(a) + wz*Math.sin(a))*rad]); }
-            const cx0 = ox + (vx + wx)*rad, cz0 = oz + (vz + wz)*rad, fpos = [];
-            for(let k = 0; k < seg; k++){ const A = pts[k], B = pts[k+1]; fpos.push(cx0,fy,cz0, A[0],fy,A[1], B[0],fy,B[1], cx0,fy,cz0, B[0],fy,B[1], A[0],fy,A[1]); }
-            const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
-            fg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(fpos.length / 3 * 2), 2)); fg.computeVertexNormals();
-            push('asphalt', 0x34383c, fg, 0, 0, 0);
-          }
-        }
-        if(r.pierSp > 0){
-          for(let t = Math.max(r.pierSp, 6); t < len - 2; t += Math.max(r.pierSp, 6)){
-            const s = s0 + t, yy = rp.evalY(s), under = yy + 0.10 - rp.deckH;
-            if(under < 1.2) continue;
-            const bx = r.x1 + ux * s, bz = r.z1 + uz * s; this.stats.piers++; this.stats.pierColumns += 2;
-            for(const sg of [-1, 1]){
-              push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), bx + px * sg * (r.width/2 - 1.1), (under - 1)/2, bz + pz * sg * (r.width/2 - 1.1));
-              push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), bx + px * sg * (r.width/2 - 1.1), 0.1, bz + pz * sg * (r.width/2 - 1.1), ry);
-            }
-            push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, r.width - 0.6), bx, under - 0.5, bz, ry);
-          }
-        }
-      } else if(r.kind === 'bridge'){
-        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.12, r.width), cx, 0.08 + yo, cz, ry);
-        push('pier', 0x9aa0a6, new THREE.BoxGeometry(len + 0.6, 0.52, r.width + 2.4), cx, -0.22, cz, ry);
-        for(const sg of [-1, 1]){
-          push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
-          push('parapet', 0xb9bec4, new THREE.BoxGeometry(len, 0.34, 0.22), cx + px*sg*(r.width/2 + 1.06), 0.36 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
-          push('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.09, 0.12), cx + px*sg*(r.width/2 + 1.06), 0.88 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
-          for(let pt = 0.6; pt <= len - 0.5; pt += 2.6){
-            push('rail', 0x8a949c, new THREE.BoxGeometry(0.11, 0.44, 0.11), x1 + ux*pt + px*sg*(r.width/2 + 1.06), 0.68 + yo, z1 + uz*pt + pz*sg*(r.width/2 + 1.06), ry);
-          }
-        }
-        for(const endT of [0.4, len - 0.4]) push('pier', 0x8a9096, new THREE.BoxGeometry(1.2, 0.9, r.width + 2.8), x1 + ux*endT, -0.45, z1 + uz*endT, ry);
-        for(let t = 5; t < len; t += 10) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.18 + yo, z1 + uz*t, ry);
-      } else {
-        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
-        if(r.kind !== 'quay'){
-          for(const sg of [-1, 1]) push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
-        }
-        const step = core ? 5 : 10;
-        for(let t = step / 2; t < len; t += step) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.14 + yo, z1 + uz*t, ry);
-      }
-    }
-
-    for(const a of arcs){
-      const N = 24, rpA = rampPlan.get(a.a.r.id), rpB = rampPlan.get(a.b.r.id);
-      const aIsSlope = Math.abs(rpA.y2 - rpA.y1) >= 0.05, bIsSlope = Math.abs(rpB.y2 - rpB.y1) >= 0.05;
-      const arcY = t => {
-        const d = t * a.arcLen;
-        if(aIsSlope && !bIsSlope){ const s = a.a.e === 2 ? rpA.L0 - rpA.tr[1] + d : rpA.tr[0] - d; return rpA.evalY(s); }
-        if(bIsSlope && !aIsSlope){ const s = a.b.e === 1 ? rpB.tr[0] - (a.arcLen - d) : rpB.L0 - rpB.tr[1] + (a.arcLen - d); return rpB.evalY(s); }
-        const y0 = rpA.evalY(a.a.e === 1 ? rpA.tr[0] : rpA.L0 - rpA.tr[1]);
-        const y1 = rpB.evalY(a.b.e === 1 ? rpB.tr[0] : rpB.L0 - rpB.tr[1]);
-        return y0 + (y1 - y0) * sm(t);
-      };
-      const frames = [];
-      for(let i = 0; i <= N; i++){
-        const t = i / N, q = 1 - t;
-        const x = q*q*a.p0[0] + 2*q*t*a.c[0] + t*t*a.p1[0], z = q*q*a.p0[1] + 2*q*t*a.c[1] + t*t*a.p1[1];
-        const tx = 2*q*(a.c[0] - a.p0[0]) + 2*t*(a.p1[0] - a.c[0]), tz = 2*q*(a.c[1] - a.p0[1]) + 2*t*(a.p1[1] - a.c[1]);
-        const tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
-        const yy = arcY(t), w = a.w0 + (a.w1 - a.w0) * t, dH = 0.08 + (a.deckH - 0.08) * sm(yy / 1.4), pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
-        frames.push({ x, y: yy + 0.10, z, nx, nz, w, dH, pS });
-      }
-      a.w = (a.w0 + a.w1) / 2; a.arcY = arcY;
-      emitElevatedFrames(frames, false, false);
-      const M = frames[N >> 1], under = M.y - a.deckH;
-      if(under >= 1.2){
-        this.stats.piers++; this.stats.pierColumns += 2;
-        const ry = -Math.atan2(frames[(N >> 1) + 1].z - frames[(N >> 1) - 1].z, frames[(N >> 1) + 1].x - frames[(N >> 1) - 1].x);
-        for(const sg of [-1, 1]){
-          push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), M.x + M.nx*sg*(M.w/2 - 1.1), (under - 1)/2, M.z + M.nz*sg*(M.w/2 - 1.1));
-          push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), M.x + M.nx*sg*(M.w/2 - 1.1), 0.1, M.z + M.nz*sg*(M.w/2 - 1.1), ry);
-        }
-        push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, M.w - 0.6), M.x, under - 0.5, M.z, ry);
-      }
-    }
+    const _roadRes = buildCanonicalRoadNetwork({ THREE, roads, pushGeo: (key, color, geo, x, y, z, ry = 0, pitch = 0) => this._pushGeo(key, color, geo, x, y, z, ry, pitch), stats: this.stats });
+    this.arcs = _roadRes.arcs;
 
     // Water surfaces + plazas + stadium + harbor + street foliage/lamps (canonical coordinates)
     box('water', 0x5f97b8, 22, 0.08, 740, 144, -0.04, 0);
@@ -1449,3 +1214,451 @@ export class ScriptZoneManager {
     this.primarySky = null;
   }
 }
+
+
+// ============================================================================
+// Single Source of Truth: Canonical Road/Viaduct Builder + 6 Spatial Alignment
+// Rules + .jsd Procedural Model Registry (Hash-Cached)
+// ============================================================================
+export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 } }) {
+    // 道路建造与 game 本体 buildMergedRoadMesh 同一份逻辑(R47 高架连续截面放样+C1弧弯+落地倒角+跨河实心桥), 不再各维护一份
+    const segList = [];
+    for (const r of roads) {
+      const x1 = r.x1_mm / 1000, z1 = r.z1_mm / 1000, x2 = r.x2_mm / 1000, z2 = r.z2_mm / 1000;
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.5) continue;
+      const seg = { id: r.id, kind: String(r.kind || 'core'), x1_mm: r.x1_mm, z1_mm: r.z1_mm, x2_mm: r.x2_mm, z2_mm: r.z2_mm,
+        x1, z1, x2, z2, y1: (r.y1_mm || 0) / 1000, y2: (r.y2_mm || 0) / 1000,
+        deckH: (r.deck_h_mm || 0) / 1000, pierSp: (r.pier_spacing_mm || 0) / 1000,
+        width: Math.max(2.0, (r.width_mm || 7500) / 1000), len };
+      const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+      if (!(seg.kind === 'bridge' || seg.y1 > 0.05 || seg.y2 > 0.05) && minX >= 134.5 && maxX <= 154.5) continue;
+      segList.push(seg);
+    }
+    const push = (key, color, geo, x, y, z, ry = 0, pitch = 0) => pushGeo(key, color, geo, x, y, z, ry, pitch);
+    const loftQuad = (key, color, frames, profFn, cap0 = true, cap1 = true) => {
+      if(frames.length < 2) return;
+      const pos = [], rings = frames.map(f => profFn(f).map(([u, v]) => [f.x + f.nx * u, f.y + v, f.z + f.nz * u]));
+      const K = rings[0].length;
+      const tri = (a, b, c) => { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
+      for(let i = 0; i < rings.length - 1; i++){
+        for(let j = 0; j < K; j++){
+          const j2 = (j + 1) % K;
+          tri(rings[i][j], rings[i+1][j], rings[i+1][j2]);
+          tri(rings[i][j], rings[i+1][j2], rings[i][j2]);
+        }
+      }
+      if(cap0 && K >= 3) for(let j = 1; j < K - 1; j++) tri(rings[0][0], rings[0][j], rings[0][j+1]);
+      if(cap1 && K >= 3){ const R = rings[rings.length - 1]; for(let j = 1; j < K - 1; j++) tri(R[0], R[j+1], R[j]); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+      g.computeVertexNormals();
+      push(key, color, g, 0, 0, 0);
+    };
+    const emitElevatedFrames = (frames, cap0 = true, cap1 = true) => {
+      loftQuad('asphalt', 0x34383c, frames, f => [[-f.w/2, -f.dH], [f.w/2, -f.dH], [f.w/2, 0], [-f.w/2, 0]], cap0, cap1);
+      for(const sg of [-1, 1]){
+        let run = [];
+        const flush = () => {
+          if(run.length >= 2){
+            loftQuad('parapet', 0xb9bec4, run, f => { const h = 0.55 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.125,0],[c+0.125,0],[c+0.125,h],[c-0.125,h]]; }, true, true);
+            loftQuad('rail', 0x8a949c, run, f => { const h = 0.55 * f.pS, rh = 0.12 * f.pS, c = sg * (f.w/2 - 0.12); return [[c-0.075,h+0.01],[c+0.075,h+0.01],[c+0.075,h+0.01+rh],[c-0.075,h+0.01+rh]]; }, true, true);
+          }
+          run = [];
+        };
+        for(const f of frames){ if(f.pS > 0.02) run.push(f); else flush(); }
+        flush();
+      }
+      let acc = 0;
+      for(let i = 0; i < frames.length - 1; i++){
+        const A = frames[i], B = frames[i+1], dx = B.x - A.x, dz = B.z - A.z, hl = Math.hypot(dx, dz);
+        if(hl < 1e-3) continue;
+        const prev = acc; acc += hl; const step = 6;
+        for(let d = Math.ceil(prev / step) * step - prev; d < hl; d += step){
+          const t = d / hl, x = A.x + dx * t, z = A.z + dz * t, y = A.y + (B.y - A.y) * t + 0.03;
+          push('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.2), x, y, z, -Math.atan2(dz, dx), Math.atan2(B.y - A.y, hl));
+        }
+      }
+    };
+
+    const groundRoads = segList.filter(r => !(r.y1 > 0.05 || r.y2 > 0.05));
+    const landingFlat = (r, endIdx) => {
+      const x0 = endIdx === 1 ? r.x1 : r.x2, z0 = endIdx === 1 ? r.z1 : r.z2;
+      const x1 = endIdx === 1 ? r.x2 : r.x1, z1 = endIdx === 1 ? r.z2 : r.z1;
+      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, w = r.width;
+      let flat = 0; const fillets = [];
+      for(const g of groundRoads){
+        const gl = Math.hypot(g.x2 - g.x1, g.z2 - g.z1); if(gl < 0.1) continue;
+        const gux = (g.x2 - g.x1) / gl, guz = (g.z2 - g.z1) / gl;
+        if(Math.abs(ux * gux + uz * guz) > 0.35) continue;
+        const gnx = -guz, gnz = gux, d0 = (x0 - g.x1) * gnx + (z0 - g.z1) * gnz, dn = ux * gnx + uz * gnz;
+        if(Math.abs(dn) < 0.5) continue;
+        const sInt = -d0 / dn; if(sInt < -g.width / 2 - 2 || sInt > 18) continue;
+        const ix = x0 + ux * sInt, iz = z0 + uz * sInt, proj = (ix - g.x1) * gux + (iz - g.z1) * guz;
+        if(proj < -w / 2 - 2 || proj > gl + w / 2 + 2) continue;
+        const edge = sInt + g.width / 2 + 1.2; if(edge > flat) flat = edge;
+        fillets.push({ ix, iz, ux, uz, gux, guz, w, gw: g.width });
+      }
+      return { flat: Math.min(flat, L * 0.25), fillets };
+    };
+
+    const trim = new Map(), arcs = [], ends = new Map(), rampPlan = new Map();
+    for(const r of segList){
+      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
+      for(const e of [1, 2]){
+        const k = (e === 1 ? r.x1_mm : r.x2_mm) + ',' + (e === 1 ? r.z1_mm : r.z2_mm);
+        if(!ends.has(k)) ends.set(k, []);
+        ends.get(k).push({ r, e });
+      }
+    }
+    for(const list of ends.values()){
+      if(list.length !== 2) continue;
+      const [a, b] = list;
+      const corner = [(a.e === 1 ? a.r.x1 : a.r.x2), (a.e === 1 ? a.r.z1 : a.r.z2)];
+      const dir = o => {
+        const dx = (o.e === 1 ? o.r.x2 : o.r.x1) - corner[0], dz = (o.e === 1 ? o.r.z2 : o.r.z1) - corner[1], l = Math.hypot(dx, dz);
+        return [dx / l, dz / l, l];
+      };
+      const u = dir(a), v = dir(b);
+      if(u[0] * v[0] + u[1] * v[1] < -0.7) continue;
+      const R = Math.min(18, u[2] * 0.35, v[2] * 0.35);
+      for(const o of [a, b]){ if(!trim.has(o.r.id)) trim.set(o.r.id, [0, 0]); trim.get(o.r.id)[o.e - 1] = R; }
+      const p0 = [corner[0] + u[0] * R, corner[1] + u[1] * R], p1 = [corner[0] + v[0] * R, corner[1] + v[1] * R];
+      let arcLen = 0, prev = p0;
+      for(let i = 1; i <= 24; i++){
+        const t = i / 24, q = 1 - t;
+        const nx = q*q*p0[0] + 2*q*t*corner[0] + t*t*p1[0], nz = q*q*p0[1] + 2*q*t*corner[1] + t*t*p1[1];
+        arcLen += Math.hypot(nx - prev[0], nz - prev[1]); prev = [nx, nz];
+      }
+      arcs.push({ a, b, p0, c: corner, p1, arcLen, w0: a.r.width, w1: b.r.width, deckH: Math.max(a.r.deckH || 1.2, b.r.deckH || 1.2) });
+    }
+    stats.arcs = arcs.length;
+
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    for(const r of segList){
+      if(!(r.y1 > 0.05 || r.y2 > 0.05)) continue;
+      const L0 = r.len, tr = trim.get(r.id) || [0, 0];
+      let ext1 = 0, ext2 = 0;
+      for(const a of arcs){
+        if(a.a.r.id === r.id){ if(a.a.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
+        if(a.b.r.id === r.id){ if(a.b.e === 1) ext1 = a.arcLen; else ext2 = a.arcLen; }
+      }
+      const lf1 = r.y1 <= 0.05 ? landingFlat(r, 1) : { flat: 0, fillets: [] };
+      const lf2 = r.y2 <= 0.05 ? landingFlat(r, 2) : { flat: 0, fillets: [] };
+      const sA = tr[0] + lf1.flat, sB = L0 - tr[1] - lf2.flat;
+      const evalY = s => {
+        if(Math.abs(r.y2 - r.y1) < 0.05) return r.y1;
+        if(r.y1 < r.y2){ const tot = Math.max(1, (sB - sA) + ext2); return r.y1 + (r.y2 - r.y1) * sm((s - sA) / tot); }
+        const tot = Math.max(1, (sB - sA) + ext1); return r.y2 + (r.y1 - r.y2) * sm((sB - s) / tot);
+      };
+      rampPlan.set(r.id, { L0, tr, y1: r.y1, y2: r.y2, sA, sB, ext1, ext2, lf1, lf2, evalY, deckH: Math.max(r.deckH || 0, 0.6) });
+    }
+
+    for(const r of segList){
+      const L0 = r.len; if(L0 < 0.001) continue;
+      const ux = (r.x2 - r.x1) / L0, uz = (r.z2 - r.z1) / L0, tr = trim.get(r.id);
+      const s0 = tr ? tr[0] : 0, s1 = tr ? L0 - tr[1] : L0;
+      const x1 = r.x1 + ux * s0, z1 = r.z1 + uz * s0, x2 = r.x1 + ux * s1, z2 = r.z1 + uz * s1;
+      const len = Math.hypot(x2 - x1, z2 - z1); if(len < 0.001) continue;
+      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = -Math.atan2(z2 - z1, x2 - x1);
+      const px = -uz, pz = ux, core = r.kind === 'core', yo = Math.abs(x2 - x1) < 0.01 ? 0.01 : 0;
+      const elev = r.y1 > 0.05 || r.y2 > 0.05;
+      if(elev){
+        stats.elevated++;
+        const rp = rampPlan.get(r.id), isSlope = Math.abs(r.y2 - r.y1) >= 0.05, N = isSlope ? Math.max(12, Math.ceil(len / 2.5)) : 2;
+        const frames = [];
+        for(let i = 0; i <= N; i++){
+          const s = s0 + (s1 - s0) * i / N, yy = rp.evalY(s), dH = 0.08 + (rp.deckH - 0.08) * sm(yy / 1.4);
+          const pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
+          frames.push({ x: r.x1 + ux * s, y: yy + 0.10, z: r.z1 + uz * s, nx: px, nz: pz, w: r.width, dH, pS });
+        }
+        emitElevatedFrames(frames, !(tr && tr[0] > 0), !(tr && tr[1] > 0));
+        for(const fl of [...rp.lf1.fillets, ...rp.lf2.fillets]){
+          const fy = 0.19, rad = 2.8, iry = -Math.atan2(fl.uz, fl.ux);
+          push('asphalt', 0x34383c, new THREE.BoxGeometry(fl.gw + 2.6, 0.04, fl.w + 2.6), fl.ix, fy - 0.02, fl.iz, iry);
+          for(const s1g of [-1, 1]){
+            const ox = fl.ix + fl.gux * s1g * (fl.w/2 + rad) + fl.ux * (fl.gw/2 + rad);
+            const oz = fl.iz + fl.guz * s1g * (fl.w/2 + rad) + fl.uz * (fl.gw/2 + rad);
+            const vx = -fl.gux * s1g, vz = -fl.guz * s1g, wx = -fl.ux, wz = -fl.uz;
+            const pts = [], seg = 6;
+            for(let k = 0; k <= seg; k++){ const a = k / seg * Math.PI / 2; pts.push([ox + (vx*Math.cos(a) + wx*Math.sin(a))*rad, oz + (vz*Math.cos(a) + wz*Math.sin(a))*rad]); }
+            const cx0 = ox + (vx + wx)*rad, cz0 = oz + (vz + wz)*rad, fpos = [];
+            for(let k = 0; k < seg; k++){ const A = pts[k], B = pts[k+1]; fpos.push(cx0,fy,cz0, A[0],fy,A[1], B[0],fy,B[1], cx0,fy,cz0, B[0],fy,B[1], A[0],fy,A[1]); }
+            const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+            fg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(fpos.length / 3 * 2), 2)); fg.computeVertexNormals();
+            push('asphalt', 0x34383c, fg, 0, 0, 0);
+          }
+        }
+        if(r.pierSp > 0){
+          for(let t = Math.max(r.pierSp, 6); t < len - 2; t += Math.max(r.pierSp, 6)){
+            const s = s0 + t, yy = rp.evalY(s), under = yy + 0.10 - rp.deckH;
+            if(under < 1.2) continue;
+            const bx = r.x1 + ux * s, bz = r.z1 + uz * s; stats.piers++; stats.pierColumns += 2;
+            for(const sg of [-1, 1]){
+              push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), bx + px * sg * (r.width/2 - 1.1), (under - 1)/2, bz + pz * sg * (r.width/2 - 1.1));
+              push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), bx + px * sg * (r.width/2 - 1.1), 0.1, bz + pz * sg * (r.width/2 - 1.1), ry);
+            }
+            push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, r.width - 0.6), bx, under - 0.5, bz, ry);
+          }
+        }
+      } else if(r.kind === 'bridge'){
+        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.12, r.width), cx, 0.08 + yo, cz, ry);
+        push('pier', 0x9aa0a6, new THREE.BoxGeometry(len + 0.6, 0.52, r.width + 2.4), cx, -0.22, cz, ry);
+        for(const sg of [-1, 1]){
+          push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
+          push('parapet', 0xb9bec4, new THREE.BoxGeometry(len, 0.34, 0.22), cx + px*sg*(r.width/2 + 1.06), 0.36 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
+          push('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.09, 0.12), cx + px*sg*(r.width/2 + 1.06), 0.88 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
+          for(let pt = 0.6; pt <= len - 0.5; pt += 2.6){
+            push('rail', 0x8a949c, new THREE.BoxGeometry(0.11, 0.44, 0.11), x1 + ux*pt + px*sg*(r.width/2 + 1.06), 0.68 + yo, z1 + uz*pt + pz*sg*(r.width/2 + 1.06), ry);
+          }
+        }
+        for(const endT of [0.4, len - 0.4]) push('pier', 0x8a9096, new THREE.BoxGeometry(1.2, 0.9, r.width + 2.8), x1 + ux*endT, -0.45, z1 + uz*endT, ry);
+        for(let t = 5; t < len; t += 10) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.18 + yo, z1 + uz*t, ry);
+      } else {
+        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
+        if(r.kind !== 'quay'){
+          for(const sg of [-1, 1]) push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
+        }
+        const step = core ? 5 : 10;
+        for(let t = step / 2; t < len; t += step) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.14 + yo, z1 + uz*t, ry);
+      }
+    }
+
+    for(const a of arcs){
+      const N = 24, rpA = rampPlan.get(a.a.r.id), rpB = rampPlan.get(a.b.r.id);
+      const aIsSlope = Math.abs(rpA.y2 - rpA.y1) >= 0.05, bIsSlope = Math.abs(rpB.y2 - rpB.y1) >= 0.05;
+      const arcY = t => {
+        const d = t * a.arcLen;
+        if(aIsSlope && !bIsSlope){ const s = a.a.e === 2 ? rpA.L0 - rpA.tr[1] + d : rpA.tr[0] - d; return rpA.evalY(s); }
+        if(bIsSlope && !aIsSlope){ const s = a.b.e === 1 ? rpB.tr[0] - (a.arcLen - d) : rpB.L0 - rpB.tr[1] + (a.arcLen - d); return rpB.evalY(s); }
+        const y0 = rpA.evalY(a.a.e === 1 ? rpA.tr[0] : rpA.L0 - rpA.tr[1]);
+        const y1 = rpB.evalY(a.b.e === 1 ? rpB.tr[0] : rpB.L0 - rpB.tr[1]);
+        return y0 + (y1 - y0) * sm(t);
+      };
+      const frames = [];
+      for(let i = 0; i <= N; i++){
+        const t = i / N, q = 1 - t;
+        const x = q*q*a.p0[0] + 2*q*t*a.c[0] + t*t*a.p1[0], z = q*q*a.p0[1] + 2*q*t*a.c[1] + t*t*a.p1[1];
+        const tx = 2*q*(a.c[0] - a.p0[0]) + 2*t*(a.p1[0] - a.c[0]), tz = 2*q*(a.c[1] - a.p0[1]) + 2*t*(a.p1[1] - a.c[1]);
+        const tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
+        const yy = arcY(t), w = a.w0 + (a.w1 - a.w0) * t, dH = 0.08 + (a.deckH - 0.08) * sm(yy / 1.4), pS = Math.min(1, Math.max(0, (yy - 0.22) / 0.65));
+        frames.push({ x, y: yy + 0.10, z, nx, nz, w, dH, pS });
+      }
+      a.w = (a.w0 + a.w1) / 2; a.arcY = arcY;
+      emitElevatedFrames(frames, false, false);
+      const M = frames[N >> 1], under = M.y - a.deckH;
+      if(under >= 1.2){
+        stats.piers++; stats.pierColumns += 2;
+        const ry = -Math.atan2(frames[(N >> 1) + 1].z - frames[(N >> 1) - 1].z, frames[(N >> 1) + 1].x - frames[(N >> 1) - 1].x);
+        for(const sg of [-1, 1]){
+          push('pier', 0x9aa0a6, new THREE.CylinderGeometry(0.75, 0.9, under + 1, 10), M.x + M.nx*sg*(M.w/2 - 1.1), (under - 1)/2, M.z + M.nz*sg*(M.w/2 - 1.1));
+          push('pier', 0x8a9096, new THREE.BoxGeometry(3, 0.6, 3), M.x + M.nx*sg*(M.w/2 - 1.1), 0.1, M.z + M.nz*sg*(M.w/2 - 1.1), ry);
+        }
+        push('pier', 0x9aa0a6, new THREE.BoxGeometry(1.6, 1.0, M.w - 0.6), M.x, under - 0.5, M.z, ry);
+      }
+    }
+
+  return { stats, arcs };
+}
+
+export function alignAndVerifyModelBBox(THREE, obj, spaceSpec = {}, tol = 0.05) {
+  if (!obj || !THREE) return { ok: false, reason: 'missing_object_or_three', tol, maxErr: Infinity };
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const bv = new THREE.Vector3();
+  let hasMesh = false;
+  obj.traverse((o) => {
+    if (o.isMesh && !o.userData?.isMechaFx) {
+      hasMesh = true;
+      box.expandByObject(o);
+    }
+  });
+  if (!hasMesh || box.isEmpty()) {
+    obj.traverse((o) => { if (o.isBone) { o.getWorldPosition(bv); box.expandByPoint(bv); } });
+  }
+  const actualMin = [+box.min.x.toFixed(4), +box.min.y.toFixed(4), +box.min.z.toFixed(4)];
+  const actualMax = [+box.max.x.toFixed(4), +box.max.y.toFixed(4), +box.max.z.toFixed(4)];
+  const anchor = Array.isArray(spaceSpec.anchor) ? spaceSpec.anchor : [0, 0, 0];
+  const baseYOffset = Number(spaceSpec.base_y_offset || 0);
+  const dv = Array.isArray(spaceSpec.direction_vector)
+    ? spaceSpec.direction_vector
+    : (Array.isArray(spaceSpec.direction_vectors) && Array.isArray(spaceSpec.direction_vectors[0])
+      ? spaceSpec.direction_vectors[0] : [0, 0, 1]);
+  const fLen = Math.hypot(dv[0] || 0, dv[2] || 0) || 1;
+  const front = [+(dv[0] / fLen).toFixed(4), 0, +(dv[2] / fLen).toFixed(4)];
+  // Right = cross(front, +Y) = (-front.z, 0, front.x)
+  const right = [+(-front[2]).toFixed(4), 0, +(front[0]).toFixed(4)];
+  const savedMin = Array.isArray(spaceSpec.bbox_min) ? spaceSpec.bbox_min : (spaceSpec.bbox_spec?.min || null);
+  const savedMax = Array.isArray(spaceSpec.bbox_max) ? spaceSpec.bbox_max : (spaceSpec.bbox_spec?.max || null);
+  let errMin = [0, 0, 0], errMax = [0, 0, 0], errAxis = [0, 0, 0], maxErr = 0;
+  let ok = true;
+  if (Array.isArray(savedMin) && Array.isArray(savedMax)) {
+    errMin = [0, 1, 2].map((i) => +Math.abs(actualMin[i] - savedMin[i]).toFixed(4));
+    errMax = [0, 1, 2].map((i) => +Math.abs(actualMax[i] - savedMax[i]).toFixed(4));
+    errAxis = [0, 1, 2].map((i) => +Math.max(errMin[i], errMax[i]).toFixed(4));
+    maxErr = +Math.max(...errAxis).toFixed(4);
+    ok = maxErr <= tol;
+  }
+  const footAlignErr = +Math.abs(actualMin[1] - (anchor[1] + baseYOffset)).toFixed(4);
+  return {
+    ok,
+    tol,
+    maxErr,
+    errAxis,
+    errMin,
+    errMax,
+    footAlignErr,
+    anchor,
+    baseYOffset,
+    upAxis: '+Y',
+    front,
+    right,
+    saved: savedMin && savedMax ? { min: savedMin, max: savedMax } : null,
+    actual: { min: actualMin, max: actualMax },
+    size: [+(actualMax[0] - actualMin[0]).toFixed(4), +(actualMax[1] - actualMin[1]).toFixed(4), +(actualMax[2] - actualMin[2]).toFixed(4)],
+  };
+}
+
+export function verifyVersionFreeze(prevSpec, nextSpec) {
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const ps = prevSpec?.space || prevSpec?.spatial_spec || {};
+  const ns = nextSpec?.space || nextSpec?.spatial_spec || {};
+  const codeSame = (prevSpec?.code || prevSpec?.model_code) === (nextSpec?.code || nextSpec?.model_code);
+  const anchorSame = eq(ps.anchor, ns.anchor);
+  const originSame = eq(ps.origin, ns.origin);
+  const dirSame = eq(ps.direction_vectors || ps.direction_vector, ns.direction_vectors || ns.direction_vector);
+  const bboxSame = eq(ps.bbox_min || prevSpec?.bbox_spec?.min, ns.bbox_min || nextSpec?.bbox_spec?.min) &&
+                   eq(ps.bbox_max || prevSpec?.bbox_spec?.max, ns.bbox_max || nextSpec?.bbox_spec?.max);
+  return {
+    frozen: codeSame && anchorSame && originSame && dirSame && bboxSame,
+    codeSame, anchorSame, originSame, dirSame, bboxSame,
+    prevVersion: prevSpec?.version || prevSpec?.model_version || '1.0.0',
+    nextVersion: nextSpec?.version || nextSpec?.model_version || '1.0.0',
+  };
+}
+
+function _canonicalStringify(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(_canonicalStringify).join(',') + ']';
+  const keys = Object.keys(v).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + _canonicalStringify(v[k])).join(',') + '}';
+}
+
+function _fnv1aHex(str) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (c + i) & 0xff; h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+
+export const JsdModelRegistry = (() => {
+  const builders = new Map();
+  const cache = new Map();
+  const telemetry = { hits: 0, misses: 0, builds: 0 };
+
+  function register(builderId, fn) {
+    builders.set(String(builderId), fn);
+  }
+
+  function hashSpec(spec) {
+    const builderId = spec?.builder_id || '';
+    const version = spec?.version || spec?.model_version || '1.0.0';
+    const params = spec?.params || spec?.draw_spec?.params || {};
+    return _fnv1aHex(builderId + '|' + version + '|' + _canonicalStringify(params));
+  }
+
+  // Built-in viaduct_builder: delegates directly to buildCanonicalRoadNetwork (single source of truth)
+  register('viaduct_builder', (spec, { THREE, mergeGeometries }) => {
+    const params = spec?.params || spec?.draw_spec?.params || {};
+    const segs = Array.isArray(params.segments) ? params.segments : [];
+    const roads = segs.map((s, idx) => ({
+      id: s.id || (idx + 1),
+      kind: s.kind === 'elevated_bridge' ? 'bridge' : (s.kind || 'bridge'),
+      x1_mm: Math.round(((s.from || s.start)?.[0] || 0) * 1000),
+      y1_mm: Math.round(((s.from || s.start)?.[1] || 0) * 1000),
+      z1_mm: Math.round(((s.from || s.start)?.[2] || 0) * 1000),
+      x2_mm: Math.round(((s.to || s.end)?.[0] || 0) * 1000),
+      y2_mm: Math.round(((s.to || s.end)?.[1] || 0) * 1000),
+      z2_mm: Math.round(((s.to || s.end)?.[2] || 0) * 1000),
+      width_mm: Math.round((s.width || 9) * 1000),
+      deck_h_mm: Math.round((s.deck_h || 1.2) * 1000),
+      pier_spacing_mm: Math.round((s.pier_spacing || 18) * 1000),
+    }));
+    const buckets = new Map();
+    const normGeo = (geo) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+      return g;
+    };
+    const pushGeo = (key, color, geo, x, y, z, ry = 0, pitch = 0) => {
+      const g = normGeo(geo);
+      if (pitch) g.rotateZ(pitch);
+      if (ry) g.rotateY(ry);
+      if (x || y || z) g.translate(x, y, z);
+      if (!buckets.has(key)) buckets.set(key, { color, geos: [] });
+      buckets.get(key).geos.push(g);
+    };
+    const stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 };
+    buildCanonicalRoadNetwork({ THREE, roads, pushGeo, stats });
+    const grp = new THREE.Group();
+    grp.name = 'jsd_' + (spec?.code || spec?.model_code || 'viaduct');
+    let drawCalls = 0;
+    for (const [key, { color, geos }] of buckets.entries()) {
+      if (!geos.length) continue;
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mat = key === 'dash'
+        ? new THREE.MeshBasicMaterial({ color })
+        : new THREE.MeshStandardMaterial({ color, roughness: key === 'asphalt' ? 0.90 : 0.82, metalness: 0.05 });
+      const m = new THREE.Mesh(merged, mat);
+      m.name = 'jsd_' + key;
+      grp.add(m);
+      drawCalls++;
+    }
+    grp.userData.jsdStats = { ...stats, drawCalls };
+    return grp;
+  });
+
+  function build(spec, deps) {
+    const builderId = spec?.builder_id;
+    const fn = builders.get(builderId);
+    if (!fn) throw new Error('Unknown JSD builder_id: ' + builderId);
+    const hash = hashSpec(spec);
+    let cacheHit = false;
+    let template = cache.get(hash);
+    if (template) {
+      telemetry.hits++;
+      cacheHit = true;
+    } else {
+      telemetry.misses++;
+      telemetry.builds++;
+      template = fn(spec, deps);
+      cache.set(hash, template);
+    }
+    const inst = template.clone(true);
+    const spaceSpec = { ...(spec?.space || spec?.spatial_spec || {}), bbox_spec: spec?.bbox_spec };
+    const verify = alignAndVerifyModelBBox(deps.THREE, inst, spaceSpec, spec?.bbox_spec?.tol_m ?? 0.05);
+    inst.userData.jsdMeta = { code: spec?.code || spec?.model_code, builder_id: builderId, version: spec?.version || spec?.model_version || '1.0.0', hash, cacheHit, verify };
+    return { object: inst, hash, cacheHit, verify };
+  }
+
+  async function loadUnifiedModel(spec, deps) {
+    const fmt = spec?.type || spec?.model_format || (spec?.jsd_path || spec?.builder_id ? 'jsd' : 'glb');
+    if (fmt === 'jsd') return { format: 'jsd', ...build(spec, deps) };
+    if (fmt === 'glb') {
+      const url = spec?.resource_manifest?.glb || spec?.model_asset || spec?.url;
+      const gltf = await deps.gltfLoader.loadAsync(url);
+      return { format: 'glb', object: gltf.scene, animations: gltf.animations || [], gltf };
+    }
+    return { format: fmt, spec };
+  }
+
+  return { register, has: (id) => builders.has(id), hashSpec, build, loadUnifiedModel, stats: () => ({ ...telemetry, cacheSize: cache.size, builders: [...builders.keys()] }), clearCache: () => cache.clear() };
+})();
