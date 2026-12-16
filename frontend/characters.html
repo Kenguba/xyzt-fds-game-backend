@@ -2,24 +2,91 @@
 <title>角色模型 · FDSGAME</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1220;color:#e8eef7}
-header{padding:28px 20px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:26px}.sub{color:#93a4bd;margin-top:6px;font-size:14px}
-main{max-width:1100px;margin:auto;padding:12px 20px 40px}h2{font-size:19px;margin:26px 0 12px}.count{color:#7dd3fc;font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.card{background:#131e33;border:1px solid #24365a;border-radius:14px;padding:16px}
-.name{font-size:18px;font-weight:700}.code{color:#7d8fb0;font-size:12px;margin:2px 0 10px;word-break:break-all}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#1d3a5f;color:#9fd0ff;font-size:12px;margin-bottom:10px}
-.rows{font-size:13px;color:#b9c7dd;line-height:1.9}.rows b{color:#fff;font-weight:600}
-.empty{color:#93a4bd;padding:20px 0}a{color:#7dd3fc}
-</style></head><body>
-<header><h1>角色模型</h1><div class="sub">数据来自后端模型库实时拉取 · <a href="/">返回游戏</a></div><div class="sub" id="status">加载中…</div></header>
-<main>
-<h2>玩家角色 <span class="count" id="c-player"></span></h2><div class="grid" id="player"></div>
-<h2>NPC 角色 <span class="count" id="c-npc"></span></h2><div class="grid" id="npc"></div>
-<h2>其他活体 <span class="count" id="c-other"></span></h2><div class="grid" id="other"></div>
-</main>
-<script>
+header{padding:24px 20px 0;max-width:1100px;margin:auto}h1{margin:0;font-size:26px}.sub{color:#93a4bd;margin-top:6px;font-size:14px}a{color:#7dd3fc}
+.tabs{max-width:1100px;margin:18px auto 0;padding:0 20px;display:flex;gap:8px;flex-wrap:wrap}
+.tab{border:1px solid #2b4470;background:#131e33;color:#c7d5ea;padding:9px 18px;border-radius:999px;font-size:15px;cursor:pointer}
+.tab.active{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
+main{max-width:1100px;margin:auto;padding:16px 20px 40px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:#131e33;border:1px solid #24365a;border-radius:14px;padding:14px}
+.view{height:260px;border-radius:10px;background:radial-gradient(circle at 50% 35%,#1d2f52,#0d1626 75%);position:relative;overflow:hidden;touch-action:none;cursor:grab}
+.view canvas{width:100%;height:100%;display:block}.hint{position:absolute;right:8px;bottom:6px;font-size:11px;color:#7d8fb0}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#93a4bd;font-size:13px}
+.name{font-size:18px;font-weight:700;margin-top:12px}.code{color:#7d8fb0;font-size:12px;margin:2px 0 8px;word-break:break-all}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:#1d3a5f;color:#9fd0ff;font-size:12px;margin-bottom:8px}
+.rows{font-size:13px;color:#b9c7dd;line-height:1.9}.rows b{color:#fff}
+#cf-sky-root{position:fixed!important;left:-9999px!important;top:0!important;width:10px!important;height:10px!important;overflow:hidden!important;pointer-events:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<header><h1>角色模型</h1><div class="sub">真实模型实时加载 · 数据来自后端模型库 · <a href="/">返回游戏</a></div><div class="sub" id="status">加载中…</div></header>
+<nav class="tabs" id="tabs"></nav>
+<main><div class="grid" id="grid"></div></main>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 const TYPE={player:'玩家',npc:'NPC',hostile_zombie_fast:'敌对·快丧尸',hostile_zombie_slow:'敌对·慢丧尸',hostile_zombie_ability:'敌对·能力丧尸',animal:'动物',plant:'植物'};
+const MODEL={soldier:'models/char_hero_soldier.glb',ranger:'models/char_ranger.glb',robert:'models/char_robert.glb',yuki:'models/char_woman.glb',
+ npc_tall_guard:'models/char_worker.glb',npc_office_m:'models/char_office.glb',npc_student_f:'models/char_runner.glb',npc_child:'models/char_runner.glb',
+ zombie_runner:'models/char_runner.glb',zombie_walker:'models/char_worker.glb',zombie_spitter:'models/char_doctor.glb',
+ animal_whale:'models/whale_humpback_lod0.glb',plant_sakura_tree:'models/cherry_tree.glb'};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const loader=new GLTFLoader(); const cache=new Map();
+function loadGLB(url){ if(!cache.has(url)) cache.set(url,loader.loadAsync(url)); return cache.get(url); }
+let mechaPromise=null;
+async function loadMecha(){
+ if(!mechaPromise) mechaPromise=(async()=>{
+  const mod=await import('/sky/changfeng-sky.js');
+  const zone=await mod.mountSkyZone({standalone:true,initialMode:'ground'});
+  await new Promise(r=>setTimeout(r,800));
+  const m=zone.cloneMechaToScene(THREE,2.45);
+  if(!m) throw new Error('机甲克隆失败');
+  return m;
+ })();
+ return mechaPromise;
+}
+const viewers=[];
+function makeViewer(el,m){
+ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ el.appendChild(renderer.domElement);
+ const scene=new THREE.Scene();
+ const cam=new THREE.PerspectiveCamera(38,1,0.1,100);
+ scene.add(new THREE.HemisphereLight(0xdfeaff,0x22304a,1.6));
+ const key=new THREE.DirectionalLight(0xffffff,2.2); key.position.set(3,5,4); scene.add(key);
+ const rim=new THREE.DirectionalLight(0x7dd3fc,1.2); rim.position.set(-4,3,-3); scene.add(rim);
+ const holder=new THREE.Group(); scene.add(holder);
+ let mixer=null,yaw=0.5,drag=false,lx=0;
+ el.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;el.setPointerCapture(e.pointerId);});
+ el.addEventListener('pointermove',e=>{if(drag){yaw+=(e.clientX-lx)*0.01;lx=e.clientX;}});
+ el.addEventListener('pointerup',()=>drag=false);
+ const v={el,renderer,scene,cam,holder,alive:true,
+  tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(mixer)mixer.update(dt);
+   const w=el.clientWidth,h=el.clientHeight; if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+   renderer.render(scene,cam); }};
+ viewers.push(v);
+ (async()=>{
+  try{
+   let obj,anims=[];
+   if(m.model_code==='sky_flyer'){ obj=await loadMecha(); }
+   else{ const g=await loadGLB(MODEL[m.model_code]); obj=SkeletonUtils.clone(g.scene); anims=g.animations||[]; }
+   if(m.model_code.startsWith('zombie')) obj.traverse(o=>{if(o.isMesh&&o.material){o.material=o.material.clone();o.material.color?.multiply(new THREE.Color(0.55,0.95,0.55));}});
+   const box=new THREE.Box3().setFromObject(obj); const size=box.getSize(new THREE.Vector3()); const center=box.getCenter(new THREE.Vector3());
+   const targetH=m.height_m||size.y; const s=targetH/Math.max(size.y,0.001); obj.scale.setScalar(s);
+   obj.position.set(-center.x*s,-box.min.y*s,-center.z*s);
+   holder.add(obj);
+   const dist=Math.max(targetH*2.1,size.x*s*1.6,2.2);
+   cam.position.set(0,targetH*0.55,dist); cam.lookAt(0,targetH*0.48,0);
+   if(anims.length){ mixer=new THREE.AnimationMixer(obj); const clip=anims.find(a=>/idle/i.test(a.name))||anims[0]; mixer.clipAction(clip).play(); }
+   el.querySelector('.loading')?.remove();
+  }catch(e){ const l=el.querySelector('.loading'); if(l)l.textContent='模型加载失败：'+e.message; }
+ })();
+ return v;
+}
+let last=performance.now();
+(function loop(now){ requestAnimationFrame(loop); const dt=Math.min((now-last)/1000,0.05); last=now;
+ for(const v of viewers) if(v.alive&&v.el.offsetParent!==null) v.tick(dt); })(last);
 function card(m){
  const r=[];
  if(m.height_m!=null)r.push('身高 <b>'+m.height_m+' m</b>');
@@ -28,23 +95,27 @@ function card(m){
  if(m.move_speed!=null)r.push('移速 <b>'+m.move_speed+' m/s</b>');
  if(m.run_speed)r.push('奔跑 <b>'+m.run_speed+' m/s</b>');
  if(m.fly_speed)r.push('飞速 <b>'+m.fly_speed+' m/s</b>');
- if(m.attack!=null)r.push('攻击 <b>'+m.attack+'</b>');
- if(m.defense!=null)r.push('防御 <b>'+m.defense+'</b>');
+ if(m.attack!=null)r.push('攻击 <b>'+m.attack+'</b> · 防御 <b>'+(m.defense??'-')+'</b>');
  if(m.base_level!=null)r.push('等级 <b>'+m.base_level+'</b>');
- if(m.life_state)r.push('状态 <b>'+esc(m.life_state)+'</b>');
- return '<div class="card"><div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type||'')+'</span><div class="rows">'+r.join('<br>')+'</div></div>';
+ return '<div class="card"><div class="view" data-code="'+esc(m.model_code)+'"><div class="loading">模型加载中…</div><div class="hint">拖动旋转</div></div>'
+  +'<div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type)+'</span>'
+  +'<div class="rows">'+r.join('<br>')+'</div></div>';
 }
-(async()=>{
- try{
-  const d=await (await fetch('https://api.game.jpedu.asia/api/models')).json();
-  const all=d.living_models||[];
-  const groups={player:[],npc:[],other:[]};
-  all.forEach(m=>groups[m.sub_type==='player'?'player':m.sub_type==='npc'?'npc':'other'].push(m));
-  for(const k of Object.keys(groups)){
-    document.getElementById(k).innerHTML=groups[k].length?groups[k].map(card).join(''):'<div class="empty">暂无</div>';
-    document.getElementById('c-'+k).textContent='· '+groups[k].length+' 个';
-  }
-  document.getElementById('status').textContent='后端模型库共 '+all.length+' 个活体模型，实时同步';
- }catch(e){document.getElementById('status').textContent='后端拉取失败：'+e.message;}
-})();
+const TABS=[['player','玩家角色'],['npc','NPC 角色'],['other','其他活体']];
+let groups={player:[],npc:[],other:[]},cur='player';
+function render(){
+ document.getElementById('tabs').innerHTML=TABS.map(([k,label])=>'<button class="tab'+(k===cur?' active':'')+'" data-k="'+k+'">'+label+' · '+groups[k].length+'</button>').join('');
+ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=b.dataset.k;render();});
+ for(const v of viewers){v.alive=false;v.renderer.dispose();} viewers.length=0;
+ const grid=document.getElementById('grid');
+ grid.innerHTML=groups[cur].map(card).join('');
+ grid.querySelectorAll('.view').forEach(el=>{ const m=groups[cur].find(x=>x.model_code===el.dataset.code); makeViewer(el,m); });
+}
+try{
+ const d=await (await fetch('https://api.game.jpedu.asia/api/models')).json();
+ const all=d.living_models||[];
+ all.forEach(m=>groups[m.sub_type==='player'?'player':m.sub_type==='npc'?'npc':'other'].push(m));
+ document.getElementById('status').textContent='后端模型库共 '+all.length+' 个活体模型，实时同步';
+ render();
+}catch(e){ document.getElementById('status').textContent='后端拉取失败：'+e.message; }
 </script></body></html>
