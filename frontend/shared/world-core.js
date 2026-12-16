@@ -2068,7 +2068,7 @@ export function attachShootWeaponToHand(THREE, targetRoot, { roleCode = '', weap
 
 // 10 种第三方道具配置与生成器（对齐线上 /actions 页面占位）
 export const ACTION_PROP_SPECS = Object.freeze({
-  climb:    { label: '攀爬墙', scale: 0.68, off: [0, 0.14, 0.04], dist: 1.28 },
+  climb:    { label: '攀爬墙', scale: 0.68, off: [0, 0.12, -0.02], dist: 1.28 },
   ladder:   { label: '梯子',   scale: 0.68, off: [0, 0.06, 0.10], dist: 1.28 },
   ride:     { label: '马',     scale: 0.62, off: [0, 0.24, 0],    dist: 1.22 },
   sit:      { label: '椅子',   scale: 0.72, off: [0, 0.24, 0.06], dist: 1.08 },

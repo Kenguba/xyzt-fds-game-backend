@@ -147,9 +147,9 @@ function makeViewer(el, m, { withActions = false } = {}) {
     tick(dt) {
       if (!drag) yaw += dt * 0.42;
       holder.rotation.y = yaw;
-      if (v.baseDist) cam.position.z = v.baseDist / zoom;
+      if (v.baseDist) cam.position.z = v.baseDist * (activeState === 'fly' && v.mechaFx ? 1.38 : 1) / zoom;
       if (mixer) mixer.update(dt);
-      if (v.mechaFx) v.mechaFx({ mode: activeState === 'fly' ? 'flight' : 'preview', time: performance.now() * 0.001, alive: true });
+      if (v.mechaFx) { const mm = activeState === 'fly' ? 'flight' : (/^(walk|run)$/.test(activeState) ? 'ground' : 'preview'); v.mechaFx({ mode: mm, time: performance.now() * 0.001, speed: mm === 'flight' ? 28 : (mm === 'ground' ? 6 : 0), boost: mm === 'flight', alive: true }); }
       const w = el.clientWidth, h = el.clientHeight;
       if (w && h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
       renderer.render(scene, cam);

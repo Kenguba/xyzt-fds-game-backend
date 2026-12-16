@@ -3252,7 +3252,8 @@ async function loadCharacters(){
       // Hips & torso
       if(rig.hips){
         let hy = restHipsY, hx = 0, hz = 0, hyaw = 0;
-        if(cur === 'Idle'){ hy += Math.sin(t * 2.1) * 0.035; }
+        if(cur === 'Flight' || cur === 'Takeoff'){ hy += 0.24 + Math.sin(t * 3.4) * 0.04; hx = 0.36; hz = Math.sin(t * 2.1) * 0.04; }
+        else if(cur === 'Idle'){ hy += Math.sin(t * 2.1) * 0.035; }
         else if(cur === 'Walk'){ hy += Math.abs(cw) * 0.065; hx = 0.06; hz = sw * 0.04; hyaw = sw * 0.07; }
         else if(cur === 'Run'){ hy += Math.abs(cw) * 0.11 - 0.04; hx = 0.17; hz = sw * 0.06; hyaw = sw * 0.12; }
         else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ hy += 0.08; hx = 0.12; }
@@ -3266,14 +3267,15 @@ async function loadCharacters(){
       }
       if(rig.chest){
         let cx = 0, cy = 0;
-        if(cur === 'Walk') cy = -sw * 0.1;
+        if(cur === 'Flight' || cur === 'Takeoff'){ cx = -0.12; }
+        else if(cur === 'Walk') cy = -sw * 0.1;
         else if(cur === 'Run'){ cx = 0.1; cy = -sw * 0.18; }
         else if(cur === 'Attack' || cur === 'Attack2'){ const d = cur === 'Attack' ? 1 : -1; cy = d * (p < 0.3 ? -0.45 * (p/0.3) : (p < 0.7 ? -0.45 + 1.15 * ((p-0.3)/0.4) : 0.7 * (1 - (p-0.7)/0.3))); cx = 0.14 * Math.sin(p * Math.PI); }
         else if(cur === 'Death'){ cx = 0.38 * Math.min(1, p); }
         rig.chest.rotation.set(cx, cy, 0);
       }
       if(rig.skull){
-        rig.skull.rotation.set(cur === 'Death' ? 0.45 * Math.min(1, p) : Math.sin(t * 1.7) * 0.03, 0, 0);
+        rig.skull.rotation.set(cur === 'Death' ? 0.45 * Math.min(1, p) : ((cur === 'Flight' || cur === 'Takeoff') ? -0.32 : Math.sin(t * 1.7) * 0.03), 0, 0);
       }
       // Legs (real thigh + knee + ankle articulation)
       const legs = rig.legs || [];
@@ -3281,7 +3283,8 @@ async function loadCharacters(){
         const lg = legs[i], phase = i === 0 ? anim.walkPhase : anim.walkPhase + Math.PI;
         const s = Math.sin(phase), c = Math.cos(phase);
         let thX = 0, knX = 0, anX = 0;
-        if(cur === 'Walk'){ thX = s * 0.48; knX = Math.max(0, -c) * 0.62 + 0.06; anX = -knX * 0.35; }
+        if(cur === 'Flight' || cur === 'Takeoff'){ thX = i === 0 ? 0.28 : 0.42; knX = i === 0 ? 0.62 : 0.92; anX = 0.55; }
+        else if(cur === 'Walk'){ thX = s * 0.48; knX = Math.max(0, -c) * 0.62 + 0.06; anX = -knX * 0.35; }
         else if(cur === 'Run'){ thX = s * 0.82; knX = Math.max(0, -c) * 1.12 + 0.12; anX = -knX * 0.4; }
         else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ thX = i === 0 ? -0.45 : 0.28; knX = i === 0 ? 0.72 : 0.42; }
         else if(cur === 'Kick' && i === 1){ const k = Math.sin(p * Math.PI); thX = -1.15 * k; knX = 0.25 * (1 - k); }
@@ -3296,7 +3299,8 @@ async function loadCharacters(){
       for(let i = 0; i < arms.length; i++){
         const ar = arms[i], isR = i === 1, s = Math.sin(anim.walkPhase + (isR ? 0 : Math.PI));
         let shX = 0, shZ = isR ? -0.08 : 0.08, elX = -0.18;
-        if(cur === 'Idle'){ shX = Math.sin(t * 2.0 + i) * 0.04; elX = -0.22; }
+        if(cur === 'Flight' || cur === 'Takeoff'){ shX = 0.22; shZ = isR ? 0.28 : -0.28; elX = -0.35; }
+        else if(cur === 'Idle'){ shX = Math.sin(t * 2.0 + i) * 0.04; elX = -0.22; }
         else if(cur === 'Walk'){ shX = s * 0.42; elX = -0.32 - Math.max(0, -s) * 0.25; }
         else if(cur === 'Run'){ shX = s * 0.78; elX = -0.82; }
         else if((cur === 'Attack' || cur === 'Attack2') && isR){
@@ -3333,17 +3337,14 @@ async function loadCharacters(){
       const rbs = rig.ribbons || bigMecha.userData.ribbons || [];
       for(let i = 0; i < rbs.length; i++){
         const s0 = rbs[i] && (rbs[i].seg0 || rbs[i]);
-        const s1 = rbs[i] && (rbs[i].seg1 || (s0 && s0.children && s0.children[0]));
-        const amp = spd > 0.25 ? 0.28 : 0.09, freq = spd > 0.25 ? 6.8 : 2.5;
-        if(s0 && s0.rotation) s0.rotation.x = 0.14 + Math.sin(t * freq + i * 1.35) * amp;
-        if(s1 && s1.rotation) s1.rotation.x = Math.sin(t * freq - 0.8 + i) * amp * 0.8;
+        if(s0) s0.visible = false;
       }
       const previewMode = !!st.preview;
       const aliveFx = cur !== 'Death';
       const showFlightFx = (flying || cur === 'Takeoff') && aliveFx;
       const boostOn = !!(_flyPad && _flyPad.boost) || !!st.boost;
       const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
-      const fxOut = updateEngineFx ? updateEngineFx({ mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx }) : { active: showFlightFx, thrusterScale: 0 };
+      const fxOut = updateEngineFx ? updateEngineFx({ mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, applyPose: false }) : { active: showFlightFx, thrusterScale: 0 };
       const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
@@ -12902,13 +12903,22 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       obj.position.y=-box.min.y*sc;
       const holder=new THREE.Group(); holder.add(obj); scene.add(holder);
       let mixer=null;
-      if(gltf.animations&&gltf.animations.length){
+      const acts={};
+      const anims=gltf.animations||[];
+      if(anims.length){
         mixer=new THREE.AnimationMixer(obj);
-        const clip=gltf.animations.find(a=>/walk|run|idle|fly|swim/i.test(a.name))||gltf.animations[0];
-        mixer.clipAction(clip).play();
+        const idleClip=anims.find(a=>/idle|stand|breath|sit/i.test(a.name))||anims[0];
+        const walkClip=anims.find(a=>/walk|trot|stroll/i.test(a.name))||idleClip;
+        const runClip=anims.find(a=>/run|gallop|sprint|dash|fast/i.test(a.name))||null;
+        acts.idle=mixer.clipAction(idleClip);
+        acts.walk=mixer.clipAction(walkClip);
+        acts.run=runClip?mixer.clipAction(runClip):acts.walk;
+        acts.hasRunClip=!!runClip;
+        acts.idle.play();
       }
-      pets.push({holder,mixer,off:offs[i],px:heroState.pos.x,pz:heroState.pos.z,phase:i*1.3});
-      window.__petFollow.push({code:codes[i],name:pet.name,source:'backend'});
+      const meta={code:codes[i],name:pet.name,source:'backend',state:'idle',hasRunClip:!!acts.hasRunClip,clips:anims.map(a=>a.name)};
+      pets.push({holder,obj,mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,pz:heroState.pos.z,phase:i*1.3});
+      window.__petFollow.push(meta);
     }
     const clock=new THREE.Clock();
     (function tickPets(){
@@ -12918,12 +12928,25 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         const back=p.off[0], side=p.off[1];
         const tx=heroState.pos.x-Math.sin(heroState.heading)*back+Math.cos(heroState.heading)*side;
         const tz=heroState.pos.z-Math.cos(heroState.heading)*back-Math.sin(heroState.heading)*side;
-        const k=1-Math.pow(0.0015,dt);
+        const prevX=p.px, prevZ=p.pz;
+        const k=1-Math.pow(heroState.speed>4.2?0.00025:0.0015,dt);
         p.px+=(tx-p.px)*k; p.pz+=(tz-p.pz)*k;
-        p.holder.position.set(p.px,heroState.pos.y+Math.abs(Math.sin(t*3.2+p.phase))*0.03,p.pz);
+        const petSpd=dt>0.001?Math.hypot(p.px-prevX,p.pz-prevZ)/dt:0;
+        const nextState=(heroState.speed>4.2||petSpd>3.6)?'run':((heroState.speed>0.3||petSpd>0.25)?'walk':'idle');
+        if(p.state!==nextState){
+          const prevAct=p.acts[p.state], nextAct=p.acts[nextState];
+          if(prevAct&&nextAct&&prevAct!==nextAct){ nextAct.reset().fadeIn(0.18).play(); prevAct.fadeOut(0.18); }
+          p.state=nextState; p.meta.state=nextState;
+        }
+        const hop=nextState==='run'?Math.abs(Math.sin(t*14+p.phase))*0.09:(nextState==='walk'?Math.abs(Math.sin(t*6.5+p.phase))*0.03:0);
+        p.holder.position.set(p.px,heroState.pos.y+hop,p.pz);
+        p.obj.rotation.x=nextState==='run'&&!p.acts.hasRunClip?Math.sin(t*14+p.phase)*0.14:0;
         const dx=tx-p.px,dz=tz-p.pz;
         if(dx*dx+dz*dz>0.002) p.holder.rotation.y=Math.atan2(dx,dz);
-        if(p.mixer) p.mixer.update(dt*(heroState.speed>0.3?1.4:0.6));
+        if(p.mixer){
+          const rate=nextState==='run'?(p.acts.hasRunClip?1.35:2.05):(nextState==='walk'?1.2:0.75);
+          p.mixer.update(dt*rate);
+        }
       }
     })();
   }catch(e){ console.warn('跟随宠物加载失败',e); window.__petFollow={source:'offline-fallback',error:String(e)}; }

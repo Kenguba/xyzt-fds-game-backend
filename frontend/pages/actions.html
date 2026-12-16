@@ -65,7 +65,8 @@ const MOUNTS={
  robert:'idle walk run jump fall land crouch hit death climb ladder swim ride sit wave dance pickup push door',
  yuki:'idle walk run jump fall land crouch block cast hit death climb ladder sit meditate wave pickup door',
  sky_flyer:'idle walk run jump fall land attack attack2 block shoot cast hit death fly',
- runner_woman:'idle walk run sprint jump fall land crouch roll hit death climb ladder swim sit wave dance'};
+ runner_woman:'idle walk run sprint jump fall land crouch roll hit death climb ladder swim sit wave dance',
+ pet_001:'idle walk run jump hit'};
 const mountsOf=c=>new Set((MOUNTS[c.code]||'idle walk run hit death').split(' '));
 const esc=s=>String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); const cache=new Map();
@@ -89,9 +90,9 @@ async function loadMecha(){
 
 // 第三方道具：需要物品配合的动作，点击出道具、模型缩小适配（待挂载也出道具占位）
 const PROPS={
- climb:{label:'攀爬墙',scale:0.68,off:[0,0.10,0.16],dist:1.28},
+ climb:{label:'攀爬墙',scale:0.68,off:[0,0.12,-0.02],dist:1.28},
  ladder:{label:'梯子',scale:0.68,off:[0,0.06,0.10],dist:1.28},
- ride:{label:'马',scale:0.60,off:[0,0.70,0],dist:1.22},
+ ride:{label:'马',scale:0.60,off:[0,0.52,0],dist:1.22},
  sit:{label:'椅子',scale:0.72,off:[0,0.30,0.06],dist:1.08},
  swim:{label:'水面',scale:0.78,off:[0,-0.06,0],dist:1.12},
  meditate:{label:'坐垫',scale:0.80,off:[0,0.07,0],dist:1.05},
@@ -261,12 +262,12 @@ function makeViewer(el,char,state){
    v.obj.position.copy(v.objBasePos).multiplyScalar(c.scale).add(c.off);
    v.obj.position.y+=v.feetY*(1-c.scale); // 缩小时脚底仍落在转盘面/道具基准
    if(v.rootBase)v.rootTarget={x:v.rootBase.x+c.off.x,z:v.rootBase.z+c.off.z}; }
-  if(v.baseDist) cam.position.z=v.baseDist*(v.propCur?v.propCur.dist:1)/zoom;
+  if(v.baseDist){const fm=v.mechaMode==='flight'?1.38:1;cam.position.z=v.baseDist*(v.propCur?v.propCur.dist:1)*fm/zoom;}
   if(mixer)mixer.update(dt);
   if(v.rootBone&&v.rootTarget){ v.obj.updateMatrixWorld(true);
    const rp=v.rootBone.getWorldPosition(v._rp||(v._rp=new THREE.Vector3())); holder.worldToLocal(rp);
    v.obj.position.x-=(rp.x-v.rootTarget.x); v.obj.position.z-=(rp.z-v.rootTarget.z); }
-  if(v.mechaFx)v.mechaFx({mode:v.mechaMode||(state[0]==='fly'?'flight':'preview'),time:performance.now()*0.001,alive:true});
+  if(v.mechaFx){const mm=v.mechaMode||(state[0]==='fly'?'flight':'preview');v.mechaFx({mode:mm,time:performance.now()*0.001,speed:mm==='flight'?28:(mm==='ground'?6:0),boost:mm==='flight',alive:true});}
   const w=el.clientWidth,h=el.clientHeight;
   if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
   renderer.render(scene,cam); }};
@@ -370,7 +371,7 @@ function render(){
      if(stageViewer&&stageViewer.obj){ if(st[0]==='shoot')attachShootWeaponToHand(THREE,stageViewer.obj,{roleCode:c.code}); else detachShootWeapon(stageViewer.obj); }
      if(clip&&stageViewer&&stageViewer.play)stageViewer.play(clip);
      else if(!mounted&&stageViewer&&stageViewer.play){ const idle=clips.find(a=>/idle|stand/i.test(a.name)); if(idle)stageViewer.play(idle); }
-     else if(mecha&&stageViewer)stageViewer.mechaMode=st[0]==='fly'?'flight':'preview';};
+     else if(mecha&&stageViewer)stageViewer.mechaMode=st[0]==='fly'?'flight':(/^(walk|run)$/.test(st[0])?'ground':'preview');};
    box.appendChild(b);
   });
   document.getElementById('mountSummary').innerHTML='动作库共 '+STATES.length+' 个<br>'+esc(c.name)+' 规划挂载 '+plan.size+' · 已挂载 '+real+' · 待挂载 '+(plan.size-real);

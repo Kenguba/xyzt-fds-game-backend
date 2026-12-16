@@ -66,6 +66,9 @@ ON CONFLICT (anim_code) DO UPDATE SET
   weapon_bone=EXCLUDED.weapon_bone, version=EXCLUDED.version, enabled=EXCLUDED.enabled, updated_at=NOW();
 
 -- ===== 三、每模型规划挂载清单（skeletal_glb 与 code_jsd 严格分轨）=====
+-- 清理历史遗留多余挂载行，保证重跑种子后每模型挂载数与规划表 100% 精确一致
+DELETE FROM model_animation_mounts WHERE model_code IN ('soldier','ranger','robert','yuki','sky_flyer','runner_woman','pet_001');
+
 INSERT INTO model_animation_mounts (model_code, state, anim_code, mount_type, priority, speed_scale, retarget_profile, weapon_override, enabled) VALUES
   -- 1. soldier 士兵（战斗 22 态，射击持枪 gun -> Hand_R）
   ('soldier','idle','anim_idle','skeletal_glb',10,1.000,'direct','',TRUE),
