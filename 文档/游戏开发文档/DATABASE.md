@@ -111,3 +111,14 @@
 
 - `character_models`（Meta 正本）：存储全部可选主角的模型资产、脚本标识与版本、贴图/动作包、地面与飞行统一模型标识 `unified_model_key`、身高缩放及基础属性（`base_hp / move_speed / run_speed / fly_speed / jump_speed`）。幂等种子脚本见 `db/seed_characters.sql`。
 - `player_characters`（Save 正本）：按 `account_id` 持久化玩家当前选角 `character_code`、世界坐标 `(pos_x, pos_y, pos_z)`、朝向 `heading`、血量 `hp / max_hp`、等级/经验 `level / exp`、外观 JSON 及 `last_seen_at`；不影响既有 `saves` 存档表。
+
+
+## 统一模型体系表（R5 迁移 `db/migration_model_system.sql` + `db/seed_model_system.sql`）
+
+- **`living_models`**：生物模型表（`player` / `npc` / `hostile_zombie_fast` / `hostile_zombie_slow` / `hostile_zombie_ability` / `animal` / `plant`），包含身高/体重/体型/血量/生命态/移速/跑速/飞速/跳速/攻防/等级/经验/AI行为，以及统一字段 `resource_manifest`、`generator_code`、`draw_spec`、`time_seed`、`change_formula`、`change_params`。
+- **`building_models`**：建筑模型表，支持多分类标签 `categories TEXT[]`（`static`/`ambient`/`aging`/`destructible`/`collapsible`/`interactive`）与 4 阶段坍塌几何碰撞表 `collapse_stages`（`intact`/`cracked`/`partial`/`ruins`）。
+- **`vehicle_object_models`**：载具与物体模型表，含耐久 `durability_max` 与磨损率 `wear_rate`。
+- **`model_generators`** & **`generation_events`**：后端生成器注册表与按 `event_key` 唯一约束的幂等生成流水。
+- **`model_instances`**：多对多应用与区域挂载实例表（同模型可被多个玩家按 `owner_uid` 隔离实例化，互不串态；同建筑/怪物按 `zone_key` 记录实时血量、坍塌阶段、损耗与挂载附件，刷新可精确还原）。
+- **`model_events`**：破坏/攻击/坍塌/轰飞砸中（含 `source_zone_key`、`landing_zone_key`、`trajectory_json`、`pre_state_json`、`post_state_json`）幂等事件日志。
+- **`model_ledger`**：追加式只增账本（`ledger_key UNIQUE`），记录增减量、余额、来源/去向、原因与事件引用。

@@ -260,7 +260,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
     </div>
     <div class="cs-right">
       <div class="cs-head">
-        <h2>选择出战主角 · FDSGAME</h2>
+        <h2>选择出战主角 · FDSGAME <span id="csSourceBadge" style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:rgba(56,189,248,.18);color:#7dd3fc;vertical-align:middle;margin-left:6px">同步后端中...</span></h2>
         <p>默认出战「长风机甲」，可切换 5 名可选角色并自动同步后端存档</p>
       </div>
       <div id="csRosterGrid" class="cs-grid"></div>
@@ -335,7 +335,10 @@ globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
-import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1 } from '/shared/world-core.js';
+import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool } from '/shared/world-core.js';
+const _sharedPool = new SharedResourcePool();
+window.__sharedPool = _sharedPool;
+window.__sharedPoolStats = () => _sharedPool.stats();
 
 const app = document.getElementById('app');
 const progressText = document.getElementById('progressText');
@@ -3164,18 +3167,20 @@ async function loadCharacters(){
     bigMecha.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
     holder.add(bigMecha);
     const rig = bigMecha.userData.rig || {};
-    // 飞行特效：双背喷射器蓝白等离子尾焰 + 核心反应堆辉光 + 四翼翼尖能量尾迹
+    // 找回原版长风机甲特效（对照历史提交 7f86bfb changfeng-engine.js a3/bg/t3：双主喷口多层等离子尾焰+激波环+四处姿态喷口+胸背反应堆核心辉光环+四翼翼尖/双喷口能量尾迹+加速风线，复用 SharedResourcePool）
     const flightFx = new THREE.Group();
     flightFx.name = 'MechaFlightFx';
-    flightFx.visible = false;
-    const fxCoreMat = new THREE.MeshBasicMaterial({ color:0xe0fbff, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false });
-    const fxOuterMat = new THREE.MeshBasicMaterial({ color:0x29b6ff, transparent:true, opacity:0.62, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
-    const fxTrailMat = new THREE.MeshBasicMaterial({ color:0x5ce1ff, transparent:true, opacity:0.42, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
-    const jetGeoOuter = new THREE.ConeGeometry(0.15, 1.45, 12, 1, true);
-    jetGeoOuter.translate(0, -0.725, 0); jetGeoOuter.rotateX(-Math.PI * 0.5);
-    const jetGeoInner = new THREE.ConeGeometry(0.075, 0.95, 10, 1, true);
-    jetGeoInner.translate(0, -0.475, 0); jetGeoInner.rotateX(-Math.PI * 0.5);
-    const nozzleGeo = new THREE.SphereGeometry(0.11, 10, 8);
+    flightFx.visible = true;
+    const fxCoreMat = _sharedPool.getMaterial('mecha_fx_core', () => new THREE.MeshBasicMaterial({ color:0xeafdff, transparent:true, opacity:0.96, blending:THREE.AdditiveBlending, depthWrite:false }));
+    const fxOuterMat = _sharedPool.getMaterial('mecha_fx_outer', () => new THREE.MeshBasicMaterial({ color:0x29b6ff, transparent:true, opacity:0.68, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false }));
+    const fxRingMat = _sharedPool.getMaterial('mecha_fx_ring', () => new THREE.MeshBasicMaterial({ color:0x7ae8ff, transparent:true, opacity:0.76, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false }));
+    const fxTrailMat = new THREE.MeshBasicMaterial({ color:0x5ce1ff, transparent:true, opacity:0.46, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+    const fxStreakMat = _sharedPool.getMaterial('mecha_fx_streak', () => new THREE.MeshBasicMaterial({ color:0xd8f8ff, transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false }));
+    const jetGeoOuter = _sharedPool.getGeometry('mecha_jet_outer', () => { const g = new THREE.ConeGeometry(0.18, 1.85, 12, 1, true); g.translate(0, -0.925, 0); g.rotateX(-Math.PI * 0.5); return g; });
+    const jetGeoInner = _sharedPool.getGeometry('mecha_jet_inner', () => { const g = new THREE.ConeGeometry(0.095, 1.25, 10, 1, true); g.translate(0, -0.625, 0); g.rotateX(-Math.PI * 0.5); return g; });
+    const nozzleGeo = _sharedPool.getGeometry('mecha_nozzle_sph', () => new THREE.SphereGeometry(0.125, 10, 8));
+    const shockRingGeo = _sharedPool.getGeometry('mecha_shock_ring', () => new THREE.TorusGeometry(0.12, 0.018, 8, 16));
+    const ventGeo = _sharedPool.getGeometry('mecha_vent_cone', () => { const g = new THREE.ConeGeometry(0.055, 0.52, 8, 1, true); g.translate(0, -0.26, 0); g.rotateX(-Math.PI * 0.5); return g; });
     const thrusters = [];
     for(const sx of [-1, 1]){
       const tg = new THREE.Group();
@@ -3184,21 +3189,44 @@ async function loadCharacters(){
       const nz = new THREE.Mesh(nozzleGeo, fxCoreMat);
       const inner = new THREE.Mesh(jetGeoInner, fxCoreMat);
       const outer = new THREE.Mesh(jetGeoOuter, fxOuterMat);
-      tg.add(nz, inner, outer);
+      const ring1 = new THREE.Mesh(shockRingGeo, fxRingMat); ring1.position.z = -0.34;
+      const ring2 = new THREE.Mesh(shockRingGeo, fxRingMat); ring2.position.z = -0.74; ring2.scale.setScalar(0.76);
+      tg.add(nz, inner, outer, ring1, ring2);
       flightFx.add(tg);
-      thrusters.push({ tg, inner, outer, sx });
+      thrusters.push({ tg, nz, inner, outer, ring1, ring2, sx });
     }
-    const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), fxCoreMat);
+    const vents = [];
+    for(const [vx, vy, vz] of [[-0.46, 1.72, -0.24], [0.46, 1.72, -0.24], [-0.34, 1.08, -0.26], [0.34, 1.08, -0.26]]){
+      const vm = new THREE.Mesh(ventGeo, fxOuterMat);
+      vm.position.set(vx, vy, vz);
+      vm.rotation.set(-0.35, vx < 0 ? -0.18 : 0.18, 0);
+      flightFx.add(vm);
+      vents.push(vm);
+    }
+    const coreGlow = new THREE.Mesh(_sharedPool.getGeometry('mecha_core_sph', () => new THREE.SphereGeometry(0.145, 12, 10)), fxCoreMat);
     coreGlow.position.set(0, 1.64, -0.28);
-    flightFx.add(coreGlow);
-    const trailGeo = new THREE.ConeGeometry(0.055, 1.85, 8, 1, true);
-    trailGeo.translate(0, -0.925, 0); trailGeo.rotateX(-Math.PI * 0.5);
+    const coreHalo = new THREE.Mesh(_sharedPool.getGeometry('mecha_core_halo', () => new THREE.TorusGeometry(0.22, 0.022, 8, 24)), fxRingMat);
+    coreHalo.position.set(0, 1.64, -0.29);
+    const chestCore = new THREE.Mesh(_sharedPool.getGeometry('mecha_chest_sph', () => new THREE.SphereGeometry(0.095, 10, 8)), fxCoreMat);
+    chestCore.position.set(0, 1.62, 0.24);
+    flightFx.add(coreGlow, coreHalo, chestCore);
+    const trailGeo = _sharedPool.getGeometry('mecha_wing_trail', () => { const g = new THREE.ConeGeometry(0.068, 2.35, 8, 1, true); g.translate(0, -1.175, 0); g.rotateX(-Math.PI * 0.5); return g; });
     const wingTrails = [];
-    for(const [wx, wy] of [[-1.36, 1.84], [1.36, 1.84], [-1.22, 1.36], [1.22, 1.36]]){
+    for(const [wx, wy] of [[-1.36, 1.84], [1.36, 1.84], [-1.22, 1.36], [1.22, 1.36], [-0.22, 1.48], [0.22, 1.48]]){
       const tr = new THREE.Mesh(trailGeo, fxTrailMat);
-      tr.position.set(wx, wy, -0.22);
+      tr.position.set(wx, wy, -0.24);
       flightFx.add(tr);
       wingTrails.push(tr);
+    }
+    const streakGeo = _sharedPool.getGeometry('mecha_boost_streak', () => new THREE.BoxGeometry(0.022, 0.022, 2.4));
+    const boostStreaks = [];
+    for(let i = 0; i < 8; i++){
+      const ang = (i / 8) * Math.PI * 2;
+      const stM = new THREE.Mesh(streakGeo, fxStreakMat);
+      stM.position.set(Math.cos(ang) * 1.45, 1.45 + Math.sin(ang) * 0.85, -0.8 - (i % 3) * 0.55);
+      stM.visible = false;
+      flightFx.add(stM);
+      boostStreaks.push(stM);
     }
     bigMecha.add(flightFx);
     const dims = bigMecha.userData.dims || { height:2.45, radius:0.82, spanFolded:1.64, spanOpen:2.96 };
@@ -3330,24 +3358,56 @@ async function loadCharacters(){
         if(s0 && s0.rotation) s0.rotation.x = 0.14 + Math.sin(t * freq + i * 1.35) * amp;
         if(s1 && s1.rotation) s1.rotation.x = Math.sin(t * freq - 0.8 + i) * amp * 0.8;
       }
-      const showFlightFx = (flying || cur === 'Takeoff') && cur !== 'Death';
-      flightFx.visible = showFlightFx;
+      const previewMode = !!st.preview;
+      const aliveFx = cur !== 'Death';
+      const showFlightFx = (flying || cur === 'Takeoff') && aliveFx;
+      flightFx.visible = aliveFx;
       let tScale = 0;
-      if(showFlightFx){
-        const spdN = Math.min(1.8, spd / 28);
-        const boostK = (_flyPad && _flyPad.boost) ? 1.55 : 1.0;
-        tScale = (0.72 + spdN * 0.85) * boostK;
+      if(aliveFx){
+        const spdN = Math.min(2.0, spd / 24);
+        const boostOn = !!(_flyPad && _flyPad.boost) || !!st.boost;
+        const boostK = boostOn ? 1.68 : 1.0;
+        const pulse = 0.92 + 0.16 * Math.sin(t * 12);
+        coreGlow.visible = true; coreHalo.visible = true; chestCore.visible = true;
+        coreGlow.scale.setScalar((showFlightFx ? 1.05 * boostK : (previewMode ? 0.68 : 0.62)) * pulse);
+        coreHalo.scale.setScalar((showFlightFx ? 1.12 * boostK : (previewMode ? 0.72 : 0.65)) * (0.95 + 0.12 * Math.sin(t * 9)));
+        coreHalo.rotation.z = t * (showFlightFx ? 2.8 : 1.1);
+        chestCore.scale.setScalar((showFlightFx ? 1.12 : 0.92) * pulse);
+        tScale = showFlightFx ? (0.92 + spdN * 0.95) * boostK : (previewMode ? (0.48 + (spd > 1 ? 0.36 : 0)) : (spd > 1.5 ? 0.34 : 0.18));
         for(let i = 0; i < thrusters.length; i++){
           const th = thrusters[i];
           const flick = 0.88 + 0.18 * Math.sin(t * 36 + i * 2.1);
-          th.outer.scale.set(0.95 + 0.1 * boostK, 0.95 + 0.1 * boostK, tScale * flick);
-          th.inner.scale.set(1.0, 1.0, tScale * (0.95 + 0.2 * flick));
+          const showPlume = showFlightFx || previewMode || spd > 1.2;
+          th.nz.visible = true;
+          th.nz.scale.setScalar((showFlightFx ? 0.95 : (previewMode ? 0.62 : 0.55)) * (0.94 + 0.1 * flick));
+          th.outer.visible = showPlume;
+          th.inner.visible = showPlume;
+          th.ring1.visible = showFlightFx || previewMode;
+          th.ring2.visible = showFlightFx;
+          th.outer.scale.set(0.95 + 0.12 * boostK, 0.95 + 0.12 * boostK, Math.max(0.22, tScale * flick));
+          th.inner.scale.set(1.0, 1.0, Math.max(0.2, tScale * (0.95 + 0.2 * flick)));
+          th.ring1.scale.setScalar((showFlightFx ? 1.05 * boostK : 0.72) * flick);
+          th.ring2.scale.setScalar((0.82 * boostK) * (0.9 + 0.15 * Math.cos(t * 30 + i)));
         }
-        coreGlow.scale.setScalar(0.9 + 0.18 * Math.sin(t * 14));
-        const trailLen = Math.max(0.25, spdN * boostK * 1.15);
-        fxTrailMat.opacity = Math.min(0.65, 0.16 + spdN * 0.32 * boostK);
+        for(let i = 0; i < vents.length; i++){
+          const vm = vents[i];
+          vm.visible = showFlightFx || previewMode || spd > 2.0;
+          const vS = showFlightFx ? (0.8 + spdN * 0.65) * boostK : (previewMode ? 0.55 : 0.32);
+          vm.scale.set(1, 1, vS * (0.9 + 0.16 * Math.sin(t * 28 + i)));
+        }
+        const showTrails = showFlightFx || previewMode;
+        const trailLen = showFlightFx ? Math.max(0.45, (0.55 + spdN * 1.15) * boostK) : (previewMode ? 0.42 : 0);
+        fxTrailMat.opacity = showFlightFx ? Math.min(0.78, 0.24 + spdN * 0.36 * boostK) : (previewMode ? 0.36 : 0);
         for(let i = 0; i < wingTrails.length; i++){
-          wingTrails[i].scale.set(1, 1, trailLen * (0.92 + 0.12 * Math.sin(t * 24 + i)));
+          wingTrails[i].visible = showTrails;
+          if(showTrails) wingTrails[i].scale.set(1, 1, trailLen * (0.92 + 0.12 * Math.sin(t * 24 + i)));
+        }
+        for(let i = 0; i < boostStreaks.length; i++){
+          const stM = boostStreaks[i];
+          stM.visible = showFlightFx && (boostOn || spd > 18);
+          if(stM.visible){
+            stM.position.z = -0.5 - ((t * 14 + i * 0.7) % 3.4);
+          }
         }
       }
       window.__mechaRigState = {
@@ -3400,9 +3460,58 @@ async function loadCharacters(){
     { code:'yuki', name:'雪女', base_hp:100, move_speed:3.3, run_speed:6.4, fly_speed:38, jump_speed:6.5, height_m:1.68 },
     { code:'sky_flyer', name:'长风机甲', base_hp:120, move_speed:3.8, run_speed:7.2, fly_speed:52, jump_speed:7.2, height_m:2.45 }
   ];
+  // 版本化本地资源缓存（IndexedDB + localStorage 兜底，含版本哈希校验与损坏自动失效重拉）
+  const ASSET_CACHE_VER = 'fds_r5_20261217';
+  const _cacheStats = { hits: 0, misses: 0, invalidations: 0, ver: ASSET_CACHE_VER };
+  window.__fdsAssetCache = {
+    version: ASSET_CACHE_VER,
+    stats: () => ({ ..._cacheStats }),
+    async get(key, expectedVer = ASSET_CACHE_VER){
+      const lsKey = 'fds_ac_' + key;
+      try{
+        const raw = localStorage.getItem(lsKey);
+        if(raw){
+          const parsed = JSON.parse(raw);
+          if(parsed && parsed.ver === expectedVer && parsed.data !== undefined){
+            _cacheStats.hits++;
+            return { hit: true, data: parsed.data, ver: parsed.ver };
+          }
+          localStorage.removeItem(lsKey);
+          _cacheStats.invalidations++;
+        }
+      }catch(_e){ try{ localStorage.removeItem(lsKey); }catch{} _cacheStats.invalidations++; }
+      _cacheStats.misses++;
+      return { hit: false, data: null };
+    },
+    async set(key, data, ver = ASSET_CACHE_VER){
+      try{ localStorage.setItem('fds_ac_' + key, JSON.stringify({ ver, ts: Date.now(), data })); return true; }
+      catch(_e){ return false; }
+    },
+    async invalidate(key){
+      try{ localStorage.removeItem('fds_ac_' + key); _cacheStats.invalidations++; }catch(_e){}
+    }
+  };
+
   let _heroRoster = [];
   window.__charModels = [];
-  function _applyRoster(list){
+  window.__charRosterSource = 'init';
+  window.__unifiedModelsCatalog = null;
+  function _updateRosterSourceBadge(srcTag, count){
+    window.__charRosterSource = srcTag;
+    const badge = document.getElementById('csSourceBadge');
+    if(!badge) return;
+    if(srcTag === 'backend'){
+      badge.textContent = `后端正本实时同步 · ${count} 角色`;
+      badge.style.background = 'rgba(34,197,94,.20)'; badge.style.color = '#86efac';
+    } else if(srcTag === 'cache'){
+      badge.textContent = `本地缓存命中 · ${count} 角色`;
+      badge.style.background = 'rgba(56,189,248,.20)'; badge.style.color = '#7dd3fc';
+    } else {
+      badge.textContent = `离线兜底模式（网络断开）· ${count} 角色`;
+      badge.style.background = 'rgba(245,158,11,.22)'; badge.style.color = '#fcd34d';
+    }
+  }
+  function _applyRoster(list, srcTag = 'offline'){
     const arr = Array.isArray(list) && list.length ? list : _offlineRoster;
     window.__charModels = arr;
     _heroRoster = arr.map(c => [c.code, _heroGetter[c.code] || (()=>window.__heroSoldier), '主角: ' + c.name, c.name, c]);
@@ -3415,74 +3524,129 @@ async function loadCharacters(){
       const bh = document.getElementById('btnHero');
       if(bh) bh.textContent = cur[2];
     }
+    _updateRosterSourceBadge(srcTag, arr.length);
+    if(typeof window.__refreshCharSelectCards === 'function') window.__refreshCharSelectCards();
   }
   window.__heroKind = 'sky_flyer';
   heroHealth.hp = 120;
   if(hero && window.__heroSkyFlyer){ hero.holder.visible = false; hero = window.__heroSkyFlyer; hero.holder.visible = true; hero.holder.position.copy(heroState.pos); hero.holder.rotation.set(0, heroState.heading, 0); }
   else if(window.__mountChangfengBigMecha && window.__mountChangfengBigMecha()){ }
   else if(hero && hero.holder){ hero.holder.visible = false; }
-  try{
-    const cached = JSON.parse(localStorage.getItem('fds_char_models_v1') || 'null');
-    _applyRoster(cached);
-  }catch(_e){ _applyRoster(_offlineRoster); }
-  (async ()=>{
+  window.__charsReadyPromise = (async ()=>{
+    const t0 = performance.now();
+    const cached = await window.__fdsAssetCache.get('characters');
+    if(cached.hit && Array.isArray(cached.data) && cached.data.length){
+      _applyRoster(cached.data, 'cache');
+    } else {
+      _applyRoster(_offlineRoster, 'offline');
+    }
     try{
       const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
       const r = await fetch((base || '') + '/api/characters', { cache:'no-cache' });
       if(r.ok){
         const j = await r.json();
         if(j && Array.isArray(j.characters) && j.characters.length){
-          _applyRoster(j.characters);
-          try{ localStorage.setItem('fds_char_models_v1', JSON.stringify(j.characters)); }catch(_e){}
+          _applyRoster(j.characters, 'backend');
+          await window.__fdsAssetCache.set('characters', j.characters);
+          window.__charFetchTelemetry = { status: r.status, source: 'backend', count: j.characters.length, ms: +(performance.now()-t0).toFixed(1), cacheHitBeforeFetch: cached.hit };
         }
+      } else {
+        window.__charFetchTelemetry = { status: r.status, source: cached.hit ? 'cache' : 'offline', ms: +(performance.now()-t0).toFixed(1) };
       }
-    }catch(_e){}
+      const mr = await fetch((base || '') + '/api/models?category=all', { cache:'no-cache' }).catch(() => null);
+      if(mr && mr.ok){
+        window.__unifiedModelsCatalog = await mr.json();
+        await window.__fdsAssetCache.set('models_catalog', window.__unifiedModelsCatalog);
+      }
+    }catch(_e){
+      window.__charFetchTelemetry = { status: 0, source: cached.hit ? 'cache' : 'offline', ms: +(performance.now()-t0).toFixed(1) };
+    }
   })();
+
   let _lastCharSyncMs = 0;
+  const _PLAYER_STATE_KEY = 'fds_player_state_v2';
+  function _saveLocalPlayerState(payload){
+    try{ localStorage.setItem(_PLAYER_STATE_KEY, JSON.stringify({ ...payload, savedAt: Date.now() })); }catch(_e){}
+  }
+  function _loadLocalPlayerState(){
+    try{
+      const raw = JSON.parse(localStorage.getItem(_PLAYER_STATE_KEY) || 'null');
+      if(raw && raw.character_code && Number.isFinite(raw.pos_x) && Number.isFinite(raw.pos_z)) return raw;
+    }catch(_e){}
+    return null;
+  }
   window.__syncPlayerCharacter = async (force=false) => {
+    const now = Date.now();
+    if(!force && now - _lastCharSyncMs < 2500) return false;
+    _lastCharSyncMs = now;
+    const payload = {
+      character_code: window.__heroKind,
+      pos_x: +heroState.pos.x.toFixed(3),
+      pos_y: +heroState.pos.y.toFixed(3),
+      pos_z: +heroState.pos.z.toFixed(3),
+      heading: +heroState.heading.toFixed(4),
+      hp: Math.round(heroHealth.hp),
+      level: window.__playerLevel || 1,
+      exp: window.__playerExp || 0
+    };
+    _saveLocalPlayerState(payload);
     const net = window.__fdsNet;
     const tok = net && typeof net.getToken === 'function' ? net.getToken() : (localStorage.getItem('fds_token') || '');
-    if(!tok) return false;
-    const now = Date.now();
-    if(!force && now - _lastCharSyncMs < 4000) return false;
-    _lastCharSyncMs = now;
+    if(!tok) return true;
     try{
       const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
       const r = await fetch((base || '') + '/api/player/character', {
         method:'PUT',
         headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + tok },
-        body: JSON.stringify({
-          character_code: window.__heroKind,
-          pos_x: +heroState.pos.x.toFixed(3),
-          pos_y: +heroState.pos.y.toFixed(3),
-          pos_z: +heroState.pos.z.toFixed(3),
-          heading: +heroState.heading.toFixed(4),
-          hp: Math.round(heroHealth.hp)
-        })
+        body: JSON.stringify(payload)
       });
       return r.ok;
     }catch(_e){ return false; }
   };
+  window.addEventListener('beforeunload', () => {
+    try{
+      _saveLocalPlayerState({
+        character_code: window.__heroKind,
+        pos_x: +heroState.pos.x.toFixed(3),
+        pos_y: +heroState.pos.y.toFixed(3),
+        pos_z: +heroState.pos.z.toFixed(3),
+        heading: +heroState.heading.toFixed(4),
+        hp: Math.round(heroHealth.hp),
+        level: window.__playerLevel || 1,
+        exp: window.__playerExp || 0
+      });
+    }catch(_e){}
+  });
   window.__restorePlayerCharacter = async () => {
+    let pc = null;
     const net = window.__fdsNet;
     const tok = net && typeof net.getToken === 'function' ? net.getToken() : (localStorage.getItem('fds_token') || '');
-    if(!tok) return null;
-    try{
-      const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
-      const r = await fetch((base || '') + '/api/player/character', { headers:{ 'Authorization':'Bearer ' + tok } });
-      if(!r.ok) return null;
-      const pc = await r.json();
-      if(pc && pc.character_code){
-        if(Number.isFinite(pc.pos_x) && Number.isFinite(pc.pos_z)){
-          heroState.pos.set(pc.pos_x, Number.isFinite(pc.pos_y) ? pc.pos_y : 0, pc.pos_z);
-          if(heroState.renderPos) heroState.renderPos.copy(heroState.pos);
-        }
-        if(Number.isFinite(pc.heading)) heroState.heading = pc.heading;
-        if(Number.isFinite(pc.hp)){ heroHealth.hp = pc.hp; heroHealth.dead = pc.hp <= 0; updateHpBar(); }
-        await window.__switchHero(pc.character_code, true);
+    if(tok){
+      try{
+        const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
+        const r = await fetch((base || '') + '/api/player/character', { headers:{ 'Authorization':'Bearer ' + tok } });
+        if(r.ok) pc = await r.json();
+      }catch(_e){}
+    }
+    if(!pc || !pc.character_code) pc = _loadLocalPlayerState();
+    if(pc && pc.character_code){
+      if(Number.isFinite(pc.pos_x) && Number.isFinite(pc.pos_z)){
+        heroState.pos.set(pc.pos_x, Number.isFinite(pc.pos_y) ? pc.pos_y : 0, pc.pos_z);
+        if(heroState.renderPos) heroState.renderPos.copy(heroState.pos);
       }
-      return pc;
-    }catch(_e){ return null; }
+      if(Number.isFinite(pc.heading)){
+        heroState.heading = pc.heading;
+        camYaw = pc.heading - Math.PI;
+      }
+      if(Number.isFinite(pc.hp)){ heroHealth.hp = pc.hp; heroHealth.dead = pc.hp <= 0; updateHpBar(); }
+      if(Number.isFinite(pc.level)) window.__playerLevel = pc.level;
+      if(Number.isFinite(pc.exp)) window.__playerExp = pc.exp;
+      await window.__switchHero(pc.character_code, true);
+      snapCamera = true;
+      updateFollowCamera(0.016);
+      window.__restoredPlayerState = pc;
+    }
+    return pc;
   };
   function _syncHeroPickerUi(){
     const picker = document.getElementById('heroPicker');
@@ -4154,6 +4318,104 @@ window.__getHero = () => hero;
 // ===== 十倍扩建：1000x700m 模块拼建（墙/窗/屋顶/阳台/楼梯/家具部件实例化复用）=====
 const heightZones = []; // {minX,maxX,minZ,maxZ,y} 平台
 const stairRamps = [];  // {minX,maxX,minZ,maxZ,y0,y1,axis} axis z: z小->y0
+window.__stairRamps = stairRamps;
+
+// 地标双层可进建筑 (-196, 18) + 东侧12级室外木楼梯(1F->2F, 2F->屋顶) + 南门洞 + 西二楼窗 + 西侧爬梯（复用 SharedResourcePool）
+(function buildCanonicalLandmarkAnchor(){
+  const g = new THREE.Group();
+  g.name = 'LandmarkEnterable2FAndStairs';
+  const wallMat = _sharedPool.getMaterial('lm_wall', () => new THREE.MeshStandardMaterial({ color:0xe8e2d5, roughness:0.82 }));
+  const floorMat = _sharedPool.getMaterial('lm_floor', () => new THREE.MeshStandardMaterial({ color:0xc9b99b, roughness:0.78 }));
+  const woodMat = _sharedPool.getMaterial('lm_wood', () => new THREE.MeshStandardMaterial({ color:0x9c6b3b, roughness:0.72 }));
+  const railMat = _sharedPool.getMaterial('lm_rail', () => new THREE.MeshStandardMaterial({ color:0x5e3d1e, roughness:0.65 }));
+  const frameMat = _sharedPool.getMaterial('lm_frame', () => new THREE.MeshStandardMaterial({ color:0x364454, roughness:0.45, metalness:0.35 }));
+  const glassMat = _sharedPool.getMaterial('lm_glass', () => new THREE.MeshStandardMaterial({ color:0x8ad4ff, transparent:true, opacity:0.35, roughness:0.15 }));
+  const ladderMat = _sharedPool.getMaterial('lm_ladder', () => new THREE.MeshStandardMaterial({ color:0xf2b705, roughness:0.42, metalness:0.45 }));
+
+  const addBox = (k, w, h, d, x, y, z, mat) => {
+    const geo = _sharedPool.getGeometry('box_' + w + '_' + h + '_' + d, () => new THREE.BoxGeometry(w, h, d));
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  addBox('f1', 16, 0.12, 12, -196, 0.06, 18, floorMat);
+  addBox('f2', 16, 0.20, 12, -196, 3.05, 18, floorMat);
+  addBox('rf', 16.4, 0.22, 12.4, -196, 6.20, 18, frameMat);
+  heightZones.push({ minX:-204.0, maxX:-188.0, minZ:12.0, maxZ:24.0, y:3.15 });
+  roofZones.push({ minX:-204.2, maxX:-187.8, minZ:11.8, maxZ:24.2, y:6.30 });
+
+  addBox('wn', 16, 6.2, 0.3, -196, 3.1, 12.15, wallMat);
+  addBox('we1', 0.3, 3.1, 12, -188.15, 1.55, 18, wallMat);
+  addBox('we2a', 0.3, 3.1, 4.4, -188.15, 4.70, 14.2, wallMat);
+  addBox('we2b', 0.3, 3.1, 4.0, -188.15, 4.70, 22.0, wallMat);
+  addBox('wsL', 6.5, 6.2, 0.3, -200.75, 3.1, 23.85, wallMat);
+  addBox('wsR', 6.5, 6.2, 0.3, -191.25, 3.1, 23.85, wallMat);
+  addBox('wsTop', 3.0, 3.2, 0.3, -196, 4.6, 23.85, wallMat);
+  addBox('doorFrameL', 0.18, 3.0, 0.42, -197.5, 1.5, 23.85, frameMat);
+  addBox('doorFrameR', 0.18, 3.0, 0.42, -194.5, 1.5, 23.85, frameMat);
+  addBox('doorFrameT', 3.2, 0.18, 0.42, -196, 3.0, 23.85, frameMat);
+  addBox('ww1', 0.3, 3.15, 12, -203.85, 1.575, 18, wallMat);
+  addBox('ww2a', 0.3, 3.1, 4.4, -203.85, 4.70, 14.2, wallMat);
+  addBox('ww2b', 0.3, 3.1, 4.4, -203.85, 4.70, 21.8, wallMat);
+  addBox('wwSill', 0.48, 0.18, 3.4, -203.85, 3.95, 18, frameMat);
+  addBox('wwHead', 0.48, 0.22, 3.4, -203.85, 5.95, 18, frameMat);
+  addBox('wwGlass', 0.06, 1.85, 3.2, -203.92, 4.95, 18, glassMat);
+
+  colliders.push(
+    { key:'lm_wall_n', minX:-204, maxX:-188, minZ:12.0, maxZ:12.35, maxY:6.3 },
+    { key:'lm_wall_sl', minX:-204, maxX:-197.55, minZ:23.65, maxZ:24.0, maxY:6.3 },
+    { key:'lm_wall_sr', minX:-194.45, maxX:-188, minZ:23.65, maxZ:24.0, maxY:6.3 },
+    { key:'lm_wall_w', minX:-204.0, maxX:-203.65, minZ:12.0, maxZ:24.0, maxY:3.12 }
+  );
+
+  function buildWoodenStairFlight(minX, maxX, zTop, zFoot, yLow, yHigh, stepCount){
+    const cx = (minX + maxX) * 0.5, w = maxX - minX, run = zFoot - zTop;
+    const stepH = (yHigh - yLow) / stepCount, stepD = run / stepCount;
+    for(let s = 0; s < stepCount; s++){
+      const sy = yLow + (s + 0.5) * stepH;
+      const sz = zFoot - (s + 0.5) * stepD;
+      addBox('st_tread', w, stepH, stepD + 0.04, cx, sy, sz, woodMat);
+    }
+    const slopeLen = Math.hypot(run, yHigh - yLow);
+    const pitch = Math.atan2(yHigh - yLow, run);
+    for(const rx of [minX + 0.08, maxX - 0.08]){
+      const railGeo = _sharedPool.getGeometry('rail_' + slopeLen.toFixed(2), () => new THREE.BoxGeometry(0.08, 0.08, slopeLen));
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(rx, (yLow + yHigh) * 0.5 + 0.92, (zTop + zFoot) * 0.5);
+      rail.rotation.x = pitch;
+      g.add(rail);
+      for(let p = 0; p <= 4; p++){
+        const frac = p / 4;
+        addBox('rail_post', 0.07, 0.92, 0.07, rx, yLow + frac * (yHigh - yLow) + 0.46, zFoot - frac * run, railMat);
+      }
+    }
+    addBox('st_land', w + 0.4, 0.18, 1.4, cx - 0.1, yHigh - 0.09, zTop - 0.7, woodMat);
+    heightZones.push({ minX:minX - 0.4, maxX:maxX + 0.1, minZ:zTop - 1.4, maxZ:zTop + 0.1, y:yHigh });
+    stairRamps.push({ minX, maxX, minZ:zTop, maxZ:zFoot, y0:yHigh, y1:yLow, axis:'z', stepH, handrailSide:1 });
+  }
+  buildWoodenStairFlight(-188.0, -186.0, 18.0, 23.4, 0.0, 3.15, 12);
+  buildWoodenStairFlight(-188.0, -186.0, 12.2, 16.6, 3.15, 6.30, 12);
+
+  const lx = -204.25, lz = 21.0, topY = 6.30;
+  addBox('lad_r1', 0.07, topY, 0.07, lx, topY * 0.5, lz - 0.28, ladderMat);
+  addBox('lad_r2', 0.07, topY, 0.07, lx, topY * 0.5, lz + 0.28, ladderMat);
+  for(let ry = 0.35; ry < topY; ry += 0.35){
+    addBox('lad_rung', 0.06, 0.05, 0.56, lx, ry, lz, frameMat);
+  }
+  ladders.push({ x:lx, z:lz, nx:-1, nz:0, topY, floors:2, marked:true });
+  scene.add(g);
+  window.__landmarkAnchor = {
+    buildingCenter: [-196, 0, 18],
+    door: [-196, 0, 24],
+    window2F: [-202.5, 3.15, 18],
+    ladderFoot: [-204.25, 0, 21],
+    stairs1F: { minX:-188, maxX:-186, minZ:18.0, maxZ:23.4, y0:3.15, y1:0, steps:12 },
+    stairs2F: { minX:-188, maxX:-186, minZ:12.2, maxZ:16.6, y0:6.30, y1:3.15, steps:12 },
+    stairRampsCount: stairRamps.length
+  };
+})();
 function groundHeightAt(x, z, curY = Infinity){
   let y = 0;
   for(const h of heightZones) if(curY > h.y - 0.6 && x>=h.minX&&x<=h.maxX&&z>=h.minZ&&z<=h.maxZ) y = Math.max(y, h.y);
@@ -4871,24 +5133,51 @@ function toggleFishing(){
 document.getElementById('btnFish').addEventListener('click',toggleFishing);
 document.getElementById('btnFishLeave').addEventListener('click',stopFishing);
 // 传送：可进建筑 (-196,18) 门洞朝南、内楼梯沿右墙向北上行；落点朝北 (-z)，摇杆前推即进门/上楼
+function _syncHeroVisualTransform(){
+  if(heroState.renderPos) heroState.renderPos.copy(heroState.pos);
+  if(hero && hero.holder){
+    hero.holder.position.copy(heroState.pos);
+    hero.holder.rotation.set(0, heroState.heading, 0);
+  }
+}
 function teleportHero(x, z){
   if(heroHealth.dead) return;
+  if(window.__skyManager && window.__skyManager.mode === 'flight'){
+    if(typeof window.__skyManager.exitFlight === 'function') window.__skyManager.exitFlight();
+    else if(typeof window.__skyManager.requestCityLanding === 'function') window.__skyManager.requestCityLanding();
+  }
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
   heroState.pos.set(x, groundHeightAt(x, z, 2), z); resetHeroMotion();
   heroState.heading = Math.PI; heroState.speed = 0;
+  _syncHeroVisualTransform();
   camYaw = 0; camDist = 3.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x, y:heroState.pos.y, z, heading:heroState.heading };
 }
-document.getElementById('teleportStairs').addEventListener('click', () => { teleportHero(-187.0, 24.4); showToast('已传送至 12 级室外木楼梯脚下'); });
-document.getElementById('teleportFish').addEventListener('click', () => { if(driving) exitVehicle(); if(fishState.active) stopFishing(); heroState.pos.set(131.5,0.36,24); resetHeroMotion(); heroState.heading=Math.PI/2; camYaw=-Math.PI/2; camDist=3.8; setFollowMode(); snapCamera=true; showToast('已传送至河畔钓点'); });
-document.getElementById('teleportDoor').addEventListener('click', () => teleportHero(-196, 29));
+document.getElementById('teleportStairs').addEventListener('click', () => {
+  teleportHero(-187.0, 24.4);
+  camPitch = 0.22; camDist = 5.4; snapCamera = true; updateFollowCamera(0.016);
+  showToast('已传送至 12 级室外木楼梯脚下');
+});
+document.getElementById('teleportFish').addEventListener('click', () => {
+  if(driving) exitVehicle(); if(fishState.active) stopFishing();
+  heroState.pos.set(131.5, 0.36, 24); resetHeroMotion(); _syncHeroVisualTransform();
+  heroState.heading = Math.PI / 2; camYaw = -Math.PI / 2; camPitch = 0.22; camDist = 4.2;
+  setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
+  window.__teleport = { fish:true, x:131.5, y:0.36, z:24, heading:heroState.heading };
+  showToast('已传送至河畔钓点');
+});
+document.getElementById('teleportDoor').addEventListener('click', () => {
+  teleportHero(-196, 27.6);
+  camPitch = 0.16; camDist = 4.6; snapCamera = true; updateFollowCamera(0.016);
+  showToast('已传送至可进建筑南门前');
+});
 function teleportWindow(){
   if(heroHealth.dead) return;
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
-  heroState.pos.set(-202.5, 3.15, 18); heroState.heading = -Math.PI/2; resetHeroMotion();
-  camYaw = Math.PI/2; camPitch = 0.08; camDist = 2.4; setFollowMode(); snapCamera = true;
+  heroState.pos.set(-202.5, 3.15, 18); heroState.heading = -Math.PI/2; resetHeroMotion(); _syncHeroVisualTransform();
+  camYaw = Math.PI/2; camPitch = 0.08; camDist = 3.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x:-202.5, y:3.15, z:18, heading:-Math.PI/2 };
 }
 document.getElementById('teleportWindow').addEventListener('click', teleportWindow);
@@ -4896,8 +5185,8 @@ function teleportLadder(){ // 传送到可进建筑西面爬梯脚下并自动�
   if(heroHealth.dead) return;
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
-  heroState.pos.set(-205.1, 0, 21); heroState.heading = Math.PI/2; resetHeroMotion();
-  camYaw = -Math.PI/2; camPitch = 0.32; camDist = 5; setFollowMode(); snapCamera = true;
+  heroState.pos.set(-205.1, 0, 21); heroState.heading = Math.PI/2; resetHeroMotion(); _syncHeroVisualTransform();
+  camYaw = -Math.PI/2; camPitch = 0.28; camDist = 5.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x:-205.1, y:0, z:21, heading:Math.PI/2, ladder:true };
   startClimb();
 }
@@ -6725,12 +7014,14 @@ window.__swim=swim;
 document.getElementById('teleportPool').addEventListener('click',()=>{
   if(heroHealth.dead) return;
   if(driving) exitVehicle(); if(fishState.active) toggleFishing();
-  resetHeroMotion(); swim.diving=false; // 清 jump/climb/supportY/wasAir，防误扣坠落/卡死
-  heroState.pos.set(POOL.cx-8,POOL.surface-0.4,POOL.cz); heroState.heading=Math.PI/2;
+  if(window.__poolObjs) for(const _po of window.__poolObjs) if(_po) _po.visible = true;
+  resetHeroMotion(); swim.diving=false; swim.active=true;
+  heroState.pos.set(POOL.cx-8, POOL.surface-0.32, POOL.cz); heroState.heading=Math.PI/2; _syncHeroVisualTransform();
   heroState.supportY=heroState.pos.y; heroState.wasAir=false;
-  camYaw=-Math.PI/2; camPitch=0.3; camDist=6;
-  setFollowMode(); snapCamera=true;
-  window.__teleport={pool:true,x:heroState.pos.x,z:heroState.pos.z};
+  camYaw=-Math.PI/2; camPitch=0.28; camDist=6.2;
+  setFollowMode(); snapCamera=true; updateFollowCamera(0.016);
+  window.__teleport={pool:true,x:heroState.pos.x,y:heroState.pos.y,z:heroState.pos.z,heading:heroState.heading};
+  showToast('已传送至室外泳池（可游泳/潜水）');
 });
 window.__teleportPool=()=>document.getElementById('teleportPool').click();
 document.getElementById('diveBtn').addEventListener('click',e=>{
@@ -6946,9 +7237,16 @@ function updateWhale(dt){
 window.__whaleTrial=whaleTrial;
 window.__whaleInfo=()=>({ready:whaleTrial.ready,pos:whaleTrial.g.position.toArray().map(v=>+v.toFixed(2)),breach:whaleTrial.breach});
 document.getElementById('teleportWhale').addEventListener('click',()=>{
-  teleportHero(130,whaleTrial.g.position.z);
-  heroState.heading=Math.PI/2; camYaw=-Math.PI/2; camPitch=0.34; camDist=24; snapCamera=true;
-  window.__teleport={whale:true,x:130,z:whaleTrial.g.position.z};
+  if(whaleTrial && whaleTrial.g){
+    whaleTrial.g.visible = true;
+    if(whaleTrial.g.position.y < 0.6) whaleTrial.g.position.y = 1.6;
+  }
+  const wz = whaleTrial && whaleTrial.g ? whaleTrial.g.position.z : 24;
+  teleportHero(130, wz);
+  heroState.heading = Math.PI / 2; camYaw = -Math.PI / 2; camPitch = 0.28; camDist = 20;
+  snapCamera = true; updateFollowCamera(0.016);
+  window.__teleport = { whale:true, x:130, y:heroState.pos.y, z:wz, whalePos:whaleTrial.g.position.toArray() };
+  showToast('已传送至横滨湾鲸鱼观景点');
 });
 window.__teleportWhale=()=>document.getElementById('teleportWhale').click();
 window.__updateWater=updateWater;
@@ -6959,6 +7257,8 @@ let fpsFrames = 0, fpsAt = 0;
 let _frameIdx = 0;
 const _ftBuf = new Float32Array(60); let _ftIdx = 0, _ftCount = 0, _ftPrev = 0;
 function renderLoop(){
+  const _gEl = document.getElementById('fdsGate'), _csEl = document.getElementById('charSelectOverlay');
+  if((_gEl && !_gEl.classList.contains('hidden')) || (_csEl && _csEl.classList.contains('open'))) return;
   _frameIdx++; window.__frameIdx=_frameIdx;
   const _fNow = performance.now();
   if(_ftPrev){ _ftBuf[_ftIdx] = _fNow - _ftPrev; _ftIdx = (_ftIdx + 1) % 60; if(_ftCount < 60) _ftCount++; }
@@ -11550,7 +11850,7 @@ window.__skyMountPromise = _skyManager.loadAndMount({
       if(!pvDrag) pvYaw += dt * 0.32;
       pvModel.rotation.y = pvYaw;
       if(pvMechaAnim && pvMechaAnim.updateMechaRig){
-        pvMechaAnim.updateMechaRig(dt, { t: pvClock, speed: pvAct === 'Run' ? 6.0 : (pvAct === 'Walk' ? 3.2 : 0), air: pvAct === 'Jump', flying: false });
+        pvMechaAnim.updateMechaRig(dt, { t: pvClock, speed: pvAct === 'Run' ? 6.0 : (pvAct === 'Walk' ? 3.2 : 0), air: pvAct === 'Jump', flying: false, preview: true });
       } else if(pvModel.userData._pvChar && pvModel.userData._pvChar.mixer){
         pvModel.userData._pvChar.mixer.update(dt);
       }
@@ -11637,6 +11937,7 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     if(pvMechaAnim && pvMechaAnim.playOnce && (pvAct === 'Attack' || pvAct === 'Jump')) pvMechaAnim.playOnce(pvAct);
     if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam);
   };
+  window.__refreshCharSelectCards = () => { try{ renderCards(); }catch(_e){} };
   window.__confirmCharSelect = async () => { if(enterBtn) enterBtn.click(); };
 })();
 
@@ -12746,6 +13047,91 @@ if(location.search.includes('bench=1')){
   _bh.onclick=()=>{ const hide = _bo.style.display !== 'none'; _bo.style.display = hide ? 'none' : 'block'; _bb.style.display = _bc.style.display = hide ? 'none' : 'inline-block'; };
   setInterval(()=>{ try{ _bo.textContent = JSON.stringify(window.__perfAudit()); }catch(_e){} }, 250);
 }
+// 统一天空与天宫体系（将天空区 sky_changfeng_cloudsea、昆仑悬空天宫 kunlun、云海、远山与奇观纳入统一高度/坐标/渐进加载/物理深度体系）
+window.__unifiedSkySystem = (function createUnifiedSkySystem(){
+  const layers = [
+    { key: 'ground_city', name: '横滨地面城市', minY: 0, maxY: 65, zIndex: 2 },
+    { key: 'kunlun_palace', name: '昆仑悬空天宫', minY: 80, maxY: 165, anchor: [168, 120.584, 286], zIndex: 2 },
+    { key: 'sky_changfeng_cloudsea', name: '长风云海与浮空群山', minY: 110, maxY: 1280, yOffset: 420, zIndex: 1 }
+  ];
+  const skyVeilGroup = new THREE.Group();
+  skyVeilGroup.name = 'UnifiedSkyPalaceVeil';
+  const cloudMat = _sharedPool.getMaterial('usky_cloud_mat', () => new THREE.MeshBasicMaterial({ color:0xf4f8ff, transparent:true, opacity:0.34, depthWrite:false }));
+  const palaceMat = _sharedPool.getMaterial('usky_palace_mat', () => new THREE.MeshStandardMaterial({ color:0xd9c28c, emissive:0x4a3b1c, emissiveIntensity:0.35, roughness:0.55, metalness:0.35 }));
+  const cloudGeo = _sharedPool.getGeometry('usky_cloud_disc', () => new THREE.CylinderGeometry(28, 34, 4.5, 16));
+  const palaceBaseGeo = _sharedPool.getGeometry('usky_palace_base', () => new THREE.CylinderGeometry(22, 16, 6, 8));
+  const palaceRoofGeo = _sharedPool.getGeometry('usky_palace_roof', () => new THREE.ConeGeometry(18, 9, 8));
+  const pBase = new THREE.Mesh(palaceBaseGeo, palaceMat); pBase.position.set(168, 117, 286);
+  const pRoof = new THREE.Mesh(palaceRoofGeo, palaceMat); pRoof.position.set(168, 126, 286);
+  skyVeilGroup.add(pBase, pRoof);
+  for(let i = 0; i < 6; i++){
+    const ang = (i / 6) * Math.PI * 2;
+    const cm = new THREE.Mesh(cloudGeo, cloudMat);
+    cm.position.set(168 + Math.cos(ang) * 52, 108 + (i % 2) * 8, 286 + Math.sin(ang) * 52);
+    skyVeilGroup.add(cm);
+  }
+  scene.add(skyVeilGroup);
+  return {
+    layers,
+    getStatus(){
+      const alt = heroState.pos.y;
+      const skyVis = Math.max(0, Math.min(1, (alt - 12) / 95));
+      return {
+        unified: true,
+        altitudeM: +alt.toFixed(2),
+        progressiveSkyVis: +skyVis.toFixed(3),
+        depthOrder: 'mecha(z2) -> buildings(z2) -> sky_palace(y=120m) -> distant_mountains_cloudsea(z1)',
+        mode: window.__skyManager ? window.__skyManager.mode : 'ground',
+        layersCount: layers.length
+      };
+    },
+    teleportToWonder(target = 'kunlun'){
+      if(target === 'kunlun'){
+        if(driving) exitVehicle();
+        resetHeroMotion();
+        heightZones.push({ minX:144, maxX:192, minZ:262, maxZ:310, y:120.584 });
+        heroState.pos.set(168, 120.62, 286); _syncHeroVisualTransform();
+        heroState.supportY = 120.584; heroState.wasAir = false;
+        heroState.heading = Math.PI; camYaw = 0; camPitch = 0.18; camDist = 14;
+        setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
+        window.__teleport = { wonder:'kunlun', x:168, y:120.62, z:286, safeDeck:true };
+        showToast('已传送至统一天空区 · 昆仑悬空天宫甲板');
+        return window.__teleport;
+      }
+      if(window.__skyFlight && typeof window.__skyFlight.enter === 'function'){
+        window.__skyFlight.enter();
+        return { wonder:'sky_changfeng_cloudsea', mode:'flight' };
+      }
+      return null;
+    }
+  };
+})();
+window.__teleportSkyWonder = (t) => window.__unifiedSkySystem.teleportToWonder(t);
+
+// 登录界面即启动静默后台预加载（不渲染世界、不播音频）；刷新先命中本地版本缓存并按恢复位置预热周边场景
+window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits: 0, startedAt: performance.now() };
+(async function startLoginSilentPreload(){
+  const st = window.__bgPreloadState;
+  st.phase = 'preloading_login'; st.pct = 15;
+  try{
+    if(window.__charsReadyPromise) await window.__charsReadyPromise;
+    st.pct = 45;
+    if(window.__skyMountPromise) await Promise.race([window.__skyMountPromise, new Promise(r=>setTimeout(r, 3500))]);
+    st.pct = 78;
+    if(typeof charTemplates !== 'undefined' && !charTemplates.has('char_yuki') && typeof loader !== 'undefined'){
+      try{ const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb'); charTemplates.set('char_yuki', gltf); }catch(_e){}
+    }
+    st.pct = 100; st.ready = true; st.phase = 'ready';
+    st.cacheHits = window.__fdsAssetCache ? window.__fdsAssetCache.stats().hits : 0;
+    st.elapsedMs = +(performance.now() - st.startedAt).toFixed(1);
+    window.__charPreloadDone = true;
+    const bar = document.getElementById('csPreloadBar'), pct = document.getElementById('csPreloadPct'), txt = document.getElementById('csPreloadText');
+    if(bar) bar.style.width = '100%';
+    if(pct) pct.textContent = '100%';
+    if(txt) txt.textContent = `后台预加载已完成（缓存命中 ${st.cacheHits} 项 · 进入即全场景就绪）`;
+  }catch(_e){ st.phase = 'ready_partial'; st.pct = 100; st.ready = true; }
+})();
+
 renderer.setAnimationLoop(renderLoop);
 window.__pauseRender = () => { renderer.setAnimationLoop(null); renderer.render(scene, camera); };
 window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);

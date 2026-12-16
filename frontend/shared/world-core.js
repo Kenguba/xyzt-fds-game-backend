@@ -76,6 +76,56 @@ export class SharedResourcePool {
     this.materials = new Set();
     this.textures = new Set();
     this.objects = new Set();
+    this._geoMap = new Map();
+    this._matMap = new Map();
+    this._texMap = new Map();
+    this._clipMap = new Map();
+    this._hits = { geo: 0, mat: 0, tex: 0, clip: 0 };
+    this._misses = { geo: 0, mat: 0, tex: 0, clip: 0 };
+  }
+  getGeometry(key, factory) {
+    if (this._geoMap.has(key)) { this._hits.geo++; return this._geoMap.get(key); }
+    this._misses.geo++;
+    const g = factory();
+    if (g) { this._geoMap.set(key, g); this.geometries.add(g); }
+    return g;
+  }
+  getMaterial(key, factory) {
+    if (this._matMap.has(key)) { this._hits.mat++; return this._matMap.get(key); }
+    this._misses.mat++;
+    const m = factory();
+    if (m) { this._matMap.set(key, m); this.trackMaterial(m); }
+    return m;
+  }
+  getTexture(key, factory) {
+    if (this._texMap.has(key)) { this._hits.tex++; return this._texMap.get(key); }
+    this._misses.tex++;
+    const t = factory();
+    if (t) { this._texMap.set(key, t); this.textures.add(t); }
+    return t;
+  }
+  getClip(key, factory) {
+    if (this._clipMap.has(key)) { this._hits.clip++; return this._clipMap.get(key); }
+    this._misses.clip++;
+    const c = factory();
+    if (c) this._clipMap.set(key, c);
+    return c;
+  }
+  stats() {
+    const totalHits = this._hits.geo + this._hits.mat + this._hits.tex + this._hits.clip;
+    const totalMisses = this._misses.geo + this._misses.mat + this._misses.tex + this._misses.clip;
+    const total = totalHits + totalMisses;
+    return {
+      uniqueGeometries: this._geoMap.size,
+      uniqueMaterials: this._matMap.size,
+      uniqueTextures: this._texMap.size,
+      uniqueClips: this._clipMap.size,
+      hits: { ...this._hits },
+      misses: { ...this._misses },
+      totalHits,
+      totalMisses,
+      reuseRatePct: total > 0 ? +(100 * totalHits / total).toFixed(1) : 0
+    };
   }
   trackGeometry(g) { if (g) this.geometries.add(g); return g; }
   trackMaterial(m) {
@@ -110,6 +160,10 @@ export class SharedResourcePool {
     this.geometries.clear();
     this.materials.clear();
     this.textures.clear();
+    this._geoMap.clear();
+    this._matMap.clear();
+    this._texMap.clear();
+    this._clipMap.clear();
   }
 }
 

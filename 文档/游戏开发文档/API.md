@@ -96,3 +96,18 @@
 - `GET /api/characters`：公开只读（`Cache-Control: public, max-age=60`），返回后端 `character_models` 表全部启用主角清单（`code / name / model_asset / script_id / script_ver / textures / animations / unified_model_key / height_m / scale / base_hp / move_speed / run_speed / fly_speed / jump_speed / sort_order`）。前端选角器与基础属性均以此为正本。
 - `GET /api/player/character`：需 Bearer 鉴权（同账号会话，只读本人），返回当前账号在 `player_characters` 中的角色状态（首次自动初始化为 `soldier`、满血 100、横滨出生点 `(-20, 0, 3.4)`）。
 - `PUT /api/player/character`：需 Bearer 鉴权（只写本人），提交 `character_code / pos_x / pos_y / pos_z / heading / hp / level / exp / appearance`，校验 `character_code` 存在于 `character_models` 后落库持久化并返回最新状态。
+
+
+## 统一模型体系接口（R5 定版）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/api/characters` | 公开 (`Policy::ReadPull`) | 返回 `character_models` 全部启用主角名单与属性（游客与登录态均返回 HTTP 200，`Cache-Control: public, max-age=60`）。 |
+| `GET` | `/api/player/character` | Bearer 会话 | 读取当前账号选角、`pos_x/y/z`、`heading`、`hp/max_hp`、`level`、`exp`、`appearance`。 |
+| `PUT` | `/api/player/character` | Bearer 会话 | 持久化玩家选角、实时坐标、朝向、血量与成长进度（刷新还原依据）。 |
+| `GET` | `/api/models?category=living\|building\|vehicle_object\|all` | 公开 | 返回生物/建筑/载具物体统一模型目录（含 `resource_manifest`、`generator_code`、`draw_spec`、`time_seed`、`change_formula`、`change_params`）。 |
+| `POST` | `/api/models/generate` | 限流 (`Policy::RateLimit`) | 后端生成器按 `event_key` 幂等生成区域模型实例，重放同一 `event_key` 返回 `idempotent_replay: true` 且不重复建实例。 |
+| `GET` | `/api/models/instances?zone_key=...&model_code=...` | 公开 | 查询区域挂载的实时模型实例（含多玩家 `owner_uid` 隔离、坍塌阶段 `collapse_stage`、残血与附件）。 |
+| `POST` | `/api/models/events` | 限流 | 按 `event_key` 幂等记录攻击/破坏/坍塌/轰飞砸中(`blast_fly`/`blast_hit`)事件并推进目标 `hp`/`life_state`/`collapse_stage`。 |
+| `POST` | `/api/models/ledger` | 限流 | 追加式只增账本，按 `ledger_key` 幂等记录增减量、来源/去向、原因与关联事件。 |
+| `GET` | `/api/models/eval-time?model_code=...&day=...` | 公开 | 确定性时间种子 + 变化公式求值（如 `plant_sakura_tree` 季节生长、`bld_old_warehouse` 建筑风化老化）。 |
