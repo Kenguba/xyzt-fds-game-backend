@@ -11,7 +11,7 @@ INSERT INTO script_zones (
  1, 0, 'sky_changfeng_cloudsea', 'sky',
  -2360000, 2440000, 80000, 1280000, -2408000, 2392000,
  40000, 320000, -8000, 1,
- 'changfeng-sky-world', '2.0.0', '/sky/changfeng-sky.js', '/sky/changfeng-sky.css', 'mountSkyZone', 'a75f4bb275c53daecd57b1906c0d2811d75694f643c02e3fab0d70abe612ccf0',
+ 'changfeng-sky-world', '2.1.0', '/sky/changfeng-sky.js', '/sky/changfeng-sky.css', 'mountSkyZone', '90a1a21430d11aa9b3830c83e07b7aaed813c0efad4ebe6c996e9d6b32100ce7',
  3200000, 3800000, 0, -1000000, 100,
  '{"main_mountain_base_y_mm":80000,"sky_y_offset_mm":420000,"cloud_base_y_mm":110000,"cloud_top_y_mm":420000,"cloud_renderer":"webgl2_3d_volumetric_and_webgpu_1to1","golden_tower_offset_mm":[1120000,340000,-720000],"cruise_alt_mm":360000,"hero_spawn_ground_mm":[40000,0,120000],"hero_presets":["changfeng_white","qingya_jade","xuantie_dark"]}'::jsonb
 )

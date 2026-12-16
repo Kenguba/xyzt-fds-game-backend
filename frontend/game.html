@@ -81,16 +81,14 @@
   #heroPicker .hp-btn{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.12);color:#eef4fa;font-size:12px;font-weight:650;border:1px solid rgba(255,255,255,.16);cursor:pointer}
   #heroPicker .hp-btn.active{background:linear-gradient(135deg,#e2ae4d,#c78322);color:#141a22;border-color:#ffe4a0}
   #heroPicker .hp-close{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.08);color:#c2d4e6;font-size:12px;cursor:pointer}
-  #flightHud{position:fixed;right:14px;top:58px;z-index:14;display:none;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
-  #flightHud.airborne{display:flex}
-  #flightTelemetry{pointer-events:auto;padding:5px 11px;border-radius:999px;background:rgba(12,24,38,.78);color:#f7e4b2;font-size:11px;font-weight:700;letter-spacing:.3px;border:1px solid rgba(226,174,77,.42);box-shadow:0 4px 14px rgba(0,0,0,.22)}
-  #flightControls{pointer-events:auto;display:grid;grid-template-columns:repeat(3,auto);gap:6px;padding:7px;border-radius:14px;background:rgba(12,24,38,.76);backdrop-filter:none;border:1px solid rgba(255,255,255,.16)}
-  #flightControls button{padding:7px 11px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(28,126,214,.86);color:#fff;box-shadow:0 3px 10px rgba(0,0,0,.22);touch-action:none;user-select:none}
-  #flightControls button.gold{background:linear-gradient(135deg,#e5b24c,#c97f1d);color:#141a22}
-  #flightControls button.warn{background:rgba(198,64,52,.92)}
-  #flightControls button.on{box-shadow:0 0 0 2px #ffdf8c,0 4px 12px rgba(229,178,76,.45)}
   #btnFlyToggle{background:linear-gradient(135deg,#1c7ed6,#135ca0)!important}
   #btnFlyToggle.airborne{background:linear-gradient(135deg,#e5b24c,#c97f1d)!important;color:#141a22!important}
+  #actBtns button.fly-only{display:none}
+  #actBtns button.fly-only.held{box-shadow:0 0 0 2px #ffdf8c,0 6px 16px rgba(229,178,76,.45);background:linear-gradient(135deg,#e5b24c,#c97f1d);color:#141a22}
+  body.flight-mode .panel,body.flight-mode #hpWrap,body.flight-mode #fishBadge,body.flight-mode #growthHud,body.flight-mode #windHud,body.flight-mode #progressWrap,body.flight-mode #btnVehicle,body.flight-mode #heroPicker,body.flight-mode #actBtns button:not(.fly-keep){display:none!important}
+  body.flight-mode #joy{display:block!important;left:20px;bottom:24px;z-index:12}
+  body.flight-mode #actBtns{display:grid!important;right:16px;bottom:24px;z-index:12;grid-template-columns:repeat(3,52px);gap:10px}
+  body.flight-mode #actBtns button.fly-only{display:block}
 </style>
 <script type="importmap">
 {"imports":{
@@ -108,7 +106,6 @@
     <button type="button" style="background:#1d9e57" onclick="window.__gotoEntrance&&window.__gotoEntrance('soccer')">⚽ 足球体育馆</button>
     <button type="button" style="background:#b3541e" onclick="window.__gotoEntrance&&window.__gotoEntrance('saltline')">港口入口</button>
     <button type="button" style="background:#4b3ca7" onclick="window.__toggleGpt63Menu&&window.__toggleGpt63Menu()">奇观九件</button>
-    <button id="skyFlightBtn" type="button" style="background:#1c7ed6" onclick="window.__skyFlight&&window.__skyFlight.toggle()">☁ 高空巡航</button>
     <button id="followView" type="button">人物镜头</button>
     <button id="streetView" class="secondary" type="button">街道视角</button>
     <button id="topView" class="secondary" type="button">俯瞰街区</button>
@@ -223,7 +220,11 @@
   <button id="btnFish" type="button" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
   <button id="btnFishLeave" type="button" style="display:none" title="起身离开">起身离开</button>
   <button id="btnHero" type="button" title="选择/切换主角 (H)">主角: 士兵</button>
-  <button id="btnFlyToggle" type="button" title="起飞 / 着陆 (F/起飞)">✈ 起飞</button>
+  <button id="btnFlyUp" class="fly-keep fly-only" type="button" title="上升 (E)">上升</button>
+  <button id="btnFlyDown" class="fly-keep fly-only" type="button" title="下降 (Q)">下降</button>
+  <button id="btnFlyBoost" class="fly-keep fly-only" type="button" title="加速 (Shift)">加速</button>
+  <button id="btnFlyHover" class="fly-keep fly-only" type="button" title="悬停 (Space)">悬停</button>
+  <button id="btnFlyToggle" class="fly-keep" type="button" title="起飞 / 着陆">✈ 起飞</button>
 </div>
 <div id="heroPicker" role="dialog" aria-label="选择主角">
   <button class="hp-btn active" type="button" data-hero="soldier">士兵</button>
@@ -232,19 +233,6 @@
   <button class="hp-btn" type="button" data-hero="yuki">雪女</button>
   <button class="hp-btn" type="button" data-hero="sky_flyer">长风</button>
   <button class="hp-close" type="button" id="heroPickerClose">收起</button>
-</div>
-<div id="flightHud" aria-label="飞行控制面板">
-  <div id="flightTelemetry">长风 · ALT 0m · SPD 0m/s</div>
-  <div id="flightControls">
-    <button id="btnFlightAsc" type="button" title="爬升 (Space)">＋ 爬升</button>
-    <button id="btnFlightDesc" type="button" title="下降 (C)">− 下降</button>
-    <button id="btnFlightBoost" class="gold" type="button" title="加力 (Shift)">⚡ 加力</button>
-    <button id="btnFlightHover" type="button" title="悬停">悬停</button>
-    <button id="btnFlightTour" type="button" title="自动巡航 (G)">自动巡航</button>
-    <button id="btnFlightCam" type="button" title="切换视角 (V)">视角: 追尾</button>
-    <button id="btnFlightHero" class="gold" type="button" title="切换角色">选人</button>
-    <button id="btnFlightLand" class="warn" type="button" title="着陆返回地面" style="grid-column:span 2">⬇ 着陆</button>
-  </div>
 </div>
 <button id="btnVehicle" type="button">上车 (E)</button>
 <div id="progressWrap">
@@ -5831,7 +5819,7 @@ function updateAnimalGrowth(dt, dYears, t){
   if(window.__catIM) window.__catIM.instanceMatrix.needsUpdate=true;
 }
 // 养成 HUD：游戏日期时钟 + 阶段统计（极简一行）
-const growthHud=document.createElement('div');
+const growthHud=document.createElement('div');growthHud.id='growthHud';
 growthHud.style.cssText='position:fixed;left:10px;top:78px;max-width:min(62vw,560px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:30;color:#fff;'+
   'background:rgba(20,26,34,.55);padding:5px 10px;border-radius:999px;font-size:12px;pointer-events:none';
 document.body.appendChild(growthHud);
@@ -5968,7 +5956,7 @@ function computeWind(serverSec){
     vx:Math.sin(ang)*base, vz:Math.cos(ang)*base, speed:base };
 }
 window.__wind=computeWind();
-const windHud=document.createElement('div');
+const windHud=document.createElement('div');windHud.id='windHud';
 windHud.style.cssText='position:fixed;left:10px;top:108px;max-width:min(62vw,560px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:30;color:#fff;'+
   'background:rgba(20,26,34,.55);padding:5px 10px;border-radius:999px;font-size:12px;pointer-events:none';
 windHud.textContent='今日风向 '+window.__wind.dir+'风 · 风速 '+window.__wind.speed.toFixed(1)+' m/s';
@@ -10878,21 +10866,44 @@ window.__backendSync = (function(){
 // [Changfeng 1:1 Sky Script-Zone Fusion] Official backend /api/script-zones (sky_changfeng_cloudsea)
 const _flightBgColor = new THREE.Color(0x9dc4e4);
 const _skyApiClient = new ApiClient(resolveApiBase(), { prefix: 'fdsgame' });
-const _skySavedCamPos = new THREE.Vector3(), _skySavedCamQuat = new THREE.Quaternion();
 let _skySavedFov = camera.fov;
+const _flyPad = { up: 0, down: 0, boost: 0, hover: 0 };
+const _flyExtInput = { turn: 0, gas: 0, pitch: 0, lift: 0, brake: false, boost: false };
+const _btnFlyToggle = document.getElementById('btnFlyToggle');
+function _syncFlyToggleLabel(isFlight, isLanding = false){
+  if(!_btnFlyToggle) return;
+  _btnFlyToggle.classList.toggle('airborne', isFlight);
+  _btnFlyToggle.textContent = !isFlight ? '✈ 起飞' : (isLanding ? '取消降落' : '⬇ 着陆');
+}
+function _bindFlyHold(id, key){
+  const el = document.getElementById(id); if(!el) return;
+  const down = e => { e.preventDefault(); _flyPad[key] = 1; el.classList.add('held'); try{ el.setPointerCapture(e.pointerId); }catch{} };
+  const up = () => { _flyPad[key] = 0; el.classList.remove('held'); };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+}
+_bindFlyHold('btnFlyUp', 'up');
+_bindFlyHold('btnFlyDown', 'down');
+_bindFlyHold('btnFlyBoost', 'boost');
+_bindFlyHold('btnFlyHover', 'hover');
+if(_btnFlyToggle){
+  _btnFlyToggle.addEventListener('click', () => {
+    if(_skyManager.mode === 'flight') _skyManager.requestCityLanding();
+    else window.__skyFlight.enter();
+  });
+}
 const _skyManager = new ScriptZoneManager({
   THREE, scene, cam: camera, ren: renderer, ctl: controls, apiClient: _skyApiClient,
   onModeChange: (m) => {
     const isFlight = m === 'flight';
-    const bToggle = document.getElementById('skyFlightBtn');
-    const bHud = document.getElementById('btnFlyToggle');
-    if(bToggle){ bToggle.textContent = isFlight ? '🏙️ 返回地面' : '☁ 高空巡航'; bToggle.classList.toggle('airborne', isFlight); }
-    if(bHud){ bHud.classList.toggle('airborne', isFlight); }
+    document.body.classList.toggle('flight-mode', isFlight);
+    _syncFlyToggleLabel(isFlight, false);
+    if(!isFlight){ _flyPad.up = _flyPad.down = _flyPad.boost = _flyPad.hover = 0; }
     renderer.domElement.style.pointerEvents = isFlight ? 'none' : 'auto';
     controls.enabled = !isFlight;
     if(isFlight){
-      _skySavedCamPos.copy(camera.position);
-      _skySavedCamQuat.copy(camera.quaternion);
       _skySavedFov = camera.fov;
       scene.background = _flightBgColor;
       renderer.setClearColor(_flightBgColor, 1);
@@ -10900,41 +10911,69 @@ const _skyManager = new ScriptZoneManager({
     } else {
       scene.background = null;
       renderer.setClearColor(0x000000, 0);
-      camera.position.copy(_skySavedCamPos);
-      camera.quaternion.copy(_skySavedCamQuat);
       camera.fov = _skySavedFov;
       camera.updateProjectionMatrix();
-      snapCamera = true;
       if(hero && hero.holder) hero.holder.visible = true;
+      setFollowMode();
+      snapCamera = true;
+      updateFollowCamera(0.016);
     }
   }
 });
 window.__skyManager = _skyManager;
 window.__scriptZones = _skyManager.instances;
-_skyManager.loadAndMount({ initialMode: 'ground', clean: false });
+_skyManager.loadAndMount({
+  initialMode: 'ground',
+  clean: false,
+  unifiedPad: true,
+  getGroundY: (x, z, curY) => groundHeightAt(x, z, curY),
+  onLandingState: (flag) => _syncFlyToggleLabel(_skyManager.mode === 'flight', flag),
+  onCityTouchdown: ({ x, y, z, yaw }) => {
+    heroState.pos.set(x, y, z);
+    if(heroState.prevPos) heroState.prevPos.set(x, y, z);
+    if(heroState.renderPos) heroState.renderPos.set(x, y, z);
+    heroState.vx = 0; heroState.vz = 0; heroState.vy = 0; heroState.speed = 0;
+    heroState.supportY = y; heroState.wasAir = false;
+    if(Number.isFinite(yaw)){
+      heroState.heading = Math.PI - yaw;
+      camYaw = -yaw;
+    }
+    camPitch = 0.28;
+    if(hero && hero.holder){
+      hero.holder.position.copy(heroState.pos);
+      hero.holder.rotation.set(0, heroState.heading, 0);
+    }
+  }
+});
 
 window.__skyFlight = {
   isActive: () => _skyManager.mode === 'flight',
-  toggle: () => _skyManager.toggleFlight(),
-  setActive: (flag) => flag ? _skyManager.enterFlight() : _skyManager.exitFlight(),
-  enter: () => _skyManager.enterFlight(),
+  toggle: () => _skyManager.mode === 'flight' ? _skyManager.requestCityLanding() : window.__skyFlight.enter(),
+  setActive: (flag) => flag ? window.__skyFlight.enter() : _skyManager.exitFlight(),
+  enter: () => {
+    if(typeof driving !== 'undefined' && driving && typeof exitVehicle === 'function') exitVehicle();
+    if(typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function') stopFishing();
+    return _skyManager.enterFlight({ x: heroState.pos.x, y: heroState.pos.y, z: heroState.pos.z, yaw: Math.PI - heroState.heading });
+  },
   exit: () => _skyManager.exitFlight(),
+  land: () => _skyManager.requestCityLanding(),
   onHeroChanged: () => {},
   update(dt){
-    const res = _skyManager.update(dt);
+    _flyExtInput.turn = joyVec.x;
+    _flyExtInput.gas = -joyVec.y;
+    _flyExtInput.pitch = 0;
+    _flyExtInput.lift = _flyPad.up - _flyPad.down;
+    _flyExtInput.brake = !!_flyPad.hover;
+    _flyExtInput.boost = !!_flyPad.boost;
+    const res = _skyManager.update(dt, null, _flyExtInput);
     if(res && res.cameraWorld){
       camera.position.set(res.cameraWorld.x, res.cameraWorld.y, res.cameraWorld.z);
       camera.quaternion.copy(res.quaternion);
       if(res.fov && camera.fov !== res.fov){ camera.fov = res.fov; camera.updateProjectionMatrix(); }
       camera.updateMatrixWorld();
-      const tel = document.getElementById('flightTelemetry');
-      if(tel){
-        const nextTxt = `长风 1:1 云海 · ALT ${Math.round(res.cameraWorld.y)}m`;
-        if(tel._t !== nextTxt){ tel.textContent = nextTxt; tel._t = nextTxt; }
-      }
     }
   },
-  status: () => ({ active: _skyManager.mode === 'flight', scriptZone: 'sky_changfeng_cloudsea', zones: _skyManager.getTelemetry() })
+  status: () => ({ active: _skyManager.mode === 'flight', scriptZone: 'sky_changfeng_cloudsea', pilot: _skyManager.primarySky?.getPilotWorld?.() || null, zones: _skyManager.getTelemetry() })
 };
 // --- Domain 5: Detection System (Range Tiers + 4-Stage State Machine + AABB LOS + Zombie Alert Propagation + Debug Cones) ---
 window.__detectionSystem = (function(){

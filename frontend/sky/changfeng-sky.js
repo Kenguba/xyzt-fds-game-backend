@@ -183,9 +183,28 @@ export async function mountSkyZone(ctx = {}) {
   let mode = ctx.initialMode === 'flight' ? 'flight' : 'ground';
   let loaded = true;
   let disposed = false;
+  let cityLanding = false;
   const flightQuality = Math.max(0, stage.P?.quality ?? 2);
   let _groundFrame = 0;
   let _prevQx = 0, _prevQy = 0, _prevQz = 0, _prevQw = 1;
+  if (ctx.unifiedPad) root.classList.add('cf-unified-pad');
+  if (typeof ctx.getGroundY === 'function') {
+    stage.setCityGround?.(ctx.getGroundY, yOffset);
+  }
+
+  function setCityLanding(flag) {
+    const next = !!flag;
+    if (cityLanding === next) return;
+    cityLanding = next;
+    ctx.onLandingState?.(cityLanding);
+  }
+
+  function getPilotWorld() {
+    const p = stage.s.p;
+    const wy = p.y + yOffset;
+    const gy = typeof ctx.getGroundY === 'function' ? ctx.getGroundY(p.x, p.z, wy + 1.5) : 0;
+    return { x: p.x, y: wy, z: p.z, yaw: stage.s.yaw, groundY: gy };
+  }
 
   function applyModeClass() {
     root.classList.toggle('cf-flight', mode === 'flight');
@@ -200,8 +219,25 @@ export async function mountSkyZone(ctx = {}) {
   }
   applyModeClass();
 
-  function enterFlight() {
+  function enterFlight(opts = null) {
     if (disposed || mode === 'flight') return mode;
+    setCityLanding(false);
+    if (opts && Number.isFinite(opts.x) && Number.isFinite(opts.z)) {
+      const startY = Number.isFinite(opts.y) ? opts.y : 0;
+      stage.auto?.stop?.();
+      stage.s.p.set(opts.x, startY - yOffset + 2.2, opts.z);
+      stage.s.v.set(0, 16, 0);
+      if (Number.isFinite(opts.yaw)) { stage.s.yaw = opts.yaw; stage.s.stableYaw = opts.yaw; }
+      stage.s.pitch = 0.25;
+      stage.s.throttle = 0.34;
+      stage.s.forward = 10;
+      stage.s.takeoff = 0.7;
+      stage.s.landed = false;
+      stage.s.approach = null;
+      stage.s.braking = false;
+      stage.cameraCtl?.home?.();
+      stage.cameraCtl?.snap?.();
+    }
     mode = 'flight';
     applyModeClass();
     try { stage.update(0); } catch {}
@@ -211,6 +247,8 @@ export async function mountSkyZone(ctx = {}) {
 
   function exitFlight() {
     if (disposed || mode === 'ground') return mode;
+    setCityLanding(false);
+    const landing = getPilotWorld();
     if (document.pointerLockElement) {
       try { document.exitPointerLock(); } catch {}
     }
@@ -222,27 +260,57 @@ export async function mountSkyZone(ctx = {}) {
     }
     mode = 'ground';
     applyModeClass();
+    ctx.onCityTouchdown?.({ x: landing.x, y: landing.groundY, z: landing.z, yaw: landing.yaw });
     ctx.onModeChange?.('ground');
     return mode;
   }
 
-  function update(dt, extCam = null) {
+  function requestCityLanding() {
+    if (disposed || mode !== 'flight') return false;
+    const pw = getPilotWorld();
+    if (pw.y <= pw.groundY + 4.0) {
+      exitFlight();
+      return false;
+    }
+    stage.auto?.stop?.();
+    setCityLanding(!cityLanding);
+    return cityLanding;
+  }
+
+  function update(dt, extCam = null, extInput = null) {
     if (disposed || !loaded) return null;
     if (mode === 'flight') {
       const bayActive = !!stage.hangar?.active;
       if (stage.P?.u?.bay?.value) {
         stage.P.u.bay.value.x = bayActive ? 0 : 1;
       }
+      if (cityLanding && extInput && (Math.abs(extInput.turn || 0) > 0.25 || (extInput.gas || 0) > 0.25 || (extInput.lift || 0) > 0.1 || extInput.boost)) {
+        setCityLanding(false);
+      }
+      const effInput = cityLanding
+        ? { turn: extInput?.turn || 0, gas: -0.35, pitch: -0.22, lift: -1, brake: false, boost: false }
+        : (extInput || null);
+      stage.setExternalInput?.(effInput);
       const stepDt = Math.min(0.125, Math.max(0, dt || 0));
       stage.update(stepDt);
+      if (typeof ctx.getGroundY === 'function' && !bayActive) {
+        const pw = getPilotWorld();
+        if (stage.s.takeoff <= 0 && pw.y <= pw.groundY + 1.85 && (stage.s.v.y <= 0.8 || cityLanding)) {
+          exitFlight();
+          return { mode: 'ground', landed: true, pilotWorld: pw };
+        }
+      }
       stage.draw();
       const eye = stage.P.eye;
       const ox = stage.origin?.x || 0;
       const oy = stage.origin?.y || 0;
       const oz = stage.origin?.z || 0;
+      const pw = getPilotWorld();
       return {
         mode: 'flight',
         hangarActive: bayActive,
+        cityLanding,
+        pilotWorld: pw,
         cameraWorld: { x: eye.position.x + ox, y: eye.position.y + yOffset + oy, z: eye.position.z + oz },
         quaternion: eye.quaternion,
         fov: eye.fov,
@@ -301,6 +369,9 @@ export async function mountSkyZone(ctx = {}) {
     get stats() { return stage.P?.stats || null; },
     enterFlight,
     exitFlight,
+    requestCityLanding,
+    get cityLanding() { return cityLanding; },
+    getPilotWorld,
     update,
     dispose,
     action: (name, ...args) => stage.action(name, ...args),

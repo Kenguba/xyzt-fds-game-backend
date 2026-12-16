@@ -1201,10 +1201,10 @@ export class ScriptZoneManager {
     this.disposed = false;
   }
 
-  async loadAndMount({ initialMode = 'ground', automatic = false, clean = false } = {}) {
+  async loadAndMount({ initialMode = 'ground', automatic = false, clean = false, unifiedPad = false, getGroundY = null, onCityTouchdown = null, onLandingState = null } = {}) {
     let zones = [];
     try {
-      const r = await this.api.fetchAuth('/api/script-zones?map_id=0', 2);
+      const r = await Promise.race([this.api.fetchAuth('/api/script-zones?map_id=0', 2), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))]);
       if (r.ok) {
         const d = await r.json();
         // Fixed backend key: API returns d.zones (keep fallback to d.script_zones for compatibility)
@@ -1242,6 +1242,10 @@ export class ScriptZoneManager {
             initialMode,
             automatic,
             clean,
+            unifiedPad,
+            getGroundY,
+            onCityTouchdown,
+            onLandingState,
             mobile: innerWidth < 800,
             onModeChange: (m) => this.onModeChange?.(m, z),
             onStatus: (msg) => this.onStatus?.(msg),
@@ -1262,14 +1266,15 @@ export class ScriptZoneManager {
     return this.primarySky?.mode || 'ground';
   }
 
-  enterFlight() { return this.primarySky?.enterFlight?.(); }
+  enterFlight(opts) { return this.primarySky?.enterFlight?.(opts); }
   exitFlight() { return this.primarySky?.exitFlight?.(); }
-  toggleFlight() { return this.mode === 'flight' ? this.exitFlight() : this.enterFlight(); }
+  requestCityLanding() { return this.primarySky?.requestCityLanding?.(); }
+  toggleFlight(opts) { return this.mode === 'flight' ? this.exitFlight() : this.enterFlight(opts); }
 
-  update(dt, extCam = null) {
+  update(dt, extCam = null, extInput = null) {
     let flightResult = null;
     for (const inst of this.instances) {
-      const r = inst.update?.(dt, extCam);
+      const r = inst.update?.(dt, extCam, extInput);
       if (r && r.mode === 'flight') flightResult = r;
     }
     return flightResult;
