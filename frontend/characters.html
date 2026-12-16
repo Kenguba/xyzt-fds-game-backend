@@ -67,7 +67,13 @@ function makeViewer(el,m){
    else if(drag){yaw+=(e.clientX-lx)*0.01;lx=e.clientX;} });
  const endPtr=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)drag=false;pinchD=0;};
  el.addEventListener('pointerup',endPtr); el.addEventListener('pointercancel',endPtr);
- el.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(3,Math.max(0.45,zoom*(e.deltaY<0?1.1:0.9)));},{passive:false});
+ el.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(3,Math.max(0.45,zoom*Math.exp(-e.deltaY*0.0015)));},{passive:false});
+ el.addEventListener('contextmenu',e=>e.preventDefault());
+ let rDrag=false,ry=0;
+ el.addEventListener('pointerdown',e=>{if(e.button===2||e.shiftKey){rDrag=true;ry=e.clientY;}});
+ el.addEventListener('pointermove',e=>{if(rDrag){zoom=Math.min(3,Math.max(0.45,zoom*Math.exp((ry-e.clientY)*0.008)));ry=e.clientY;}});
+ el.addEventListener('pointerup',()=>rDrag=false);
+ el.addEventListener('dblclick',()=>{zoom=zoom>1.4?1:2.2;});
  const v={el,renderer,scene,cam,holder,alive:true,
   tick(dt){ if(!drag) yaw+=dt*0.5; holder.rotation.y=yaw; if(v.baseDist) cam.position.z=v.baseDist/zoom; if(mixer)mixer.update(dt);
    const w=el.clientWidth,h=el.clientHeight; if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
@@ -108,7 +114,7 @@ function card(m){
  if(m.fly_speed)r.push('飞速 <b>'+m.fly_speed+' m/s</b>');
  if(m.attack!=null)r.push('攻击 <b>'+m.attack+'</b> · 防御 <b>'+(m.defense??'-')+'</b>');
  if(m.base_level!=null)r.push('等级 <b>'+m.base_level+'</b>');
- return '<div class="card"><div class="view" data-code="'+esc(m.model_code)+'"><div class="loading">模型加载中…</div><div class="hint">拖动旋转 · 双指缩放</div></div>'
+ return '<div class="card"><div class="view" data-code="'+esc(m.model_code)+'"><div class="loading">模型加载中…</div><div class="hint">拖动旋转 · 双指/滚轮缩放</div></div>'
   +'<div class="name">'+esc(m.name)+'</div><div class="code">'+esc(m.model_code)+'</div><span class="tag">'+esc(TYPE[m.sub_type]||m.sub_type)+'</span>'
   +'<div class="rows">'+r.join('<br>')+'</div></div>';
 }
