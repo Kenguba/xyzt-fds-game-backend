@@ -3195,7 +3195,8 @@ async function loadCharacters(){
       if(bh) bh.textContent = cur[2];
     }
   }
-  window.__heroKind = 'soldier';
+  window.__heroKind = 'sky_flyer';
+  if(hero && window.__heroSkyFlyer){ hero.holder.visible = false; hero = window.__heroSkyFlyer; hero.holder.visible = true; hero.holder.position.copy(heroState.pos); hero.holder.rotation.set(0, heroState.heading, 0); }
   try{
     const cached = JSON.parse(localStorage.getItem('fds_char_models_v1') || 'null');
     _applyRoster(cached);

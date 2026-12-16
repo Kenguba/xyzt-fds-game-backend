@@ -29,6 +29,6 @@ ON CONFLICT (code) DO UPDATE SET
 
 -- 已有账号默认初始化（默认士兵、满血 100、出生点现行横滨坐标 (-20, 0, 3.4)，幂等不覆盖）
 INSERT INTO player_characters (account_id, character_code, pos_x, pos_y, pos_z, heading, hp, max_hp, level, exp)
-SELECT id, 'soldier', -20.0, 0.0, 3.4, 1.57079632679, 100, 100, 1, 0
+SELECT id, 'sky_flyer', -20.0, 0.0, 3.4, 1.57079632679, 100, 100, 1, 0
 FROM accounts
 ON CONFLICT (account_id) DO NOTHING;
