@@ -14335,7 +14335,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
 (function initMinimap(){
   const cv=document.createElement('canvas'); cv.width=cv.height=132;
   cv.style.cssText='position:fixed;top:64px;right:10px;width:132px;height:132px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:rgba(20,32,24,.72);z-index:60';
-  cv.title='小地图，点开大地图弹窗';
+  cv.title='小地图，点开大地图弹窗（M键开关）';
   let pop=null,popTimer=0;
   cv.onclick=()=>{
     if(pop){pop.remove();pop=null;clearInterval(popTimer);return;}
@@ -14349,6 +14349,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     pop.onclick=e=>{if(e.target===pop||e.target.id==='mmClose'){pop.remove();pop=null;clearInterval(popTimer);}};
     drawBig(); popTimer=setInterval(drawBig,250);
   };
+  addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!e.target.isContentEditable)cv.click();});
   document.body.appendChild(cv);
   const ctx=cv.getContext('2d'), R=300;
   const zones=[['c',-80,-470,1050,0,'rgba(96,168,72,.55)'],['r',-25,-8,923,675,'rgba(210,200,180,.5)'],
