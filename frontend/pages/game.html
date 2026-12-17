@@ -150,7 +150,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 <div id="app"></div>
 <section class="panel">
   <span id="mark">R47</span>
-  <span id="carHint" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px">🚗 走近汽车，点右侧「开车」上车</span>
+  <span id="carHint" role="button" title="传送到白车旁" onclick="window.__teleportToSpawnCar&&window.__teleportToSpawnCar()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px;cursor:pointer">🌀 传送门：点我到白车旁</span>
   <div class="actions">
     <button type="button" style="background:#1d9e57" onclick="window.__gotoEntrance&&window.__gotoEntrance('soccer')">⚽ 足球体育馆</button>
     <button type="button" style="background:#b3541e" onclick="window.__gotoEntrance&&window.__gotoEntrance('saltline')">港口入口</button>
@@ -5632,6 +5632,7 @@ btnVehicle.addEventListener('click', () => {
   if(driving) exitVehicle();
   else { const near = nearestVehicle(6); if(near) enterVehicle(near.v); else _setBtnVehicle('block','走近车'); }
 });
+window.__teleportToSpawnCar = () => { if(driving) exitVehicle(); const v = traffic.find(t=>t.model==='veh_shuto_kai_gt'&&t.state==='parked') || traffic.find(t=>t.model==='veh_shuto_kai_gt'); const cx=v?v.pos.x:-17.2, cz=v?v.pos.z:3.4, hd=v?v.heading:Math.PI/2; heroState.pos.set(cx-Math.cos(hd)*1.9,0,cz+Math.sin(hd)*1.9); if(heroState.renderPos) heroState.renderPos.copy(heroState.pos); heroState.heading=hd-Math.PI/2; heroState.speed=0; if(hero){hero.holder.visible=true;hero.holder.position.copy(heroState.pos);hero.holder.rotation.set(0,heroState.heading,0);} snapCamera=true; return {x:heroState.pos.x,z:heroState.pos.z}; };
 window.__traffic = traffic;
 window.__updateTraffic = updateTraffic; // 确定性步进验证用
 window.__enterVehicle = enterVehicle;
