@@ -172,6 +172,7 @@ std::string BuildingJson(const BuildingEntry& e, bool includeRole, bool isHome) 
                     ",\"group_id\":" + std::to_string(e.group_id) +
                     ",\"template_id\":" + std::to_string(e.template_id) +
                     ",\"model_code\":\"" + FlatJson::Escape(e.model_code.empty() ? DefaultBuildingModelCode(e.template_id) : e.model_code) + "\"" +
+                    ",\"region_id\":" + std::to_string(e.region_id) +
                     ",\"anchor_x_mm\":" + std::to_string(e.tf.anchor_x_mm) +
                     ",\"anchor_y_mm\":" + std::to_string(e.tf.anchor_y_mm) +
                     ",\"anchor_z_mm\":" + std::to_string(e.tf.anchor_z_mm) +
@@ -221,7 +222,7 @@ struct BuildingState {
         // 2. 加载活跃建筑并在内存现场构建 BuildingIndex（HOME/OVERLAP 引用不落库）
         if (PGresult* br = meta->Query(
                 "SELECT id,map_id,owner_uid,group_id,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,"
-                "yaw_mdeg,scale_permille,rev,parts_blob,COALESCE(model_code,'') FROM buildings WHERE deleted_at IS NULL", {})) {
+                "yaw_mdeg,scale_permille,rev,parts_blob,COALESCE(model_code,''),COALESCE(region_id,0) FROM buildings WHERE deleted_at IS NULL", {})) {
             int64_t maxId = 0;
             for (int i = 0; i < PQntuples(br); ++i) {
                 BuildingEntry e;
@@ -237,6 +238,7 @@ struct BuildingState {
                 e.tf.scale_permille = static_cast<int32_t>(ColLL(br, i, 9));
                 e.rev = ColLL(br, i, 10);
                 e.model_code = PQgetvalue(br, i, 12);
+                e.region_id = static_cast<int32_t>(ColLL(br, i, 13));
                 if (e.model_code.empty()) e.model_code = DefaultBuildingModelCode(e.template_id);
                 if (e.id > maxId) maxId = e.id;
 
@@ -446,8 +448,43 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                        ",\"root_side_mm\":" + std::to_string(rootSide) + "}");
     }, Policy::RateLimit);
 
-    // GET /api/buildings?map_id=0&cx=0&cy=0&cz=0 — 查询单 Chunk 登记建筑（含 HOME/OVERLAP）
-    http.Route("GET", "/api/buildings", false, [state](int fd, const Request& r) {
+    // GET /api/buildings/damage?map_id=0&building_id=... — 建筑损毁稀疏快照拉取（带 ETag/304）
+    http.Route("GET", "/api/buildings/damage", false, [&db](int fd, const Request& r) {
+        auto* meta = db.Connected() ? db.Router().Route(DbRole::Meta) : nullptr;
+        if (!meta) return Err(fd, 503, "meta db unavailable");
+        std::string bidStr;
+        if (size_t p = r.query.find("building_id="); p != std::string::npos) {
+            p += 12; size_t e = r.query.find('&', p); bidStr = r.query.substr(p, e == std::string::npos ? e : e - p);
+        }
+        std::string arr = "[";
+        {
+            std::lock_guard<std::mutex> g(meta->Mutex());
+            PGresult* res = bidStr.empty()
+                ? meta->Query("SELECT building_id,map_id,rev,encode(destroyed_mask,'hex'),hp_overrides::text,stage,intact_pct FROM building_damage_snapshots ORDER BY building_id LIMIT 200", {})
+                : meta->Query("SELECT building_id,map_id,rev,encode(destroyed_mask,'hex'),hp_overrides::text,stage,intact_pct FROM building_damage_snapshots WHERE building_id=$1", {bidStr});
+            if (res) {
+                for (int i = 0; i < PQntuples(res); ++i) {
+                    if (i) arr += ',';
+                    arr += "{\"building_id\":" + std::string(PQgetvalue(res,i,0)) + ",\"map_id\":" + PQgetvalue(res,i,1) +
+                           ",\"rev\":" + PQgetvalue(res,i,2) + ",\"destroyed_mask_hex\":\"" + PQgetvalue(res,i,3) +
+                           "\",\"hp_overrides\":" + PQgetvalue(res,i,4) + ",\"stage\":\"" + FlatJson::Escape(PQgetvalue(res,i,5)) +
+                           "\",\"intact_pct\":" + PQgetvalue(res,i,6) + "}";
+                }
+                PQclear(res);
+            }
+        }
+        arr += "]";
+        const std::string body = "{\"snapshots\":" + arr + "}";
+        const std::string etag = crypto::Sha256Hex(body);
+        std::string inm = r.Header("if-none-match");
+        if (inm.size() >= 2 && inm.front() == '"' && inm.back() == '"') inm = inm.substr(1, inm.size() - 2);
+        const std::string ex = "ETag: \"" + etag + "\"\r\nCache-Control: public, max-age=5\r\n";
+        if (!inm.empty() && inm == etag) return HttpReplyEx(fd, 304, "application/json; charset=utf-8", "", ex);
+        HttpReplyEx(fd, 200, "application/json; charset=utf-8", body, ex);
+    }, Policy::ReadPull);
+
+    // GET /api/buildings?map_id=0&cx=0&cy=0&cz=0 — 查询单 Chunk / 视口 / 区域层级登记建筑（含紧凑 regions 查找表）
+    http.Route("GET", "/api/buildings", false, [&db, state](int fd, const Request& r) {
         int32_t mapId = 0, cx = 0, cy = 0, cz = 0;
         auto parseQ = [&](std::string_view key, int32_t& dst) {
             std::string pat = std::string(key) + "=";
@@ -533,9 +570,53 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
             out += "]}";
             return Reply(fd, 200, out);
         }
-        if (all == 1) {  // 一次拉全部或分页拉取未删除建筑（上限 10000，超限 truncated=true）
+        auto parseQS = [&](std::string_view key) -> std::string {
+            std::string pat = std::string(key) + "=";
+            size_t p = r.query.find(pat); if (p == std::string::npos) return {};
+            p += pat.size(); size_t e = r.query.find('&', p);
+            return r.query.substr(p, e == std::string::npos ? e : e - p);
+        };
+        std::string qCountry = parseQS("country"), qProv = parseQS("province"), qRegion = parseQS("region");
+        double qRad = 0, qCx = 0, qCz = 0;
+        bool hasRadius = parseQD("cx", qCx) && parseQD("cz", qCz) && parseQD("r", qRad) && qRad > 0;
+        bool hasRegionFilter = !qCountry.empty() || !qProv.empty() || !qRegion.empty();
+        if (all == 1 || hasRegionFilter || hasRadius) {
             bool truncated = false;
             auto full = state->index.QueryAll(mapId, 10000, truncated);
+            std::unordered_map<int32_t, std::string> regionLut;
+            std::vector<int32_t> allowedRegions;
+            if (auto* meta = db.Connected() ? db.Router().Route(DbRole::Meta) : nullptr) {
+                std::lock_guard<std::mutex> g(meta->Mutex());
+                if (PGresult* rr = meta->Query("SELECT id,region_code,country_code,subdivision_code,region_name,display_name FROM world_regions WHERE map_id=$1 AND deleted_at IS NULL", {std::to_string(mapId)})) {
+                    for (int i = 0; i < PQntuples(rr); ++i) {
+                        int32_t rid = static_cast<int32_t>(ColLL(rr, i, 0));
+                        std::string rc = PQgetvalue(rr, i, 1), cc = PQgetvalue(rr, i, 2), sc = PQgetvalue(rr, i, 3), rn = PQgetvalue(rr, i, 4), dn = PQgetvalue(rr, i, 5);
+                        regionLut[rid] = "{\"code\":\"" + FlatJson::Escape(rc) + "\",\"country\":\"" + FlatJson::Escape(cc) + "\",\"province\":\"" + FlatJson::Escape(sc) + "\",\"name\":\"" + FlatJson::Escape(rn) + "\",\"display\":\"" + FlatJson::Escape(dn) + "\"}";
+                        bool ok = true;
+                        if (!qCountry.empty() && cc != qCountry) ok = false;
+                        if (!qProv.empty() && sc != qProv) ok = false;
+                        if (!qRegion.empty() && rc != qRegion && std::to_string(rid) != qRegion) ok = false;
+                        if (ok) allowedRegions.push_back(rid);
+                    }
+                    PQclear(rr);
+                }
+            }
+            if (hasRegionFilter || hasRadius) {
+                std::vector<BuildingEntry> filtered;
+                const double r2 = (qRad * 1000.0) * (qRad * 1000.0);
+                for (auto& b : full) {
+                    if (hasRegionFilter && std::find(allowedRegions.begin(), allowedRegions.end(), b.region_id) == allowedRegions.end()) continue;
+                    if (hasRadius) {
+                        double dx = b.tf.anchor_x_mm - qCx * 1000.0, dz = b.tf.anchor_z_mm - qCz * 1000.0;
+                        if (dx * dx + dz * dz > r2) continue;
+                    }
+                    filtered.push_back(std::move(b));
+                }
+                full = std::move(filtered);
+            }
+            std::string regMap = "{"; bool firstR = true;
+            for (auto& kv : regionLut) { if (!firstR) regMap += ','; firstR = false; regMap += "\"" + std::to_string(kv.first) + "\":" + kv.second; }
+            regMap += "}";
             size_t total = full.size();
             size_t off = std::min(static_cast<size_t>(offsetQ), total);
             size_t lim = hasLimit ? static_cast<size_t>(limitQ) : total;
@@ -547,6 +628,7 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                               ",\"limit\":" + std::to_string(lim) +
                               ",\"count\":" + std::to_string(end - off) +
                               ",\"truncated\":" + (pageTrunc ? "true" : "false") +
+                              ",\"regions\":" + regMap +
                               ",\"buildings\":[";
             out.reserve((end - off) * 380 + 96);
             for (size_t i = off; i < end; ++i) {
