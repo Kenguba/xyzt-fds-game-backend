@@ -1,0 +1,13 @@
+// sky_navigator_station.jsd — 领航员号空间站 JS 模型
+export const model = {
+  code: 'bld_sky_navigator_station', name: '领航员号', type: 'jsd', version: '1.0.0',
+  builder_id: 'sky_navigator_builder',
+  space: {
+    origin: [168, 250, 432], bbox_min: [140, 246, 404], bbox_max: [196, 278, 460],
+    anchor: [168, 250, 432], anchor_rule: 'foot_bottom_center', up_axis: '+Y',
+    deck_y: 250.15, deck_half: 27.2, rotation_y_deg: 0, scale: [1, 1, 1],
+  },
+  params: { script: '/zones/wonders-g63.js', zone_key: 'sky_changfeng_cloudsea', size: 56, base_y: 250, deck_y: 250.15, deck_half: 27.2 },
+  source: 'backend building_models bld_sky_navigator_station (Round 18 .jsd)',
+};
+export default model;

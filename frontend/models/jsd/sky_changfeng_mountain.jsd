@@ -1,0 +1,13 @@
+// sky_changfeng_mountain.jsd — 长风主浮空山 JS 模型
+export const model = {
+  code: 'bld_sky_changfeng_mountain', name: '长风主浮空山', type: 'jsd', version: '1.0.0',
+  builder_id: 'sky_changfeng_mountain_builder',
+  space: {
+    origin: [40, 80, -8], bbox_min: [-220, 80, -268], bbox_max: [300, 420, 252],
+    anchor: [40, 80, -8], anchor_rule: 'foot_bottom_center', up_axis: '+Y',
+    deck_y: 360.0, deck_half: 90.0, rotation_y_deg: 0, scale: [1, 1, 1],
+  },
+  params: { script: '/sky/changfeng-sky.js', zone_key: 'sky_changfeng_cloudsea', main_mountain_base_y: 80, cruise_alt: 360 },
+  source: 'backend building_models bld_sky_changfeng_mountain (Round 18 .jsd)',
+};
+export default model;

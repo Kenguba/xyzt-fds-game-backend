@@ -323,6 +323,38 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         HttpReply(fd, 200, kJ, out);
     }, rp);
 
+    // 4a. GET /api/models/events — 只读拉取区域/实例破坏与修复事件账本（用于刷新重放与审计）
+    http.Route("GET", "/api/models/events", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S zone = QStr(r.query, "zone_key"), tid = QStr(r.query, "target_instance_id");
+        int lim = std::clamp(std::atoi(QStr(r.query, "limit").c_str()), 1, 500);
+        if (QStr(r.query, "limit").empty()) lim = 200;
+        std::vector<S> params; S where;
+        if (!zone.empty()) { params.push_back(zone); where += (where.empty() ? " WHERE " : " AND ") + S("source_zone_key=$") + std::to_string(params.size()); }
+        if (!tid.empty()) { params.push_back(tid); where += (where.empty() ? " WHERE " : " AND ") + S("target_instance_id=$") + std::to_string(params.size()); }
+        params.push_back(std::to_string(lim));
+        S limRef = "$" + std::to_string(params.size());
+        S out = "{\"events\":[";
+        std::lock_guard<std::mutex> g(s->Mutex());
+        if (PGresult* res = s->Query(
+            ("SELECT id,event_key,event_type,actor_instance_id,target_instance_id,source_zone_key,damage,pre_state_json::text,post_state_json::text,EXTRACT(EPOCH FROM created_at)::bigint FROM model_events" +
+             where + " ORDER BY id ASC LIMIT " + limRef).c_str(), params)) {
+            for (int i = 0; i < PQntuples(res); ++i) {
+                auto G = [&](int c) -> S { return PQgetisnull(res, i, c) ? "" : PQgetvalue(res, i, c); };
+                if (i) out += ',';
+                out += "{\"id\":" + G(0) + ",\"event_key\":\"" + Esc(G(1)) + "\",\"event_type\":\"" + Esc(G(2)) +
+                       "\",\"actor_instance_id\":" + G(3) + ",\"target_instance_id\":" + G(4) +
+                       ",\"source_zone_key\":\"" + Esc(G(5)) + "\",\"damage\":" + G(6) +
+                       ",\"pre_state\":" + (G(7).empty() ? "{}" : G(7)) + ",\"post_state\":" + (G(8).empty() ? "{}" : G(8)) +
+                       ",\"created_at\":" + G(9) + "}";
+            }
+            PQclear(res);
+        }
+        HttpReply(fd, 200, kJ, out + "]}");
+    }, rl);
+
     // 4. POST /api/models/events — 幂等记录攻击/破坏/坍塌/轰飞砸中双方变动
     http.Route("POST", "/api/models/events", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db_down");

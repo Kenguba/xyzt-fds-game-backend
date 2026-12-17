@@ -1,0 +1,13 @@
+// sky_halo_dome.jsd — 万里星环穹顶 JS 模型
+export const model = {
+  code: 'bld_sky_halo_dome', name: '万里星环穹顶', type: 'jsd', version: '1.0.0',
+  builder_id: 'sky_halo_builder',
+  space: {
+    origin: [168, 300, 512], bbox_min: [132, 296, 476], bbox_max: [204, 344, 548],
+    anchor: [168, 300, 512], anchor_rule: 'foot_bottom_center', up_axis: '+Y',
+    deck_y: 300.15, deck_half: 35.2, rotation_y_deg: 0, scale: [1, 1, 1],
+  },
+  params: { script: '/zones/wonders-g63.js', zone_key: 'sky_changfeng_cloudsea', size: 72, base_y: 300, deck_y: 300.15, deck_half: 35.2 },
+  source: 'backend building_models bld_sky_halo_dome (Round 18 .jsd)',
+};
+export default model;

@@ -4453,6 +4453,10 @@ function groundHeightAt(x, z, curY = Infinity){
     const ry = window.__roadNetwork.getSurfaceHeightAt(x, z, curY);
     if(ry !== null) y = Math.max(y, ry);
   }
+  if(window.__modelContactBus){
+    const _cb = window.__modelContactBus.query(x, curY, z);
+    if(_cb && Number.isFinite(_cb.y) && curY > _cb.y - 0.65) y = Math.max(y, _cb.y);
+  }
   if(window.__terrainZones && window.__terrainZones.getHeightAt){
     y = Math.max(y, window.__terrainZones.getHeightAt(x, z));
   }
@@ -5996,24 +6000,47 @@ async function loadScene(){
   const _streamEntries = entries.filter(e => !TREE_KEYS.has(e.key));
   const _streamLoading = new Set();
   let _disposedCount = 0, _lastStreamX = heroState.pos.x, _lastStreamZ = heroState.pos.z;
+  const _predPreloadKeys = new Set(); let _predHits = 0, _predLookM = 55;
   const _streamCoreModels = (force=false) => {
     const hx = heroState.pos.x, hz = heroState.pos.z;
-    if(!force && Math.hypot(hx - _lastStreamX, hz - _lastStreamZ) < 12 && _streamLoading.size === 0) return;
+    const dx = hx - _lastStreamX, dz = hz - _lastStreamZ, stepD = Math.hypot(dx, dz);
+    if(!force && stepD < 10 && _streamLoading.size === 0) return;
+    const isFly = !!(window.__skyFlight && window.__skyFlight.isActive && window.__skyFlight.isActive());
+    const vx = stepD > 0.2 ? dx / stepD : Math.sin(heroState.heading || 0);
+    const vz = stepD > 0.2 ? dz / stepD : Math.cos(heroState.heading || 0);
+    _predLookM = isFly ? 180 : Math.min(80, Math.max(45, stepD * 4));
+    const px = hx + vx * _predLookM, pz = hz + vz * _predLookM;
     _lastStreamX = hx; _lastStreamZ = hz;
     const toLoad = [];
     for(const e of _streamEntries){
-      let minD = Infinity;
+      let minD = Infinity, minPredD = Infinity;
       for(let i=0; i<e.placements.length; i++){
-        const pl = e.placements[i], d = Math.hypot(pl.x - hx, (-pl.z - 50) - hz);
+        const pl = e.placements[i], wx = pl.x, wz = -pl.z - 50;
+        const d = Math.hypot(wx - hx, wz - hz), dp = Math.hypot(wx - px, wz - pz);
         if(d < minD) minD = d;
+        if(dp < minPredD) minPredD = dp;
       }
       const isLoaded = coreVisualRecords.has(e.key);
-      if(!isLoaded && minD <= PRELOAD_R && !_streamLoading.has(e.key)){
-        if(!restoreCoreVisual(e.key)) toLoad.push({ e, d: minD });
-      } else if(isLoaded && minD >= UNLOAD_R && !_streamLoading.has(e.key)){
-        if(disposeCoreVisual(e.key, false)) _disposedCount++;
+      const wantNow = minD <= PRELOAD_R, wantPred = !wantNow && minPredD <= (isFly ? 110 : 75);
+      if(!isLoaded && (wantNow || wantPred) && !_streamLoading.has(e.key)){
+        if(restoreCoreVisual(e.key)){
+          if(wantNow && _predPreloadKeys.delete(e.key)) _predHits++;
+        } else {
+          if(wantPred) _predPreloadKeys.add(e.key);
+          toLoad.push({ e, d: wantNow ? minD : (minPredD + PRELOAD_R), predOnly: wantPred });
+        }
+      } else if(isLoaded){
+        const rec = coreVisualRecords.get(e.key);
+        if(wantNow && _predPreloadKeys.has(e.key)){
+          if(rec && rec.group) rec.group.visible = true;
+          _predPreloadKeys.delete(e.key); _predHits++;
+        } else if(minD >= UNLOAD_R && minPredD >= UNLOAD_R && !_streamLoading.has(e.key)){
+          _predPreloadKeys.delete(e.key);
+          if(disposeCoreVisual(e.key, false)) _disposedCount++;
+        }
       }
     }
+    window.__streamPredictStats = () => ({ lookAheadM: _predLookM, flightMode: isFly, preloadedHidden: _predPreloadKeys.size, instantRevealHits: _predHits, cacheSize: coreVisualCache.size, cacheCap: MAX_CORE_CACHE, memCapMB: 48 });
     if(toLoad.length){
       toLoad.sort((a, b) => a.d - b.d);
       const slots = Math.max(0, MAX_STREAM_CONC - _streamLoading.size);
@@ -6301,6 +6328,7 @@ function updatePhysics(dt){
     p.mesh.position.copy(p.body.position);
     p.mesh.quaternion.copy(p.body.quaternion);
   }
+  if(window.__demolitionSystem && window.__demolitionSystem.step) window.__demolitionSystem.step(dt);
 }
 function dropPhysCrate(){
   const fx = heroState.pos.x + Math.sin(heroState.heading)*2.2;
@@ -13076,11 +13104,443 @@ window.__terrainZones = (function(){
   return {
     syncFromBackend,
     buildTerrain,
-    getHeightAt: (x, z) => (x >= -210 ? 0 : TerrainV1.terrainHeightM(zones, x, z)),
+    getHeightAt: (x, z) => {
+      let best = 0;
+      for(let i = 0; i < zones.length; i++){
+        const z0 = zones[i];
+        if(z0.zone_type !== 'hill') continue;
+        const x1 = z0.min_x_mm / 1000, x2 = z0.max_x_mm / 1000, z1 = z0.min_z_mm / 1000, z2 = z0.max_z_mm / 1000;
+        if(x < x1 || x > x2 || z < z1 || z > z2) continue;
+        const pm = z0.params || {};
+        if(pm.radius_m && Array.isArray(pm.center_m)){
+          const d = Math.hypot(x - pm.center_m[0], z - pm.center_m[2]);
+          if(d < pm.radius_m){
+            const t = 0.5 * (1 + Math.cos(Math.PI * d / pm.radius_m));
+            best = Math.max(best, (pm.peak_m || ((z0.peak_y_mm || 26000) / 1000)) * Math.pow(t, 1.15));
+            continue;
+          }
+        }
+        best = Math.max(best, TerrainV1.evalZoneMm(z0, x * 1000, z * 1000) / 1000);
+      }
+      return best;
+    },
+    getNormalAt: (x, z) => {
+      const e = 0.6, hL = window.__terrainZones.getHeightAt(x - e, z), hR = window.__terrainZones.getHeightAt(x + e, z);
+      const hD = window.__terrainZones.getHeightAt(x, z - e), hU = window.__terrainZones.getHeightAt(x, z + e);
+      return new THREE.Vector3(hL - hR, 2 * e, hD - hU).normalize();
+    },
     evaluateWater: (x, y, z) => TerrainV1.evaluateWaterState(zones, x, y, z),
     status: () => ({ endpoint: '/api/terrain?map_id=0', source, zoneCount: zones.length, names: zones.map(z => z.params?.name || z.zone_type || ('地形' + z.id)), lastError })
   };
 })();
+
+// ===== Round 18: A(天空.jsd对齐) + B(接触通信总线) + C(北郊后端山丘) + D(滨水拆楼样板+连锁+账本) =====
+window.__modelContactBus = (function(){
+  const CELL = 16, grid = new Map(), list = [];
+  let queries = 0, hits = 0, misses = 0, lastMs = 0;
+  const key = (gx, gz) => ((gx + 2048) << 12) | (gz + 2048);
+  function register(p){
+    list.push(p);
+    const x0 = Math.floor((p.minX - 1) / CELL), x1 = Math.floor((p.maxX + 1) / CELL);
+    const z0 = Math.floor((p.minZ - 1) / CELL), z1 = Math.floor((p.maxZ + 1) / CELL);
+    for(let gx = x0; gx <= x1; gx++) for(let gz = z0; gz <= z1; gz++){
+      const k = key(gx, gz); let a = grid.get(k); if(!a){ a = []; grid.set(k, a); } a.push(p);
+    }
+    return p;
+  }
+  function query(x, y, z, pad = 0.6){
+    const t0 = performance.now(); queries++;
+    const a = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if(!a){ misses++; lastMs = performance.now() - t0; return null; }
+    let best = null;
+    for(let i = 0; i < a.length; i++){
+      const p = a[i];
+      if(x < p.minX - pad || x > p.maxX + pad || z < p.minZ - pad || z > p.maxZ + pad) continue;
+      if(y < p.minY - 1.2 || y > p.maxY + 2.5) continue;
+      const res = p.queryContact(x, y, z);
+      if(res && (!best || res.y > best.y)) best = res;
+    }
+    if(best) hits++; else misses++;
+    lastMs = performance.now() - t0;
+    return best;
+  }
+  return { register, query, stats: () => ({ providers: list.length, queries, hits, misses, lastMs: +lastMs.toFixed(3) }) };
+})();
+
+// Module A: Register 5 JS sky objects & floating mountains as .jsd + tight AABB alignment
+window.__skyJsdRegistry = (function(){
+  const specs = [
+    { code:'bld_sky_pandora_mountain', name:'潘多拉悬浮山', path:'/models/jsd/sky_pandora_mountain.jsd', origin:[360,140,420], min:[338,128,398], max:[382,174,442], deckY:140.15 },
+    { code:'bld_sky_trisolaris_fleet', name:'三体第一舰队', path:'/models/jsd/sky_trisolaris_fleet.jsd', origin:[168,200,358], min:[136,196,326], max:[200,224,390], deckY:200.15 },
+    { code:'bld_sky_navigator_station', name:'领航员号', path:'/models/jsd/sky_navigator_station.jsd', origin:[168,250,432], min:[140,246,404], max:[196,278,460], deckY:250.15 },
+    { code:'bld_sky_halo_dome', name:'万里星环穹顶', path:'/models/jsd/sky_halo_dome.jsd', origin:[168,300,512], min:[132,296,476], max:[204,344,548], deckY:300.15 },
+    { code:'bld_sky_changfeng_mountain', name:'长风主浮空山', path:'/models/jsd/sky_changfeng_mountain.jsd', origin:[40,80,-8], min:[-220,80,-268], max:[300,420,252], deckY:360.0 }
+  ];
+  for(const s of specs){
+    window.__modelContactBus.register({
+      id: s.code, minX: s.min[0], maxX: s.max[0], minY: s.min[1], maxY: s.max[1], minZ: s.min[2], maxZ: s.max[2],
+      queryContact: (x, y, z) => (y >= s.deckY - 1.5 && y <= s.deckY + 3.0) ? { y: s.deckY, normal: [0,1,0], surfaceType: 'sky_deck', providerId: s.code } : null
+    });
+  }
+  return { count: specs.length, list: () => specs };
+})();
+
+// Module C: Backend Hill (north_emerald_hill: center -80,0,-470, r=75m, peak=+26m, 64 trees + 36 rocks)
+window.__northHill = (function(){
+  const CX = -80, CZ = -470, R = 75, PEAK = 26, SEED = 20261218;
+  let source = 'init', group = null, treeCount = 0, rockCount = 0;
+  function hillY(x, z){
+    const d = Math.hypot(x - CX, z - CZ);
+    if(d >= R) return 0;
+    const t = 0.5 * (1 + Math.cos(Math.PI * d / R));
+    return PEAK * Math.pow(t, 1.15);
+  }
+  function hillNormal(x, z){
+    const e = 0.6, hl = hillY(x - e, z), hr = hillY(x + e, z), hd = hillY(x, z - e), hu = hillY(x, z + e);
+    const v = new THREE.Vector3(hl - hr, 2 * e, hd - hu).normalize();
+    return [v.x, v.y, v.z];
+  }
+  window.__modelContactBus.register({
+    id: 'terrain_north_emerald_hill', minX: CX - R, maxX: CX + R, minY: -1, maxY: PEAK + 2, minZ: CZ - R, maxZ: CZ + R,
+    queryContact: (x, y, z) => { const h = hillY(x, z); return h > 0.01 ? { y: h, normal: hillNormal(x, z), surfaceType: 'hill', providerId: 'terrain_north_emerald_hill' } : null; }
+  });
+  function detHash(seed, i){
+    let v = (Math.imul(seed, 1664525) + Math.imul(i, 1013904223)) ^ Math.imul(i, 2246822519);
+    v = Math.imul(v ^ (v >>> 13), 3266489917);
+    return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
+  }
+  function buildInstances(items){
+    if(group){ group.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); scene.remove(group); }
+    group = new THREE.Group(); group.name = 'NorthEmeraldHill';
+    // Smooth dome mesh
+    const geo = new THREE.PlaneGeometry(R * 2.04, R * 2.04, 36, 36); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position, cols = [], cLo = new THREE.Color(0x5d8f4a), cHi = new THREE.Color(0x9fb874), tmp = new THREE.Color();
+    for(let i = 0; i < pos.count; i++){
+      const wx = CX + pos.getX(i), wz = CZ + pos.getZ(i), h = hillY(wx, wz);
+      pos.setY(i, h);
+      tmp.copy(cLo).lerp(cHi, Math.min(1, h / PEAK)); cols.push(tmp.r, tmp.g, tmp.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); geo.computeVertexNormals();
+    const hillMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 }));
+    hillMesh.position.set(CX, 0, CZ); hillMesh.receiveShadow = true;
+    group.add(hillMesh);
+    const trees = items.filter(it => (it.model_code || '').startsWith('plant_')), rocks = items.filter(it => !(it.model_code || '').startsWith('plant_'));
+    treeCount = trees.length; rockCount = rocks.length;
+    const dummy = new THREE.Object3D();
+    if(trees.length){
+      const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.30, 2.6, 6), new THREE.MeshStandardMaterial({ color: 0x6b4b32, roughness: 0.9 }), trees.length);
+      const crownIM = new THREE.InstancedMesh(new THREE.ConeGeometry(1.75, 4.8, 7), new THREE.MeshStandardMaterial({ color: 0x2e6f3e, roughness: 0.85 }), trees.length);
+      trees.forEach((t, i) => {
+        const sc = t.scale || 1, y = Number.isFinite(t.pos_y) ? t.pos_y : hillY(t.pos_x, t.pos_z);
+        dummy.position.set(t.pos_x, y + 1.25 * sc, t.pos_z); dummy.rotation.set(0, t.yaw || 0, 0); dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
+        trunkIM.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(t.pos_x, y + 4.3 * sc, t.pos_z); dummy.updateMatrix();
+        crownIM.setMatrixAt(i, dummy.matrix);
+        colliders.push({ key: t.instance_key || ('hill_tree_' + i), minX: t.pos_x - 0.45*sc, maxX: t.pos_x + 0.45*sc, minZ: t.pos_z - 0.45*sc, maxZ: t.pos_z + 0.45*sc, minY: y, maxY: y + 4.0*sc });
+      });
+      trunkIM.instanceMatrix.needsUpdate = true; crownIM.instanceMatrix.needsUpdate = true;
+      group.add(trunkIM, crownIM);
+    }
+    if(rocks.length){
+      const rockIM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.95, 0), new THREE.MeshStandardMaterial({ color: 0x7d8288, roughness: 0.92 }), rocks.length);
+      rocks.forEach((rk, i) => {
+        const sc = rk.scale || 1, y = Number.isFinite(rk.pos_y) ? rk.pos_y : hillY(rk.pos_x, rk.pos_z);
+        dummy.position.set(rk.pos_x, y + 0.45 * sc, rk.pos_z); dummy.rotation.set(0.2, rk.yaw || 0, 0.15); dummy.scale.set(sc * 1.15, sc * 0.78, sc); dummy.updateMatrix();
+        rockIM.setMatrixAt(i, dummy.matrix);
+        colliders.push({ key: rk.instance_key || ('hill_rock_' + i), minX: rk.pos_x - 0.85*sc, maxX: rk.pos_x + 0.85*sc, minZ: rk.pos_z - 0.85*sc, maxZ: rk.pos_z + 0.85*sc, minY: y, maxY: y + 1.2*sc });
+      });
+      rockIM.instanceMatrix.needsUpdate = true;
+      group.add(rockIM);
+    }
+    if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+    scene.add(group);
+  }
+  function deterministicFallback(){
+    const out = [];
+    for(let i = 1; i <= 64; i++){
+      const u1 = detHash(SEED, i*3+1), u2 = detHash(SEED, i*3+2), u3 = detHash(SEED, i*3+3);
+      const ang = u1 * Math.PI * 2, rad = 10 + Math.sqrt(u2) * 58, px = CX + Math.cos(ang) * rad, pz = CZ + Math.sin(ang) * rad;
+      out.push({ instance_key: 'hill_nh_tree_' + i, model_code: i % 3 ? 'plant_tree_pine_hill' : 'plant_tree_oak_hill', pos_x: px, pos_y: hillY(px, pz), pos_z: pz, yaw: u2 * 6.283, scale: 0.82 + u3 * 0.58 });
+    }
+    for(let i = 1; i <= 36; i++){
+      const u1 = detHash(SEED + 99, i*3+1), u2 = detHash(SEED + 99, i*3+2), u3 = detHash(SEED + 99, i*3+3);
+      const ang = u1 * Math.PI * 2, rad = 6 + Math.sqrt(u2) * 63, px = CX + Math.cos(ang) * rad, pz = CZ + Math.sin(ang) * rad;
+      out.push({ instance_key: 'hill_nh_rock_' + i, model_code: i % 2 ? 'prop_rock_granite_hill' : 'prop_rock_cluster_hill', pos_x: px, pos_y: hillY(px, pz), pos_z: pz, yaw: u1 * 6.283, scale: 0.75 + u3 * 0.95 });
+    }
+    return out;
+  }
+  async function sync(){
+    try {
+      const net = window.__fdsNet;
+      if(net && net.apiReq){
+        const r = await net.apiReq('/api/models/instances?zone_key=north_emerald_hill&limit=200', { timeoutMs: 5000 });
+        const arr = r.ok && r.data && (r.data.instances || r.data.items);
+        if(Array.isArray(arr) && arr.length > 0){
+          source = 'live_backend_db'; buildInstances(arr); return status();
+        }
+      }
+    } catch(_e){}
+    source = 'seed_20261218_pending_sql'; buildInstances(deterministicFallback()); return status();
+  }
+  function status(){ return { zoneKey: 'north_emerald_hill', center: [CX, 0, CZ], radiusM: R, peakM: PEAK, seed: SEED, treeCount, rockCount, source, drawCalls: 4 }; }
+  setTimeout(sync, 1200);
+  return { sync, hillY, hillNormal, status, teleport: () => { heroState.pos.set(CX, hillY(CX, CZ + 34) + 0.05, CZ + 34); resetHeroMotion(); camYaw = 0; camPitch = 0.18; snapCamera = true; } };
+})();
+
+// Module D: Two-Story Waterfront Demolition Sample Building (212,0,116) + Sledgehammer + Cascade Collapse + Ledger Replay
+window.__demolitionSystem = (function(){
+  const OX = 212, OZ = 116, MAX_RIGID = 28, MAX_DEBRIS = 64, LS_KEY = 'r18_demo_ledger_v1';
+  const group = new THREE.Group(); group.name = 'DemoDemolitionBuilding';
+  const plaza = new THREE.Mesh(new THREE.BoxGeometry(36, 0.24, 28), new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.9 }));
+  plaza.position.set(OX, -0.11, OZ); plaza.receiveShadow = true; group.add(plaza);
+  const mods = [], modByKey = new Map(), activeRigids = [], debris = [];
+  let meshes = {}, dustIM = null, debrisIM = null, eventsLogged = 0, source = 'init';
+  const dummy = new THREE.Object3D(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  function defModules(){
+    const out = []; let idx = 0;
+    const add = (mtype, fl, x, y, z, hx, hy, hz, hp, lb, sup) => {
+      idx++; const k = 'demo_bldg_m' + String(idx).padStart(3, '0');
+      out.push({ key: k, id: 0, mtype, fl, x: OX + x, y, z: OZ + z, hx, hy, hz, hp, hpMax: hp, lb, sup: sup || [], alive: true, colRef: null, batchIdx: 0 });
+    };
+    const colPts = [[-7,-5],[-2.33,-5],[2.33,-5],[7,-5],[-7,5],[-2.33,5],[2.33,5],[7,5]];
+    for(const fl of [1, 2]) colPts.forEach(([cx, cz], ci) => add('col', fl, cx, fl===1?1.7:5.1, cz, 0.35, 1.7, 0.35, 120, true, fl===2?['demo_bldg_m00'+(ci+1)]:[]));
+    for(const fl of [1, 2]){
+      const by = fl===1?0:3.4;
+      for(let row=0; row<2; row++) for(let i=0; i<6; i++) add('wall', fl, -5.83+i*2.33, by+0.85+row*1.7, -5, 1.15, 0.84, 0.22, 80, true, fl===2?['demo_bldg_m00'+(i<2?1:(i<4?2:3)),'demo_bldg_m00'+(i<2?2:(i<4?3:4))]:[]);
+      for(const [sx, cA, cB] of [[-7,1,5],[7,4,8]]) for(let j=0; j<3; j++) add('wall', fl, sx, by+1.7, -3.33+j*3.33, 0.22, 1.66, 1.64, 80, true, fl===2?['demo_bldg_m00'+cA,'demo_bldg_m00'+cB]:[]);
+    }
+    for(const fl of [1, 2]) for(let row=0; row<2; row++) for(let i=0; i<5; i++) add('glass', fl, -5.6+i*2.8, (fl===1?0:3.4)+0.85+row*1.7, 5, 1.36, 0.82, 0.08, 30, false, fl===2?['demo_bldg_m00'+(i<2?5:(i<3?6:7))]:[]);
+    for(const [fl, sy, bc] of [[1,3.4,1],[2,6.8,9]]) for(let ix=0; ix<4; ix++) for(let iz=0; iz<3; iz++){
+      const cL = bc + Math.min(3, ix), cR = bc + 4 + Math.min(3, ix);
+      add('slab', fl, -5.25+ix*3.5, sy, -3.33+iz*3.33, 1.73, 0.16, 1.64, 100, false, ['demo_bldg_m'+String(cL).padStart(3,'0'), 'demo_bldg_m'+String(cR).padStart(3,'0')]);
+    }
+    for(const [fl, by, bc] of [[1,3.22,1],[2,6.62,9]]) for(let ix=0; ix<4; ix++){
+      const cA = bc + Math.min(2, ix), cB = bc + Math.min(3, ix+1);
+      add('beam', fl, -5.25+ix*3.5, by, -5, 1.73, 0.22, 0.26, 110, false, ['demo_bldg_m'+String(cA).padStart(3,'0'),'demo_bldg_m'+String(cB).padStart(3,'0')]);
+      add('beam', fl, -5.25+ix*3.5, by, 5, 1.73, 0.22, 0.26, 110, false, ['demo_bldg_m'+String(cA+4).padStart(3,'0'),'demo_bldg_m'+String(cB+4).padStart(3,'0')]);
+    }
+    return out;
+  }
+
+  function buildScene(){
+    const defs = defModules();
+    const mats = {
+      col: new THREE.MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.82 }),
+      wall: new THREE.MeshStandardMaterial({ color: 0x3b8f8c, roughness: 0.55 }),
+      glass: new THREE.MeshStandardMaterial({ color: 0x7fd4f2, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.58 }),
+      slab: new THREE.MeshStandardMaterial({ color: 0xb8bec4, roughness: 0.86 }),
+      beam: new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.84 })
+    };
+    const counts = { col:0, wall:0, glass:0, slab:0, beam:0 };
+    defs.forEach(m => { m.batchIdx = counts[m.mtype]++; mods.push(m); modByKey.set(m.key, m); });
+    const unitBox = new THREE.BoxGeometry(2, 2, 2);
+    for(const t of Object.keys(counts)){
+      const im = new THREE.InstancedMesh(unitBox, mats[t], counts[t]);
+      im.castShadow = t !== 'glass'; im.receiveShadow = true;
+      meshes[t] = im; group.add(im);
+    }
+    debrisIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), new THREE.MeshStandardMaterial({ color: 0xaab2b8, roughness: 0.88 }), MAX_DEBRIS);
+    for(let i = 0; i < MAX_DEBRIS; i++) debrisIM.setMatrixAt(i, zeroM);
+    debrisIM.instanceMatrix.needsUpdate = true;
+    dustIM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.65, 0), new THREE.MeshStandardMaterial({ color: 0xd9d6ce, transparent: true, opacity: 0.55, depthWrite: false }), 24);
+    for(let i = 0; i < 24; i++) dustIM.setMatrixAt(i, zeroM);
+    dustIM.instanceMatrix.needsUpdate = true;
+    group.add(debrisIM, dustIM);
+    syncAllMeshes();
+    scene.add(group);
+    window.__modelContactBus.register({
+      id: 'demo_demolition_surface', minX: OX - 12, maxX: OX + 12, minY: -0.5, maxY: 8.5, minZ: OZ - 10, maxZ: OZ + 10,
+      queryContact: (x, y, z) => {
+        let best = 0;
+        for(const m of mods){
+          if(!m.alive || m.mtype !== 'slab') continue;
+          if(Math.abs(x - m.x) <= m.hx && Math.abs(z - m.z) <= m.hz && y >= m.y + m.hy - 0.7) best = Math.max(best, m.y + m.hy);
+        }
+        const deadCnt = mods.filter(m => !m.alive).length;
+        if(deadCnt > 0 && Math.abs(x - OX) < 9 && Math.abs(z - OZ) < 7) best = Math.max(best, Math.min(0.75, deadCnt * 0.012));
+        return best > 0.01 ? { y: best, normal: [0,1,0], surfaceType: best > 2 ? 'demo_slab' : 'demo_rubble', providerId: 'demo_demolition_surface' } : null;
+      }
+    });
+  }
+
+  function syncAllMeshes(){
+    // Remove old demolition colliders and re-register only alive modules (zero air walls!)
+    for(let i = colliders.length - 1; i >= 0; i--) if(colliders[i].demoMod) colliders.splice(i, 1);
+    for(const m of mods){
+      if(m.alive){
+        dummy.position.set(m.x, m.y, m.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(m.hx, m.hy, m.hz); dummy.updateMatrix();
+        meshes[m.mtype].setMatrixAt(m.batchIdx, dummy.matrix);
+        if(m.mtype !== 'slab') colliders.push({ demoMod: m.key, minX: m.x - m.hx, maxX: m.x + m.hx, minZ: m.z - m.hz, maxZ: m.z + m.hz, minY: m.y - m.hy, maxY: m.y + m.hy });
+      } else {
+        meshes[m.mtype].setMatrixAt(m.batchIdx, zeroM);
+      }
+    }
+    for(const t of Object.keys(meshes)) meshes[t].instanceMatrix.needsUpdate = true;
+    if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+  }
+
+  function spawnRigidChunk(m, dirX, dirZ){
+    if(activeRigids.length >= MAX_RIGID){
+      const old = activeRigids.shift();
+      physWorld.removeBody(old.body); group.remove(old.mesh);
+      old.mesh.geometry?.dispose?.();
+    }
+    const col = m.mtype === 'wall' ? 0x3b8f8c : (m.mtype === 'glass' ? 0x7fd4f2 : 0xb8bec4);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(m.hx*1.85, m.hy*1.85, m.hz*1.85), new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }));
+    mesh.position.set(m.x, m.y, m.z); group.add(mesh);
+    const body = new CANNON.Body({ mass: m.mtype === 'slab' ? 14 : 7, material: physMat, shape: new CANNON.Box(new CANNON.Vec3(m.hx*0.9, m.hy*0.9, m.hz*0.9)), position: new CANNON.Vec3(m.x, m.y, m.z), linearDamping: 0.08, angularDamping: 0.16 });
+    body.velocity.set(dirX * 3.8 + (Math.random()-0.5)*2, 2.2 + Math.random()*1.8, dirZ * 3.8 + (Math.random()-0.5)*2);
+    body.angularVelocity.set((Math.random()-0.5)*4, (Math.random()-0.5)*3, (Math.random()-0.5)*4);
+    physWorld.addBody(body);
+    activeRigids.push({ mesh, body, age: 0 });
+  }
+
+  function spawnDebrisBurst(x, y, z, count){
+    for(let i = 0; i < count; i++){
+      if(debris.length >= MAX_DEBRIS) debris.shift();
+      debris.push({ x, y, z, vx: (Math.random()-0.5)*7, vy: 2 + Math.random()*5, vz: (Math.random()-0.5)*7, life: 2.4, isDust: i < 4 });
+    }
+  }
+
+  function persistEvent(m, evType, dmg, tool){
+    eventsLogged++;
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+      if(evType === 'repair') delete saved[m.key]; else saved[m.key] = { hp: m.hp, alive: m.alive, t: Date.now() };
+      localStorage.setItem(LS_KEY, JSON.stringify(saved));
+    } catch(_e){}
+    const net = window.__fdsNet;
+    if(net && net.apiReq){
+      const evKey = `demo_${m.key}_${evType}_${Date.now()}_${Math.floor(Math.random()*999)}`;
+      net.apiReq('/api/models/events', { method: 'POST', body: { event_key: evKey, event_type: evType, target_instance_id: m.id || 0, source_zone_key: 'demo_demolition', landing_zone_key: 'demo_demolition', damage: dmg, trajectory: { tool, module: m.key } }, timeoutMs: 4000 }).catch(()=>{});
+      net.apiReq('/api/models/ledger', { method: 'POST', body: { ledger_key: 'ldg_' + evKey, instance_id: m.id || 0, model_code: 'bld_demo_' + m.mtype, delta: evType === 'repair' ? dmg : -dmg, reason: tool, event_ref: evKey }, timeoutMs: 4000 }).catch(()=>{});
+    }
+  }
+
+  function checkCascade(dirX, dirZ){
+    let collapsed = 0, changed = true;
+    while(changed){
+      changed = false;
+      for(const m of mods){
+        if(!m.alive || !m.sup.length) continue;
+        const aliveSup = m.sup.filter(sk => { const s = modByKey.get(sk); return s && s.alive; }).length;
+        if(aliveSup / m.sup.length <= 0.5){
+          m.alive = false; m.hp = 0; collapsed++; changed = true;
+          spawnRigidChunk(m, dirX * 0.5, dirZ * 0.5);
+          spawnDebrisBurst(m.x, m.y, m.z, 5);
+          persistEvent(m, 'collapse', m.hpMax, 'cascade_collapse');
+        }
+      }
+    }
+    return collapsed;
+  }
+
+  function swing(mode = 'heavy', targetPt = null){
+    const radius = mode === 'light' ? 0.95 : 2.25;
+    const dmg = mode === 'light' ? 60 : 140;
+    const fx = Math.sin(heroState.heading || 0), fz = Math.cos(heroState.heading || 0);
+    const hx = targetPt ? targetPt[0] : (heroState.pos.x + fx * 1.8);
+    const hy = targetPt ? targetPt[1] : (heroState.pos.y + 1.3);
+    const hz = targetPt ? targetPt[2] : (heroState.pos.z + fz * 1.8);
+    let destroyed = 0;
+    for(const m of mods){
+      if(!m.alive) continue;
+      const d = Math.hypot(m.x - hx, m.y - hy, m.z - hz);
+      if(d <= radius + Math.max(m.hx, m.hz) * 0.65){
+        m.hp = Math.max(0, m.hp - dmg);
+        if(m.hp <= 0){
+          m.alive = false; destroyed++;
+          spawnRigidChunk(m, fx, fz);
+          spawnDebrisBurst(m.x, m.y, m.z, m.mtype === 'glass' ? 8 : 5);
+          persistEvent(m, 'destroy', dmg, 'sledgehammer_' + mode);
+        } else {
+          spawnDebrisBurst(m.x, m.y, m.z, 3);
+          persistEvent(m, 'damage', dmg, 'sledgehammer_' + mode);
+        }
+      }
+    }
+    const cascaded = destroyed > 0 ? checkCascade(fx, fz) : 0;
+    if(destroyed > 0 || cascaded > 0){ syncAllMeshes(); if(typeof showToast === 'function') showToast(`大锤拆除 ${destroyed} 块` + (cascaded ? `，连锁倾倒 ${cascaded} 块` : '')); }
+    return { destroyed, cascaded, stage: getStage() };
+  }
+
+  function getStage(){
+    const alive = mods.filter(m => m.alive).length, pct = Math.round((alive / Math.max(1, mods.length)) * 100);
+    return { alive, total: mods.length, intactPct: pct, stage: pct <= 5 ? 'ruins' : (pct <= 35 ? 'partial' : (pct <= 70 ? 'cracked' : 'intact')) };
+  }
+
+  function rebuildViaLedger(){
+    for(const r of activeRigids){ physWorld.removeBody(r.body); group.remove(r.mesh); }
+    activeRigids.length = 0;
+    for(const m of mods){
+      if(!m.alive || m.hp < m.hpMax){ m.alive = true; m.hp = m.hpMax; persistEvent(m, 'repair', m.hpMax, 'ledger_rebuild'); }
+    }
+    syncAllMeshes();
+    return getStage();
+  }
+
+  function step(dt){
+    // Active only within 3x3 chunk (192m) around hero
+    if(Math.hypot(heroState.pos.x - OX, heroState.pos.z - OZ) > 192) return;
+    for(let i = 0; i < activeRigids.length; i++){
+      const r = activeRigids[i]; r.age += dt;
+      r.mesh.position.copy(r.body.position); r.mesh.quaternion.copy(r.body.quaternion);
+    }
+    let di = 0, dui = 0;
+    for(let i = debris.length - 1; i >= 0; i--){
+      const p = debris[i]; p.life -= dt;
+      if(p.life <= 0){ debris.splice(i, 1); continue; }
+      p.vy -= (p.isDust ? 0.6 : 9.8) * dt; p.x += p.vx * dt; p.y = Math.max(0.12, p.y + p.vy * dt); p.z += p.vz * dt;
+      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.life*3, p.life*2, 0);
+      const s = p.isDust ? (1.2 + (2.4 - p.life) * 1.1) : Math.min(1, p.life);
+      dummy.scale.set(s, s, s); dummy.updateMatrix();
+      if(p.isDust && dui < 24) dustIM.setMatrixAt(dui++, dummy.matrix);
+      else if(di < MAX_DEBRIS) debrisIM.setMatrixAt(di++, dummy.matrix);
+    }
+    for(; di < MAX_DEBRIS; di++) debrisIM.setMatrixAt(di, zeroM);
+    for(; dui < 24; dui++) dustIM.setMatrixAt(dui, zeroM);
+    debrisIM.instanceMatrix.needsUpdate = true; dustIM.instanceMatrix.needsUpdate = true;
+  }
+
+  async function syncFromBackend(){
+    let applied = false;
+    try {
+      const net = window.__fdsNet;
+      if(net && net.apiReq){
+        const r = await net.apiReq('/api/models/instances?zone_key=demo_demolition&limit=200', { timeoutMs: 5000 });
+        const arr = r.ok && r.data && (r.data.instances || r.data.items);
+        if(Array.isArray(arr) && arr.length > 0){
+          source = 'live_backend_db';
+          for(const it of arr){
+            const m = modByKey.get(it.instance_key);
+            if(m){ m.id = it.id || 0; m.hp = it.hp ?? m.hpMax; m.alive = m.hp > 0; }
+          }
+          applied = true;
+        }
+      }
+    } catch(_e){}
+    if(!applied){
+      source = 'local_ledger_mirror_pending_sql';
+      try {
+        const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+        for(const [k, st] of Object.entries(saved)){ const m = modByKey.get(k); if(m){ m.hp = st.hp; m.alive = !!st.alive; } }
+      } catch(_e){}
+    }
+    syncAllMeshes();
+    return status();
+  }
+
+  function status(){ return { zoneKey: 'demo_demolition', origin: [OX, 0, OZ], ...getStage(), activeRigids: activeRigids.length, maxRigids: MAX_RIGID, debrisCount: debris.length, maxDebris: MAX_DEBRIS, eventsLogged, source }; }
+  buildScene(); setTimeout(syncFromBackend, 1300);
+  window.addEventListener('keydown', (ev) => {
+    if(_isTypingInInput(ev) || _skyManager.mode === 'flight' || ev.repeat) return;
+    if(ev.code === 'KeyT'){ ev.preventDefault(); swing('heavy'); }
+    else if(ev.code === 'KeyB'){ ev.preventDefault(); swing('light'); }
+  }, true);
+  return { swing, rebuildViaLedger, step, syncFromBackend, status, teleport: () => { heroState.pos.set(OX, 0.05, OZ + 10.5); resetHeroMotion(); camYaw = 0; camPitch = 0.14; snapCamera = true; } };
+})();
+
 window.__drawCalls=()=>renderer.info.render.calls;
 window.__perfAudit = () => {
   const arr = [];

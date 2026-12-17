@@ -1,0 +1,13 @@
+// sky_pandora_mountain.jsd — 潘多拉悬浮山 JS 模型（与 .glb 同表统一登记）
+export const model = {
+  code: 'bld_sky_pandora_mountain', name: '潘多拉悬浮山', type: 'jsd', version: '1.0.0',
+  builder_id: 'sky_pandora_builder',
+  space: {
+    origin: [360, 140, 420], bbox_min: [338, 128, 398], bbox_max: [382, 174, 442],
+    anchor: [360, 140, 420], anchor_rule: 'foot_bottom_center', up_axis: '+Y',
+    deck_y: 140.15, deck_half: 21.4, rotation_y_deg: 0, scale: [1, 1, 1],
+  },
+  params: { script: '/zones/wonders-g63.js', zone_key: 'sky_changfeng_cloudsea', size: 44, base_y: 140, deck_y: 140.15, deck_half: 21.4 },
+  source: 'backend building_models bld_sky_pandora_mountain (Round 18 .jsd)',
+};
+export default model;
