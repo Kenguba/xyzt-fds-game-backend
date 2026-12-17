@@ -680,13 +680,15 @@ bool Database::ListCharacterModels(std::vector<CharacterModelRecord>& o) {
         "ORDER BY m.state, m.priority DESC, a.anim_code) "
         "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
         "WHERE m.model_code=c.code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text "
+        ",c.pricing_tier,c.price "
         "FROM character_models c WHERE c.enabled=TRUE ORDER BY c.sort_order ASC, c.code ASC LIMIT 64", {});
     if (!r) return false;
     auto G = [&](int i, int col) { return PQgetvalue(r, i, col); };
     for (int i = 0; i < PQntuples(r); ++i) {
         o.push_back({G(i,0), G(i,1), G(i,2), G(i,3), G(i,4), G(i,5), G(i,6), G(i,7), G(i,16),
                      std::atof(G(i,8)), std::atof(G(i,9)), std::atof(G(i,11)), std::atof(G(i,12)),
-                     std::atof(G(i,13)), std::atof(G(i,14)), std::atoi(G(i,10)), std::atoi(G(i,15))});
+                     std::atof(G(i,13)), std::atof(G(i,14)), std::atoi(G(i,10)), std::atoi(G(i,15)),
+                     G(i,17), std::atoi(G(i,18))});
     }
     PQclear(r);
     return true;
@@ -713,18 +715,69 @@ bool Database::GetOrInitPlayerCharacter(long long uid, PlayerCharacterRecord& o)
     return true;
 }
 
-int Database::UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io) {
+bool Database::ListAccountUnlockedCharacters(long long uid, std::vector<std::string>& out) {
+    out.clear();
+    auto* s = router_.Route(DbRole::Save);
+    if (!s || uid <= 0) return false;
+    std::lock_guard<std::mutex> g(s->Mutex());
+    PGresult* r = s->Query(
+        "SELECT character_code FROM account_character_unlocks WHERE account_id=$1 ORDER BY unlocked_at ASC",
+        {std::to_string(uid)});
+    if (!r) return false;
+    for (int i = 0; i < PQntuples(r); ++i) out.emplace_back(PQgetvalue(r, i, 0));
+    PQclear(r);
+    return true;
+}
+
+int Database::UnlockCharacterForAccount(long long uid, const std::string& code, int& outPrice, std::string& outTier) {
+    auto* ms = router_.Route(DbRole::Meta);
+    auto* ss = router_.Route(DbRole::Save);
+    if (!ms || !ss || uid <= 0) return -1;
+    {
+        std::lock_guard<std::mutex> g(ms->Mutex());
+        PGresult* mr = ms->Query(
+            "SELECT pricing_tier, price FROM character_models WHERE code=$1 AND enabled=TRUE", {code});
+        if (!mr) return -1;
+        if (PQntuples(mr) == 0) { PQclear(mr); return 0; }
+        outTier = PQgetvalue(mr, 0, 0);
+        outPrice = std::atoi(PQgetvalue(mr, 0, 1));
+        PQclear(mr);
+    }
+    const std::string src = (outTier == "free") ? "free" : "purchase";
+    const int paid = (outTier == "free") ? 0 : outPrice;
+    std::lock_guard<std::mutex> g(ss->Mutex());
+    bool ok = ss->ExecOk(
+        "INSERT INTO account_character_unlocks(account_id,character_code,unlock_source,price_paid,unlocked_at) "
+        "VALUES($1,$2,$3,$4,NOW()) ON CONFLICT(account_id,character_code) DO NOTHING",
+        {std::to_string(uid), code, src, std::to_string(paid)});
+    return ok ? 1 : -1;
+}
+
+int Database::UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io, bool isGuest) {
     auto* ms = router_.Route(DbRole::Meta);
     auto* ss = router_.Route(DbRole::Save);
     if (!ms || !ss) return -1;
     int maxHp = 100;
+    std::string tier = "paid";
     {
         std::lock_guard<std::mutex> g(ms->Mutex());
-        PGresult* mr = ms->Query("SELECT base_hp FROM character_models WHERE code=$1 AND enabled=TRUE", {io.characterCode});
+        PGresult* mr = ms->Query("SELECT base_hp, pricing_tier FROM character_models WHERE code=$1 AND enabled=TRUE", {io.characterCode});
         if (!mr) return -1;
         if (PQntuples(mr) == 0) { PQclear(mr); return 0; }
         maxHp = std::atoi(PQgetvalue(mr, 0, 0));
+        tier = PQgetvalue(mr, 0, 1);
         PQclear(mr);
+    }
+    if (tier != "free") {
+        if (isGuest) return -2;
+        std::lock_guard<std::mutex> g(ss->Mutex());
+        PGresult* ur = ss->Query(
+            "SELECT 1 FROM account_character_unlocks WHERE account_id=$1 AND character_code=$2 LIMIT 1",
+            {std::to_string(uid), io.characterCode});
+        if (!ur) return -1;
+        bool hasUnlock = PQntuples(ur) > 0;
+        PQclear(ur);
+        if (!hasUnlock) return -3;
     }
     io.maxHp = maxHp > 0 ? maxHp : 100;
     if (io.hp > io.maxHp) io.hp = io.maxHp;

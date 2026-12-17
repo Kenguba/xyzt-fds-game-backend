@@ -1,0 +1,258 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模型解锁 · FDSGAME</title>
+<style>
+:root{
+  --bg:#0c0e12;--surface:#151820;--surface-2:#1b202b;
+  --border:rgba(255,255,255,.08);--border-hover:rgba(59,130,246,.55);
+  --text:#f3f5f8;--text-sub:#949ba8;--text-muted:#646c7a;--accent:#3b82f6;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Inter",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+header{padding:28px 20px 8px;max-width:1160px;margin:auto;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
+h1{margin:0;font-size:26px;font-weight:700;letter-spacing:.02em}
+.sub{color:var(--text-sub);margin-top:6px;font-size:13px}
+.nav-links{display:flex;gap:14px;font-size:13px;flex-wrap:wrap}
+.bar{max-width:1160px;margin:14px auto 0;padding:0 20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{border:1px solid var(--border);background:var(--surface);color:#dfe3ec;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;transition:all .16s ease}
+.tab:hover{border-color:var(--border-hover);color:#fff}
+.tab.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;box-shadow:0 6px 16px rgba(59,130,246,.28)}
+.acct-pill{font-size:12px;color:var(--text-sub);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:7px 14px}
+.acct-pill b{color:var(--text)}
+main{max-width:1160px;margin:auto;padding:18px 20px 48px}
+.notice{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:var(--text-sub);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.notice b{color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.card:hover{transform:translateY(-2px);border-color:var(--border-hover);box-shadow:0 14px 32px rgba(0,0,0,.35)}
+.card.locked{border-color:rgba(255,255,255,.11)}
+.card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.name{font-size:18px;font-weight:700;color:var(--text)}
+.code{font-size:12px;color:var(--text-muted);font-family:ui-monospace,monospace;margin-top:2px}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge.free{background:rgba(59,130,246,.16);color:#93c5fd;border:1px solid rgba(59,130,246,.32)}
+.badge.unlocked{background:rgba(255,255,255,.08);color:#f3f5f8;border:1px solid rgba(255,255,255,.16)}
+.badge.locked{background:rgba(255,255,255,.05);color:#cbd5e1;border:1px solid rgba(255,255,255,.14)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px;font-size:12px;color:var(--text-sub)}
+.stats b{display:block;color:var(--text);font-size:14px;margin-top:2px}
+.price-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--text-sub);padding-top:2px}
+.price-row b{color:var(--text);font-size:15px}
+.actions{display:flex;gap:8px;margin-top:auto;padding-top:4px}
+.btn{flex:1;border:1px solid var(--border);background:var(--surface-2);color:var(--text);padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;text-align:center;transition:all .16s ease}
+.btn:hover:not(:disabled){border-color:var(--border-hover);color:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b202b;color:#f3f5f8;border:1px solid rgba(59,130,246,.45);padding:10px 18px;border-radius:999px;font-size:13px;z-index:99;display:none;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+@media (max-width:640px){
+  header,.bar,main{padding-left:16px;padding-right:16px}
+  h1{font-size:22px}
+  .grid{grid-template-columns:1fr}
+}
+</style>
+</head><body>
+<header>
+  <div>
+    <h1>模型解锁中心</h1>
+    <div class="sub" id="status">正在从后端拉取角色模型与账号解锁状态…</div>
+  </div>
+  <nav class="nav-links">
+    <a href="/home">首页</a>
+    <a href="/characters">角色模型</a>
+    <a href="/actions">动作库</a>
+    <a href="/game">进入游戏</a>
+  </nav>
+</header>
+<div class="bar">
+  <div class="tabs" id="tabs">
+    <button type="button" class="tab active" data-filter="all">全部角色</button>
+    <button type="button" class="tab" data-filter="free">免费模型</button>
+    <button type="button" class="tab" data-filter="paid">付费模型</button>
+  </div>
+  <div class="acct-pill" id="acctPill">账号状态：检测中…</div>
+</div>
+<main>
+  <div class="notice" id="notice">
+    <span>基础 6 名主角永久免费可选；后续新增角色模型默认付费，按正式账号记录解锁状态（游客不可使用未解锁付费模型进世界）。</span>
+    <a href="/game" id="loginLink">前往登录 / 选角</a>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+<div class="toast" id="toast"></div>
+<script type="module">
+import { resolveApiBase } from '/shared/world-core.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const grid = document.getElementById('grid');
+const statusEl = document.getElementById('status');
+const acctPill = document.getElementById('acctPill');
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.style.display = 'none'; }, 2800);
+}
+
+const getToken = () => localStorage.getItem('fds_token') || '';
+const apiBase = () => {
+  const b = typeof resolveApiBase === 'function' ? resolveApiBase() : '';
+  return b || '';
+};
+
+let allChars = [];
+let viewer = { authenticated: false, is_guest: true, uid: 0 };
+let activeFilter = 'all';
+
+function render() {
+  const freeCnt = allChars.filter(c => c.pricing_tier === 'free' || c.is_free).length;
+  const paidCnt = allChars.length - freeCnt;
+  const unlockedCnt = allChars.filter(c => c.unlocked || c.is_free || c.pricing_tier === 'free').length;
+  statusEl.textContent = `后端实时同步 · 共 ${allChars.length} 个角色模型（免费 ${freeCnt} · 付费 ${paidCnt} · 当前已解锁 ${unlockedCnt}）`;
+
+  if (viewer.authenticated && !viewer.is_guest) {
+    acctPill.innerHTML = `正式账号 <b>UID #${esc(viewer.uid)}</b> · 解锁状态已云端持久化`;
+  } else if (viewer.authenticated && viewer.is_guest) {
+    acctPill.innerHTML = `<b>游客模式</b>（仅可使用免费角色，付费模型需升级正式账号）`;
+  } else {
+    acctPill.innerHTML = `<b>未登录</b>（免费 6 角色可选，付费模型需登录后解锁）`;
+  }
+
+  const list = allChars.filter(c => {
+    const isFree = c.pricing_tier === 'free' || c.is_free === true;
+    if (activeFilter === 'free') return isFree;
+    if (activeFilter === 'paid') return !isFree;
+    return true;
+  });
+
+  if (!list.length) {
+    grid.innerHTML = '<div class="notice">当前筛选分类暂无角色模型。</div>';
+    return;
+  }
+
+  grid.innerHTML = list.map(c => {
+    const isFree = c.pricing_tier === 'free' || c.is_free === true;
+    const isUnlocked = isFree || c.unlocked === true;
+    const price = Number(c.price || 0);
+    const badgeCls = isFree ? 'free' : (isUnlocked ? 'unlocked' : 'locked');
+    const badgeTxt = isFree ? '免费 · 已解锁' : (isUnlocked ? '付费 · 已解锁' : '🔒 未解锁');
+    const priceTxt = isFree ? '免费 (0)' : `${price} 积分`;
+    const btnHtml = isUnlocked
+      ? `<button type="button" class="btn primary" data-act="select" data-code="${esc(c.code)}">选用并进入世界</button>`
+      : (viewer.authenticated && !viewer.is_guest
+          ? `<button type="button" class="btn primary" data-act="unlock" data-code="${esc(c.code)}">立即解锁 (${price})</button>`
+          : `<button type="button" class="btn" data-act="need_login" data-code="${esc(c.code)}">登录后解锁 (${price})</button>`);
+    return `<article class="card${isUnlocked ? '' : ' locked'}" data-code="${esc(c.code)}">
+      <div class="card-top">
+        <div>
+          <div class="name">${esc(c.name)}</div>
+          <div class="code">${esc(c.code)}</div>
+        </div>
+        <span class="badge ${badgeCls}">${badgeTxt}</span>
+      </div>
+      <div class="stats">
+        <div>基础生命<b>${esc(c.base_hp ?? 100)}</b></div>
+        <div>身高<b>${esc(c.height_m ?? 1.72)} m</b></div>
+        <div>移动速度<b>${esc(c.move_speed ?? 3.2)} m/s</b></div>
+        <div>飞行速度<b>${esc(c.fly_speed ?? 38)} m/s</b></div>
+      </div>
+      <div class="price-row">
+        <span>${isFree ? '基础免费角色' : '付费扩展角色'}</span>
+        <b>${priceTxt}</b>
+      </div>
+      <div class="actions">${btnHtml}</div>
+    </article>`;
+  }).join('');
+}
+
+async function loadCharacters() {
+  const tok = getToken();
+  const headers = tok ? { Authorization: 'Bearer ' + tok } : {};
+  try {
+    const r = await fetch(apiBase() + '/api/characters', { headers, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    allChars = Array.isArray(j.characters) ? j.characters : [];
+    if (j.viewer) viewer = j.viewer;
+    render();
+  } catch (e) {
+    statusEl.textContent = '后端接口拉取失败：' + e.message;
+    grid.innerHTML = '<div class="notice">无法连接 /api/characters，请检查后端服务状态。</div>';
+  }
+}
+
+document.getElementById('tabs').addEventListener('click', e => {
+  const b = e.target.closest('.tab');
+  if (!b) return;
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  activeFilter = b.dataset.filter || 'all';
+  render();
+});
+
+grid.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const code = btn.dataset.code;
+  const tok = getToken();
+
+  if (act === 'need_login') {
+    showToast('游客或未登录账号不可解锁付费角色，请先登录正式账号');
+    setTimeout(() => { location.href = '/game'; }, 900);
+    return;
+  }
+
+  if (act === 'unlock') {
+    btn.disabled = true;
+    btn.textContent = '解锁中…';
+    try {
+      const r = await fetch(apiBase() + '/api/characters/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+        body: JSON.stringify({ character_code: code })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showToast('解锁失败：' + (j.error || ('HTTP ' + r.status)));
+        await loadCharacters();
+        return;
+      }
+      showToast('解锁成功，已保存到当前账号');
+      await loadCharacters();
+    } catch (err) {
+      showToast('网络错误：' + err.message);
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  if (act === 'select') {
+    if (tok) {
+      try {
+        const r = await fetch(apiBase() + '/api/player/character', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ character_code: code })
+        });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          showToast('无法选用：' + (j.error || ('HTTP ' + r.status)));
+          return;
+        }
+      } catch (_e) {}
+    }
+    try {
+      const prev = JSON.parse(localStorage.getItem('fds_player_state_v2') || '{}');
+      localStorage.setItem('fds_player_state_v2', JSON.stringify({ ...prev, character_code: code, savedAt: Date.now() }));
+    } catch (_e) {}
+    location.href = '/game';
+  }
+});
+
+loadCharacters();
+</script>
+</body></html>

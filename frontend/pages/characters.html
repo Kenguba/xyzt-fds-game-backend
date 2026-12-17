@@ -52,7 +52,7 @@ main{max-width:1160px;margin:auto;padding:18px 20px 44px}
     <h1>角色模型</h1>
     <div class="sub" id="status">正在连接后端模型库…</div>
   </div>
-  <div class="nav-links"><a href="/home">首页</a><a href="/actions">动作库</a><a href="/">返回游戏</a></div>
+  <div class="nav-links"><a href="/home">首页</a><a href="/unlock">模型解锁</a><a href="/actions">动作库</a><a href="/">返回游戏</a></div>
 </header>
 <nav class="tabs" id="tabs"></nav>
 <main><div class="grid" id="grid"></div></main>
@@ -131,7 +131,7 @@ function makeViewer(el, m, { withActions = false } = {}) {
     el, renderer, alive: true, resolved: new Map(),
     playState(st) {
       activeState = st;
-      if (rootObj) { detachShootWeapon(rootObj); if (st === 'shoot') attachShootWeaponToHand(THREE, rootObj, { roleCode: m.code }); }
+      if (rootObj && !String(m.model_asset || '').startsWith('script:')) { detachShootWeapon(rootObj); if (st === 'shoot') attachShootWeaponToHand(THREE, rootObj, { roleCode: m.code }); }
       const entry = v.resolved.get(st);
       if (entry && entry.clip && mixer) {
         const next = mixer.clipAction(entry.clip);
@@ -149,7 +149,7 @@ function makeViewer(el, m, { withActions = false } = {}) {
       holder.rotation.y = yaw;
       if (v.baseDist) cam.position.z = v.baseDist * (activeState === 'fly' && v.mechaFx ? 1.38 : 1) / zoom;
       if (mixer) mixer.update(dt);
-      if (v.mechaFx) { const mm = activeState === 'fly' ? 'flight' : (/^(walk|run)$/.test(activeState) ? 'ground' : 'preview'); v.mechaFx({ mode: mm, time: performance.now() * 0.001, speed: mm === 'flight' ? 28 : (mm === 'ground' ? 6 : 0), boost: mm === 'flight', alive: true }); }
+      if (v.mechaFx) { const mm = activeState === 'fly' ? 'flight' : (/^(walk|run|sprint|push)$/.test(activeState) ? 'ground' : 'preview'); v.mechaFx({ action: activeState, mode: mm, time: performance.now() * 0.001, speed: mm === 'flight' ? 28 : (activeState === 'sprint' ? 14 : (mm === 'ground' ? 6 : 0)), boost: mm === 'flight' || activeState === 'sprint', alive: activeState !== 'death' }); }
       const w = el.clientWidth, h = el.clientHeight;
       if (w && h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
       renderer.render(scene, cam);

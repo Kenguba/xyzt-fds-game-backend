@@ -1,0 +1,36 @@
+// kunlun_palace.jsd — 昆仑悬空天宫 JS 模型（与 .glb 同表统一登记）
+// 空间定义: 坐标系 x东/z南/y上, 单位米; 锚点脚底中心 (168, 120, 286), 平台面 y=120.584
+export const model = {
+  code: 'bld_kunlun_palace',
+  name: '昆仑悬空天宫',
+  type: 'jsd',
+  version: '1.0.0',
+  builder_id: 'kunlun_palace_builder',
+  space: {
+    origin: [168, 120, 286],
+    start: [168, 120, 262],
+    end: [168, 120, 310],
+    control_points: [[168, 120, 262], [168, 120.584, 286], [168, 120, 310]],
+    direction_vector: [0, 0, 1],
+    bbox_min: [144, 118, 262],
+    bbox_max: [192, 165, 310],
+    anchor: [168, 120, 286],
+    anchor_rule: 'foot_bottom_center',
+    up_axis: '+Y',
+    base_y_offset: -2.0,
+    deck_y: 120.584,
+    deck_half: 23.4,
+    rotation_y_deg: 0,
+    scale: [1, 1, 1],
+  },
+  params: {
+    script: '/zones/wonders-g63.js',
+    zone_key: 'sky_changfeng_cloudsea',
+    size: 48,
+    base_y: 120,
+    deck_y: 120.584,
+    deck_half: 23.4,
+  },
+  source: 'backend building_models bld_kunlun_palace (2026-12-17 .jsd 登记)',
+};
+export default model;

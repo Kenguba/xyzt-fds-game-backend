@@ -1555,6 +1555,44 @@ function _fnv1aHex(str) {
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
 
+export function resolveBuildingModelCode(b) {
+  if (b && typeof b.model_code === 'string' && b.model_code.trim()) return b.model_code.trim();
+  const tid = Number(b?.template_id || 0);
+  if (tid >= 1058 && tid <= 1061) return 'bld_residential_danchi';
+  if (tid >= 1063 && tid <= 1067) return 'bld_residential_house';
+  if (tid >= 1071 && tid <= 1076) return 'bld_residential_mansion';
+  if (tid === 1090) return 'bld_residential_tower';
+  if (tid >= 1092 && tid <= 1094) return 'bld_residential_apt';
+  if (tid === 1011 || tid === 1051) return 'bld_residential_suburb';
+  if ((tid >= 1047 && tid <= 1050) || (tid >= 1084 && tid <= 1086)) return 'bld_mixed_shophouse';
+  if ((tid >= 1001 && tid <= 1008) || tid === 1010 || tid === 1055 || tid === 1056 || (tid >= 1068 && tid <= 1070)) return 'bld_commercial_shop';
+  if ((tid >= 1044 && tid <= 1046) || (tid >= 1087 && tid <= 1089)) return 'bld_commercial_mall';
+  if (tid === 1052 || tid === 1098) return 'bld_commercial_bath';
+  if ((tid >= 1039 && tid <= 1043) || (tid >= 1077 && tid <= 1079)) return 'bld_office_tower';
+  if (tid === 1009 || tid === 1091) return 'bld_warehouse_port';
+  if (tid === 2002) return 'bld_warehouse_redbrick';
+  if (tid === 2001) return 'bld_landmark_tower';
+  if (tid === 1053 || tid === 1054 || tid === 1057 || tid === 1062 || tid === 1080 || (tid >= 1095 && tid <= 1097)) return 'bld_factory_facility';
+  if (tid === 0 || tid === 1) return 'bld_custom_placeholder';
+  return 'bld_urban_building';
+}
+
+export function createMissingModelFallbackBox(THREE, b) {
+  const a = b?.aabb || { min_x: 0, max_x: 8000, min_y: 0, max_y: 8000, min_z: 0, max_z: 8000 };
+  const w = Math.max(((a.max_x || 0) - (a.min_x || 0)) / 1000, 1);
+  const h = Math.max(((a.max_y || 0) - (a.min_y || 0)) / 1000, 1);
+  const d = Math.max(((a.max_z || 0) - (a.min_z || 0)) / 1000, 1);
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color: 0xb8c7e0, roughness: 0.88, metalness: 0.04 })
+  );
+  mesh.name = 'fallback_missing_model_' + (b?.id ?? 0);
+  mesh.userData.isFallbackBox = true;
+  mesh.userData.fallbackTag = 'MISSING_MODEL_BOX';
+  mesh.userData.model_code = resolveBuildingModelCode(b);
+  return mesh;
+}
+
 export const JsdModelRegistry = (() => {
   const builders = new Map();
   const cache = new Map();
@@ -1623,6 +1661,26 @@ export const JsdModelRegistry = (() => {
       drawCalls++;
     }
     grp.userData.jsdStats = { ...stats, drawCalls };
+    return grp;
+  });
+
+
+  // Built-in kunlun_palace_builder: canonical bbox-verified placeholder/deck for bld_kunlun_palace .jsd
+  register('kunlun_palace_builder', (spec, { THREE }) => {
+    const sp = spec?.space || spec?.spatial_spec || {};
+    const bmin = sp.bbox_min || spec?.bbox_spec?.min || [144, 118, 262];
+    const bmax = sp.bbox_max || spec?.bbox_spec?.max || [192, 165, 310];
+    const w = bmax[0] - bmin[0], h = bmax[1] - bmin[1], d = bmax[2] - bmin[2];
+    const cx = (bmin[0] + bmax[0]) * 0.5, cy = (bmin[1] + bmax[1]) * 0.5, cz = (bmin[2] + bmax[2]) * 0.5;
+    const grp = new THREE.Group();
+    grp.name = 'jsd_' + (spec?.code || spec?.model_code || 'bld_kunlun_palace');
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.6, metalness: 0.2, transparent: true, opacity: 0.15 })
+    );
+    deck.position.set(cx, cy, cz);
+    deck.name = 'jsd_kunlun_bounds';
+    grp.add(deck);
     return grp;
   });
 

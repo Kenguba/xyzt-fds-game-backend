@@ -145,12 +145,33 @@ bool ParsePartsArray(std::string_view arr, std::vector<PartSpec>& out) {
     return false;
 }
 
+std::string DefaultBuildingModelCode(int32_t tid) {
+    if (tid >= 1058 && tid <= 1061) return "bld_residential_danchi";
+    if (tid >= 1063 && tid <= 1067) return "bld_residential_house";
+    if (tid >= 1071 && tid <= 1076) return "bld_residential_mansion";
+    if (tid == 1090) return "bld_residential_tower";
+    if (tid >= 1092 && tid <= 1094) return "bld_residential_apt";
+    if (tid == 1011 || tid == 1051) return "bld_residential_suburb";
+    if ((tid >= 1047 && tid <= 1050) || (tid >= 1084 && tid <= 1086)) return "bld_mixed_shophouse";
+    if ((tid >= 1001 && tid <= 1008) || tid == 1010 || tid == 1055 || tid == 1056 || (tid >= 1068 && tid <= 1070)) return "bld_commercial_shop";
+    if ((tid >= 1044 && tid <= 1046) || (tid >= 1087 && tid <= 1089)) return "bld_commercial_mall";
+    if (tid == 1052 || tid == 1098) return "bld_commercial_bath";
+    if ((tid >= 1039 && tid <= 1043) || (tid >= 1077 && tid <= 1079)) return "bld_office_tower";
+    if (tid == 1009 || tid == 1091) return "bld_warehouse_port";
+    if (tid == 2002) return "bld_warehouse_redbrick";
+    if (tid == 2001) return "bld_landmark_tower";
+    if (tid == 1053 || tid == 1054 || tid == 1057 || tid == 1062 || tid == 1080 || (tid >= 1095 && tid <= 1097)) return "bld_factory_facility";
+    if (tid == 0 || tid == 1) return "bld_custom_placeholder";
+    return "bld_urban_building";
+}
+
 std::string BuildingJson(const BuildingEntry& e, bool includeRole, bool isHome) {
     std::string s = "{\"id\":" + std::to_string(e.id) +
                     ",\"map_id\":" + std::to_string(e.map_id) +
                     ",\"owner_uid\":" + std::to_string(e.owner_uid) +
                     ",\"group_id\":" + std::to_string(e.group_id) +
                     ",\"template_id\":" + std::to_string(e.template_id) +
+                    ",\"model_code\":\"" + FlatJson::Escape(e.model_code.empty() ? DefaultBuildingModelCode(e.template_id) : e.model_code) + "\"" +
                     ",\"anchor_x_mm\":" + std::to_string(e.tf.anchor_x_mm) +
                     ",\"anchor_y_mm\":" + std::to_string(e.tf.anchor_y_mm) +
                     ",\"anchor_z_mm\":" + std::to_string(e.tf.anchor_z_mm) +
@@ -200,7 +221,7 @@ struct BuildingState {
         // 2. 加载活跃建筑并在内存现场构建 BuildingIndex（HOME/OVERLAP 引用不落库）
         if (PGresult* br = meta->Query(
                 "SELECT id,map_id,owner_uid,group_id,template_id,anchor_x_mm,anchor_y_mm,anchor_z_mm,"
-                "yaw_mdeg,scale_permille,rev,parts_blob FROM buildings WHERE deleted_at IS NULL", {})) {
+                "yaw_mdeg,scale_permille,rev,parts_blob,COALESCE(model_code,'') FROM buildings WHERE deleted_at IS NULL", {})) {
             int64_t maxId = 0;
             for (int i = 0; i < PQntuples(br); ++i) {
                 BuildingEntry e;
@@ -215,6 +236,8 @@ struct BuildingState {
                 e.tf.yaw_mdeg = static_cast<int32_t>(ColLL(br, i, 8));
                 e.tf.scale_permille = static_cast<int32_t>(ColLL(br, i, 9));
                 e.rev = ColLL(br, i, 10);
+                e.model_code = PQgetvalue(br, i, 12);
+                if (e.model_code.empty()) e.model_code = DefaultBuildingModelCode(e.template_id);
                 if (e.id > maxId) maxId = e.id;
 
                 bool built = false;
@@ -269,7 +292,10 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                     else { partsRaw = std::string(v); hasParts = true; }
                     return;
                 }
-                if (isStr) return;
+                if (isStr) {
+                    if (k == "model_code") e.model_code = FlatJson::Str(v);
+                    return;
+                }
                 int64_t val = 0;
                 if (!FlatJson::StrictInt64(v, val)) { badField = true; return; }
                 auto in = [&](int64_t lo, int64_t hi) { return val >= lo && val <= hi; };
@@ -315,6 +341,7 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
         }
         e.id = state->nextId.fetch_add(1);
         e.rev = 1;
+        if (e.model_code.empty()) e.model_code = DefaultBuildingModelCode(e.template_id);
         BuildingEntry copyForResp = e;
         std::string uerr;
         if (!state->index.Upsert(std::move(e), uerr)) return Err(fd, 400, uerr);
@@ -333,8 +360,8 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                 "INSERT INTO buildings(id,map_id,owner_uid,group_id,template_id,"
                 "anchor_x_mm,anchor_y_mm,anchor_z_mm,yaw_mdeg,scale_permille,rev,"
                 "aabb_min_x_mm,aabb_min_y_mm,aabb_min_z_mm,aabb_max_x_mm,aabb_max_y_mm,aabb_max_z_mm,"
-                "parts_blob,updated_tick) "
-                "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::bytea,$19)",
+                "parts_blob,updated_tick,model_code) "
+                "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::bytea,$19,$20)",
                 {std::to_string(copyForResp.id), std::to_string(copyForResp.map_id),
                  std::to_string(copyForResp.owner_uid), std::to_string(copyForResp.group_id),
                  std::to_string(copyForResp.template_id),
@@ -344,7 +371,7 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
                  std::to_string(copyForResp.world_aabb.min_x), std::to_string(copyForResp.world_aabb.min_y),
                  std::to_string(copyForResp.world_aabb.min_z), std::to_string(copyForResp.world_aabb.max_x),
                  std::to_string(copyForResp.world_aabb.max_y), std::to_string(copyForResp.world_aabb.max_z),
-                 ToPgByteaHex(partsBlob), std::to_string(tick)});
+                 ToPgByteaHex(partsBlob), std::to_string(tick), copyForResp.model_code});
             if (!res) {
                 state->index.Remove(copyForResp.id);
                 return Err(fd, 500, "meta db error");
@@ -432,19 +459,99 @@ void RegisterBuildingModule(HttpServer& http, Database& db, ServerClock& clock) 
             if (FlatJson::StrictInt64(r.query.substr(p, e == std::string::npos ? e : e - p), v))
                 dst = static_cast<int32_t>(v);
         };
+        auto parseQ64 = [&](std::string_view key, int64_t& dst) -> bool {
+            std::string pat = std::string(key) + "=";
+            size_t p = r.query.find(pat);
+            if (p == std::string::npos) return false;
+            p += pat.size();
+            size_t e = r.query.find('&', p);
+            int64_t v = 0;
+            if (FlatJson::StrictInt64(r.query.substr(p, e == std::string::npos ? e : e - p), v)) {
+                dst = v;
+                return true;
+            }
+            return false;
+        };
+        auto parseQD = [&](std::string_view key, double& dst) -> bool {
+            std::string pat = std::string(key) + "=";
+            size_t p = r.query.find(pat);
+            if (p == std::string::npos) return false;
+            p += pat.size();
+            size_t e = r.query.find('&', p);
+            std::string tok = r.query.substr(p, e == std::string::npos ? e : e - p);
+            if (tok.empty()) return false;
+            char* endp = nullptr;
+            double v = std::strtod(tok.c_str(), &endp);
+            if (!endp || *endp != '\0') return false;
+            dst = v;
+            return true;
+        };
         parseQ("map_id", mapId); parseQ("cx", cx); parseQ("cy", cy); parseQ("cz", cz);
         int32_t all = 0; parseQ("all", all);
-        if (all == 1) {  // 一次拉全部未删除建筑（上限 10000，超限 truncated=true）
+        int64_t limitQ = 10000, offsetQ = 0;
+        bool hasLimit = parseQ64("limit", limitQ);
+        parseQ64("offset", offsetQ);
+        if (offsetQ < 0) offsetQ = 0;
+        if (limitQ < 1) limitQ = 1;
+        if (limitQ > 10000) limitQ = 10000;
+
+        // 视口空间范围分块/分页拉取（支持米制 min_x/max_x/min_z/max_z 或毫米制 *_mm）
+        double dMinX = 0, dMaxX = 0, dMinZ = 0, dMaxZ = 0;
+        int64_t minXMm = 0, maxXMm = 0, minZMm = 0, maxZMm = 0;
+        bool hasViewport = false;
+        if (parseQ64("min_x_mm", minXMm) && parseQ64("max_x_mm", maxXMm) &&
+            parseQ64("min_z_mm", minZMm) && parseQ64("max_z_mm", maxZMm)) {
+            hasViewport = true;
+        } else if (parseQD("min_x", dMinX) && parseQD("max_x", dMaxX) &&
+                   parseQD("min_z", dMinZ) && parseQD("max_z", dMaxZ)) {
+            minXMm = static_cast<int64_t>(dMinX * 1000.0);
+            maxXMm = static_cast<int64_t>(dMaxX * 1000.0);
+            minZMm = static_cast<int64_t>(dMinZ * 1000.0);
+            maxZMm = static_cast<int64_t>(dMaxZ * 1000.0);
+            hasViewport = true;
+        }
+        if (hasViewport) {
+            if (minXMm > maxXMm) std::swap(minXMm, maxXMm);
+            if (minZMm > maxZMm) std::swap(minZMm, maxZMm);
+            size_t lim = hasLimit ? static_cast<size_t>(limitQ) : 200u;
+            size_t total = 0;
             bool truncated = false;
-            auto list = state->index.QueryAll(mapId, 10000, truncated);
+            auto list = state->index.QueryViewport(mapId, minXMm, maxXMm, minZMm, maxZMm,
+                                                   static_cast<size_t>(offsetQ), lim, total, truncated);
             std::string out = "{\"map_id\":" + std::to_string(mapId) +
+                              ",\"total\":" + std::to_string(total) +
+                              ",\"offset\":" + std::to_string(offsetQ) +
+                              ",\"limit\":" + std::to_string(lim) +
                               ",\"count\":" + std::to_string(list.size()) +
                               ",\"truncated\":" + (truncated ? "true" : "false") +
                               ",\"buildings\":[";
-            out.reserve(list.size() * 340 + 64);
+            out.reserve(list.size() * 380 + 96);
             for (size_t i = 0; i < list.size(); ++i) {
                 if (i > 0) out += ',';
                 out += BuildingJson(list[i], true, true);
+            }
+            out += "]}";
+            return Reply(fd, 200, out);
+        }
+        if (all == 1) {  // 一次拉全部或分页拉取未删除建筑（上限 10000，超限 truncated=true）
+            bool truncated = false;
+            auto full = state->index.QueryAll(mapId, 10000, truncated);
+            size_t total = full.size();
+            size_t off = std::min(static_cast<size_t>(offsetQ), total);
+            size_t lim = hasLimit ? static_cast<size_t>(limitQ) : total;
+            size_t end = std::min(total, off + lim);
+            bool pageTrunc = truncated || (end < total);
+            std::string out = "{\"map_id\":" + std::to_string(mapId) +
+                              ",\"total\":" + std::to_string(total) +
+                              ",\"offset\":" + std::to_string(off) +
+                              ",\"limit\":" + std::to_string(lim) +
+                              ",\"count\":" + std::to_string(end - off) +
+                              ",\"truncated\":" + (pageTrunc ? "true" : "false") +
+                              ",\"buildings\":[";
+            out.reserve((end - off) * 380 + 96);
+            for (size_t i = off; i < end; ++i) {
+                if (i > off) out += ',';
+                out += BuildingJson(full[i], true, true);
             }
             out += "]}";
             return Reply(fd, 200, out);

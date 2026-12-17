@@ -64,7 +64,7 @@ const MOUNTS={
  ranger:'idle walk run sprint jump fall land crouch roll attack attack2 block shoot hit death climb ladder meditate wave',
  robert:'idle walk run jump fall land crouch hit death climb ladder swim ride sit wave dance pickup push door',
  yuki:'idle walk run jump fall land crouch block cast hit death climb ladder sit meditate wave pickup door',
- sky_flyer:'idle walk run jump fall land attack attack2 block shoot cast hit death fly',
+ sky_flyer:'idle walk run sprint jump fall land crouch roll attack attack2 block shoot cast hit death climb ladder fly swim ride sit meditate wave dance pickup push door',
  runner_woman:'idle walk run sprint jump fall land crouch roll hit death climb ladder swim sit wave dance',
  pet_001:'idle walk run jump hit'};
 const mountsOf=c=>new Set((MOUNTS[c.code]||'idle walk run hit death').split(' '));
@@ -267,7 +267,7 @@ function makeViewer(el,char,state){
   if(v.rootBone&&v.rootTarget){ v.obj.updateMatrixWorld(true);
    const rp=v.rootBone.getWorldPosition(v._rp||(v._rp=new THREE.Vector3())); holder.worldToLocal(rp);
    v.obj.position.x-=(rp.x-v.rootTarget.x); v.obj.position.z-=(rp.z-v.rootTarget.z); }
-  if(v.mechaFx){const mm=v.mechaMode||(state[0]==='fly'?'flight':'preview');v.mechaFx({mode:mm,time:performance.now()*0.001,speed:mm==='flight'?28:(mm==='ground'?6:0),boost:mm==='flight',alive:true});}
+  if(v.mechaFx){const ma=v.mechaAction||state[0]||'idle';const mm=v.mechaMode||(ma==='fly'?'flight':(/^(walk|run|sprint|push)$/.test(ma)?'ground':'preview'));v.mechaFx({action:ma,mode:mm,time:performance.now()*0.001,speed:mm==='flight'?28:(ma==='sprint'?14:(mm==='ground'?6:0)),boost:mm==='flight'||ma==='sprint',alive:ma!=='death'});}
   const w=el.clientWidth,h=el.clientHeight;
   if(w&&h){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
   renderer.render(scene,cam); }};
@@ -353,7 +353,7 @@ function render(){
   STATES.forEach(st=>{
    const re=new RegExp(st[2],'i');
    const clip=((stageViewer&&stageViewer.resolved&&stageViewer.resolved.get(st[0]))||{}).clip||(st[0]==='attack'?clips.find(a=>re.test(a.name)&&!/attack2|combo/i.test(a.name)):clips.find(a=>re.test(a.name)));
-   const mecha=(c.animations||[]).some(a=>re.test(String(a).replace(/^mecha:/,'')));
+   const mecha=String(c.model_asset||'').startsWith('script:')||(c.animations||[]).some(a=>re.test(String(a).replace(/^mecha:/,'')));
    const mounted=!!clip||mecha; if(mounted)real++;
    const planned=plan.has(st[0]);
    const b=document.createElement('button');
@@ -368,10 +368,10 @@ function render(){
      if(cfg){ if(!note){note=document.createElement('div');note.className='prop-note';stage.appendChild(note);}
        note.textContent=cfg.label+'道具 · 模型缩小适配'+(mounted?'':' · 待挂载占位'); }
      else if(note)note.remove();
-     if(stageViewer&&stageViewer.obj){ if(st[0]==='shoot')attachShootWeaponToHand(THREE,stageViewer.obj,{roleCode:c.code}); else detachShootWeapon(stageViewer.obj); }
+     if(stageViewer&&stageViewer.obj&&!String(c.model_asset||'').startsWith('script:')){ if(st[0]==='shoot')attachShootWeaponToHand(THREE,stageViewer.obj,{roleCode:c.code}); else detachShootWeapon(stageViewer.obj); }
      if(clip&&stageViewer&&stageViewer.play)stageViewer.play(clip);
      else if(!mounted&&stageViewer&&stageViewer.play){ const idle=clips.find(a=>/idle|stand/i.test(a.name)); if(idle)stageViewer.play(idle); }
-     else if(mecha&&stageViewer)stageViewer.mechaMode=st[0]==='fly'?'flight':(/^(walk|run)$/.test(st[0])?'ground':'preview');};
+     else if(mecha&&stageViewer){stageViewer.mechaAction=st[0];stageViewer.mechaMode=st[0]==='fly'?'flight':(/^(walk|run|sprint|push)$/.test(st[0])?'ground':'preview');}};
    box.appendChild(b);
   });
   document.getElementById('mountSummary').innerHTML='动作库共 '+STATES.length+' 个<br>'+esc(c.name)+' 规划挂载 '+plan.size+' · 已挂载 '+real+' · 待挂载 '+(plan.size-real);

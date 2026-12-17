@@ -753,3 +753,23 @@ CREATE INDEX IF NOT EXISTS idx_model_anim_mounts_lookup
 
 CREATE INDEX IF NOT EXISTS idx_model_anim_mounts_anim
     ON model_animation_mounts (anim_code);
+
+-- Round 11: buildings.model_code + account_character_unlocks + character pricing_tier/price (幂等)
+ALTER TABLE buildings ADD COLUMN IF NOT EXISTS model_code TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_buildings_model_code ON buildings (map_id, model_code) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_buildings_spatial_xz ON buildings (map_id, anchor_x_mm, anchor_z_mm) WHERE deleted_at IS NULL;
+ALTER TABLE road_segments ADD COLUMN IF NOT EXISTS model_code TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_model_instances_spatial_xz ON model_instances (pos_x, pos_z);
+ALTER TABLE character_models ADD COLUMN IF NOT EXISTS pricing_tier TEXT NOT NULL DEFAULT 'paid' CHECK (pricing_tier IN ('free', 'paid'));
+ALTER TABLE character_models ADD COLUMN IF NOT EXISTS price INT NOT NULL DEFAULT 100 CHECK (price >= 0);
+ALTER TABLE living_models ADD COLUMN IF NOT EXISTS pricing_tier TEXT NOT NULL DEFAULT 'paid' CHECK (pricing_tier IN ('free', 'paid'));
+ALTER TABLE living_models ADD COLUMN IF NOT EXISTS price INT NOT NULL DEFAULT 100 CHECK (price >= 0);
+CREATE TABLE IF NOT EXISTS account_character_unlocks (
+  account_id     BIGINT NOT NULL,
+  character_code TEXT NOT NULL CHECK (character_code ~ '^[a-z0-9_]{1,32}$'),
+  unlock_source  TEXT NOT NULL DEFAULT 'purchase' CHECK (unlock_source IN ('free', 'purchase', 'grant', 'selected')),
+  price_paid     INT NOT NULL DEFAULT 0 CHECK (price_paid >= 0),
+  unlocked_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (account_id, character_code)
+);
+CREATE INDEX IF NOT EXISTS idx_account_char_unlocks_uid ON account_character_unlocks (account_id);

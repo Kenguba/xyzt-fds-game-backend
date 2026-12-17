@@ -234,6 +234,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
       </details>
       <div class="gate-btns">
         <button id="gateStartBtn" type="button" style="background:#1d9e57">开始进入世界</button>
+        <a id="gateUnlockLink" href="/unlock" style="display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;border-radius:10px;background:#3b82f6;color:#fff;text-decoration:none;font-size:13px;font-weight:600">模型解锁</a>
         <button id="gateLogoutBtn" class="secondary" type="button">切换 / 退出账号</button>
       </div>
     </div>
@@ -271,6 +272,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
       </div>
       <div class="cs-foot">
         <button id="csEnterBtn" type="button">进入横滨大世界</button>
+        <a id="csUnlockLink" href="/unlock" style="display:inline-flex;align-items:center;justify-content:center;padding:12px 14px;font-size:13px;font-weight:600;border-radius:10px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.14);color:#93c5fd;text-decoration:none;white-space:nowrap">模型解锁</a>
         <button id="csBackBtn" type="button">返回登录</button>
       </div>
     </div>
@@ -3213,9 +3215,12 @@ async function loadCharacters(){
     const restHipsY = rig.hips ? rig.hips.position.y : 1.25;
     const anim = { state:'Idle', once:null, onceT:0, onceDur:0, walkPhase:0, wingOpen:0, speed:0 };
     const MECHA_CLIP_DURS = {
-      Idle:1.0, Walk:0.85, Run:0.58, Jump:0.75, Jump_Start:0.22, Jump_Air:0.6, Jump_Land:0.26,
-      Attack:0.56, Attack2:0.56, PunchR:0.46, PunchL:0.46, Kick:0.62, Block:0.85,
-      Takeoff:0.9, Flight:1.0, Landing:0.65, Hit:0.48, Death:1.25
+      Idle:1.0, Walk:0.85, Run:0.58, Sprint:0.48, Jump:0.75, Fall:0.8, Land:0.55, Crouch:1.0, Roll:0.68,
+      Attack:0.56, Attack2:0.56, Block:0.85, Shoot:0.65, Cast:1.1, Hit:0.48, Death:1.25,
+      Climb:1.0, Ladder:0.95, Fly:1.0, Swim:1.1, Ride:0.9, Sit:1.4, Meditate:1.8,
+      Wave:1.0, Dance:1.4, Pickup:0.8, Push:0.9, Door:0.85,
+      Jump_Start:0.22, Jump_Air:0.6, Jump_Land:0.26, PunchR:0.46, PunchL:0.46, Kick:0.62,
+      Takeoff:0.9, Flight:1.0, Landing:0.65
     };
     const actions = {};
     for(const k of Object.keys(MECHA_CLIP_DURS)) actions[k] = { name:'mecha:'+k, duration:MECHA_CLIP_DURS[k] };
@@ -3246,105 +3251,13 @@ async function loadCharacters(){
       } else if(cur === 'Idle'){
         anim.walkPhase += dt * 1.6;
       }
-      const sw = Math.sin(anim.walkPhase), cw = Math.cos(anim.walkPhase);
-      const wantWing = (cur === 'Flight' || cur === 'Takeoff') ? 1.0 : (cur === 'Jump' || cur === 'Attack' || cur === 'Attack2') ? 0.52 : (cur === 'Run' ? 0.28 : (cur === 'Death' ? -0.35 : 0.06));
-      anim.wingOpen += (wantWing - anim.wingOpen) * Math.min(1, dt * 8);
-      // Hips & torso
-      if(rig.hips){
-        let hy = restHipsY, hx = 0, hz = 0, hyaw = 0;
-        if(cur === 'Flight' || cur === 'Takeoff'){ hy += 0.24 + Math.sin(t * 3.4) * 0.04; hx = 0.36; hz = Math.sin(t * 2.1) * 0.04; }
-        else if(cur === 'Idle'){ hy += Math.sin(t * 2.1) * 0.035; }
-        else if(cur === 'Walk'){ hy += Math.abs(cw) * 0.065; hx = 0.06; hz = sw * 0.04; hyaw = sw * 0.07; }
-        else if(cur === 'Run'){ hy += Math.abs(cw) * 0.11 - 0.04; hx = 0.17; hz = sw * 0.06; hyaw = sw * 0.12; }
-        else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ hy += 0.08; hx = 0.12; }
-        else if(cur === 'Attack' || cur === 'Attack2'){ const dir = cur === 'Attack' ? 1 : -1; hy -= Math.sin(p * Math.PI) * 0.08; hx = 0.12; hyaw = dir * Math.sin(p * Math.PI * 1.15 - 0.4) * 0.42; }
-        else if(cur === 'PunchR' || cur === 'PunchL'){ const dir = cur === 'PunchR' ? 1 : -1; hyaw = dir * Math.sin(p * Math.PI) * 0.36; hx = 0.1; }
-        else if(cur === 'Kick'){ hy += 0.04; hx = -0.14 * Math.sin(p * Math.PI); }
-        else if(cur === 'Block'){ hy -= 0.12; hx = 0.1; }
-        else if(cur === 'Hit'){ hx = -0.24 * Math.sin(p * Math.PI); }
-        else if(cur === 'Death'){ const k = Math.min(1, p * 1.25); hy = restHipsY * (1 - 0.62 * k); hx = 1.22 * k; hz = 0.18 * k; }
-        rig.hips.position.y = hy; rig.hips.rotation.set(hx, hyaw, hz);
-      }
-      if(rig.chest){
-        let cx = 0, cy = 0;
-        if(cur === 'Flight' || cur === 'Takeoff'){ cx = -0.12; }
-        else if(cur === 'Walk') cy = -sw * 0.1;
-        else if(cur === 'Run'){ cx = 0.1; cy = -sw * 0.18; }
-        else if(cur === 'Attack' || cur === 'Attack2'){ const d = cur === 'Attack' ? 1 : -1; cy = d * (p < 0.3 ? -0.45 * (p/0.3) : (p < 0.7 ? -0.45 + 1.15 * ((p-0.3)/0.4) : 0.7 * (1 - (p-0.7)/0.3))); cx = 0.14 * Math.sin(p * Math.PI); }
-        else if(cur === 'Death'){ cx = 0.38 * Math.min(1, p); }
-        rig.chest.rotation.set(cx, cy, 0);
-      }
-      if(rig.skull){
-        rig.skull.rotation.set(cur === 'Death' ? 0.45 * Math.min(1, p) : ((cur === 'Flight' || cur === 'Takeoff') ? -0.32 : Math.sin(t * 1.7) * 0.03), 0, 0);
-      }
-      // Legs (real thigh + knee + ankle articulation)
-      const legs = rig.legs || [];
-      for(let i = 0; i < legs.length; i++){
-        const lg = legs[i], phase = i === 0 ? anim.walkPhase : anim.walkPhase + Math.PI;
-        const s = Math.sin(phase), c = Math.cos(phase);
-        let thX = 0, knX = 0, anX = 0;
-        if(cur === 'Flight' || cur === 'Takeoff'){ thX = i === 0 ? 0.28 : 0.42; knX = i === 0 ? 0.62 : 0.92; anX = 0.55; }
-        else if(cur === 'Walk'){ thX = s * 0.48; knX = Math.max(0, -c) * 0.62 + 0.06; anX = -knX * 0.35; }
-        else if(cur === 'Run'){ thX = s * 0.82; knX = Math.max(0, -c) * 1.12 + 0.12; anX = -knX * 0.4; }
-        else if(cur === 'Jump' || cur === 'Jump_Start' || cur === 'Jump_Air'){ thX = i === 0 ? -0.45 : 0.28; knX = i === 0 ? 0.72 : 0.42; }
-        else if(cur === 'Kick' && i === 1){ const k = Math.sin(p * Math.PI); thX = -1.15 * k; knX = 0.25 * (1 - k); }
-        else if(cur === 'Block'){ thX = i === 0 ? -0.26 : 0.24; knX = 0.36; }
-        else if(cur === 'Death'){ const k = Math.min(1, p * 1.2); thX = -0.35 * k; knX = 0.95 * k; }
-        if(lg.thigh) lg.thigh.rotation.x = thX;
-        if(lg.knee) lg.knee.rotation.x = knX;
-        if(lg.ankle) lg.ankle.rotation.x = anX;
-      }
-      // Arms (real shoulder + elbow + hand + energy blade slash)
-      const arms = rig.arms || [];
-      for(let i = 0; i < arms.length; i++){
-        const ar = arms[i], isR = i === 1, s = Math.sin(anim.walkPhase + (isR ? 0 : Math.PI));
-        let shX = 0, shZ = isR ? -0.08 : 0.08, elX = -0.18;
-        if(cur === 'Flight' || cur === 'Takeoff'){ shX = 0.22; shZ = isR ? 0.28 : -0.28; elX = -0.35; }
-        else if(cur === 'Idle'){ shX = Math.sin(t * 2.0 + i) * 0.04; elX = -0.22; }
-        else if(cur === 'Walk'){ shX = s * 0.42; elX = -0.32 - Math.max(0, -s) * 0.25; }
-        else if(cur === 'Run'){ shX = s * 0.78; elX = -0.82; }
-        else if((cur === 'Attack' || cur === 'Attack2') && isR){
-          if(p < 0.28){ const k = p / 0.28; shX = -2.15 * k; shZ = -0.45 * k; elX = -0.55 * k; }
-          else if(p < 0.68){ const k = (p - 0.28) / 0.40; shX = -2.15 + 3.25 * k; shZ = -0.45 + 1.05 * k; elX = -0.55 + 0.42 * k; }
-          else { const k = (p - 0.68) / 0.32; shX = 1.1 * (1 - k); shZ = 0.6 * (1 - k) - 0.08 * k; elX = -0.13 - 0.09 * k; }
-        } else if((cur === 'PunchR' && isR) || (cur === 'PunchL' && !isR)){
-          const k = Math.sin(p * Math.PI); shX = -1.48 * k; elX = -0.1 * k;
-        } else if(cur === 'Block'){
-          shX = -1.05; shZ = isR ? 0.55 : -0.55; elX = -1.15;
-        } else if(cur === 'Jump' || cur === 'Jump_Air'){
-          shX = -0.65; shZ = isR ? -0.38 : 0.38; elX = -0.4;
-        } else if(cur === 'Death'){
-          const k = Math.min(1, p * 1.2); shX = 0.32 * k; shZ = (isR ? -0.48 : 0.48) * k; elX = -0.15;
-        }
-        if(ar.armBone){ ar.armBone.rotation.x = shX; ar.armBone.rotation.z = shZ; }
-        if(ar.elbow) ar.elbow.rotation.x = elX;
-      }
-      // Wings & energy blade glow & ribbons
-      const wings = rig.wings || [];
-      for(let i = 0; i < wings.length; i++){
-        const wNode = wings[i] && (wings[i].wing || wings[i]);
-        if(!wNode || !wNode.rotation) continue;
-        const side = (wings[i].s !== undefined) ? wings[i].s : (i % 2 === 0 ? -1 : 1);
-        wNode.rotation.y = side * (0.18 + anim.wingOpen * 0.72);
-        wNode.rotation.z = side * (-0.08 + anim.wingOpen * 0.24 + Math.sin(t * 3.2 + i) * 0.03);
-      }
-      const bladeNode = rig.blade || rig.energyBlade;
-      if(bladeNode){
-        const atk = (cur === 'Attack' || cur === 'Attack2');
-        bladeNode.visible = (cur !== 'Death') && (atk || cur === 'Block' || cur === 'Run');
-        bladeNode.scale.set(1, atk ? 1.18 : 1.0, 1);
-      }
-      const rbs = rig.ribbons || bigMecha.userData.ribbons || [];
-      for(let i = 0; i < rbs.length; i++){
-        const s0 = rbs[i] && (rbs[i].seg0 || rbs[i]);
-        if(s0) s0.visible = false;
-      }
       const previewMode = !!st.preview;
       const aliveFx = cur !== 'Death';
       const showFlightFx = (flying || cur === 'Takeoff') && aliveFx;
       const boostOn = !!(_flyPad && _flyPad.boost) || !!st.boost;
       const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
-      const fxOut = updateEngineFx ? updateEngineFx({ mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, applyPose: false }) : { active: showFlightFx, thrusterScale: 0 };
+      const fxOut = updateEngineFx ? updateEngineFx({ action: cur, mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, phase: anim.walkPhase, progress: p, applyPose: true }) : { active: showFlightFx, thrusterScale: 0, wingOpen: 0 };
+      anim.wingOpen = fxOut.wingOpen || 0;
       const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
@@ -3478,9 +3391,11 @@ async function loadCharacters(){
     }
     try{
       const base = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
-      const r = await fetch((base || '') + '/api/characters', { cache:'no-cache' });
+      const _ctok = localStorage.getItem('fds_token') || '';
+      const r = await fetch((base || '') + '/api/characters', { cache:'no-store', headers: _ctok ? { Authorization: 'Bearer ' + _ctok } : {} });
       if(r.ok){
         const j = await r.json();
+        if(j && j.viewer) window.__charViewer = j.viewer;
         if(j && Array.isArray(j.characters) && j.characters.length){
           _applyRoster(j.characters, 'backend');
           await window.__fdsAssetCache.set('characters', j.characters);
@@ -11139,7 +11054,11 @@ window.__backendSync = (function(){
     );
     m.position.set(x, y0 + h / 2, z);
     m.rotation.y = yawOf(b);
+    m.name = 'fallback_missing_model_' + (b.id ?? 0);
     m.userData.backendBuilding = b;
+    m.userData.model_code = b.model_code || '';
+    m.userData.isFallbackBox = true;
+    m.userData.fallbackTag = 'MISSING_MODEL_BOX';
     backendGroup.add(m);
     placeholders.set(b.id, m);
   }
@@ -11557,7 +11476,29 @@ window.__backendSync = (function(){
       lastError
     };
   }
-  return { syncBuildings, status, getGroup: () => backendGroup };
+  async function syncViewport(cx, cz, radiusM = 180, limit = 200, offset = 0){
+    const minX = Math.round(cx - radiusM), maxX = Math.round(cx + radiusM);
+    const minZ = Math.round(cz - radiusM), maxZ = Math.round(cz + radiusM);
+    const url = `/api/buildings?map_id=0&min_x=${minX}&max_x=${maxX}&min_z=${minZ}&max_z=${maxZ}&limit=${limit}&offset=${offset}`;
+    const r = await net.apiReq(url, { timeoutMs: 10000, cache: 'no-store' });
+    return r && r.ok ? r.data : null;
+  }
+  async function loadViaductJsd(){
+    try {
+      const mod = await import('/models/jsd/viaduct_53_54_55.jsd');
+      const spec = mod.default || mod.model;
+      const res = JsdModelRegistry.build(spec, { THREE, mergeGeometries });
+      window.__viaductJsdVerify = res.verify;
+      if(!res.verify || !res.verify.ok || res.verify.maxErr > 0.05){
+        console.warn('[viaduct_jsd] bbox reconciliation rejected:', res.verify);
+        return { ok: false, verify: res.verify };
+      }
+      return { ok: true, verify: res.verify, object: res.object };
+    } catch(e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+  return { syncBuildings, syncViewport, loadViaductJsd, status, getGroup: () => backendGroup };
 })();
 
 // [Changfeng 1:1 Sky Script-Zone Fusion] Official backend /api/script-zones (sky_changfeng_cloudsea)
@@ -11804,15 +11745,32 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     }
   }
 
+  function isCharUnlocked(c){
+    if(!c) return false;
+    if(c.pricing_tier === 'free' || c.is_free === true) return true;
+    if(c.unlocked === true || c.can_enter_world === true) return true;
+    return c.pricing_tier === undefined && c.is_free === undefined;
+  }
   function renderCards(){
     const list = (window.__charModels && window.__charModels.length) ? window.__charModels : [];
-    grid.innerHTML = list.map(c => `<button type="button" class="cs-card${c.code===pvSelected?' active':''}" data-code="${c.code}"><div class="cs-name">${c.name}</div><div class="cs-tag">${c.code==='sky_flyer'?'默认 · 重装翼甲':'可选角色'} · ${c.height_m||1.72}m</div></button>`).join('');
-    const cur = list.find(c => c.code === pvSelected) || list[0] || { name:'长风机甲', base_hp:120, move_speed:3.8, fly_speed:52, height_m:2.45 };
+    grid.innerHTML = list.map(c => {
+      const unlocked = isCharUnlocked(c);
+      const isFree = c.pricing_tier === 'free' || c.is_free === true || c.pricing_tier === undefined;
+      const tierTag = isFree ? '免费 · 已解锁' : (unlocked ? `已解锁 · ¥${c.price||0}` : `🔒 锁定 · ${c.price||0}积分`);
+      return `<button type="button" class="cs-card${c.code===pvSelected?' active':''}${unlocked?'':' locked'}" data-code="${c.code}" style="${unlocked?'':'opacity:.72'}"><div class="cs-name">${c.name}${unlocked?'':' 🔒'}</div><div class="cs-tag">${tierTag} · ${c.height_m||1.72}m</div></button>`;
+    }).join('');
+    const cur = list.find(c => c.code === pvSelected) || list[0] || { name:'长风机甲', base_hp:120, move_speed:3.8, fly_speed:52, height_m:2.45, pricing_tier:'free', unlocked:true };
+    const curUnlocked = isCharUnlocked(cur);
+    if(enterBtn){
+      enterBtn.dataset.locked = curUnlocked ? '0' : '1';
+      enterBtn.textContent = curUnlocked ? '进入横滨大世界' : `🔒 付费角色未解锁（${cur.price||0}积分）· 前往解锁`;
+      enterBtn.style.background = curUnlocked ? '#2997ff' : '#475569';
+    }
     statsBox.innerHTML = `
       <div><div class="cs-stat-k">基础生命 (base_hp)</div><div class="cs-stat-v">${cur.base_hp ?? 100}</div></div>
       <div><div class="cs-stat-k">移动速度 (move_speed)</div><div class="cs-stat-v">${cur.move_speed ?? 3.2} m/s</div></div>
       <div><div class="cs-stat-k">飞行速度 (fly_speed)</div><div class="cs-stat-v">${cur.fly_speed ?? 38} m/s</div></div>
-      <div><div class="cs-stat-k">模型身高 (height_m)</div><div class="cs-stat-v">${cur.height_m ?? 1.72} m</div></div>`;
+      <div><div class="cs-stat-k">解锁状态</div><div class="cs-stat-v">${curUnlocked ? (cur.pricing_tier === 'paid' ? '已解锁' : '免费可选') : '🔒 未解锁 · ' + (cur.price||0) + '积分'}</div></div>`;
   }
 
   function tickPreview(){
@@ -11857,6 +11815,13 @@ window.__skyMountPromise = _skyManager.loadAndMount({
   });
 
   enterBtn?.addEventListener('click', async () => {
+    const list = (window.__charModels && window.__charModels.length) ? window.__charModels : [];
+    const cur = list.find(c => c.code === pvSelected);
+    if(cur && !isCharUnlocked(cur)){
+      if(typeof showToast === 'function') showToast('游客或未解锁账号不可使用付费角色进入世界，请前往模型解锁页解锁');
+      location.href = '/unlock';
+      return;
+    }
     ov.classList.remove('open');
     cancelAnimationFrame(pvRaf);
     await window.__switchHero(pvSelected);

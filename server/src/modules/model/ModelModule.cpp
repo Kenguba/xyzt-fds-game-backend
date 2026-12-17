@@ -75,7 +75,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                 "move_speed,run_speed,fly_speed,jump_speed,attack,defense,base_level,exp_reward,"
                 "role_behavior::text,resource_manifest::text,generator_code,draw_spec::text,"
                 "time_seed,change_formula,change_params::text,"
-                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version,"
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version,pricing_tier,price,"
                 "COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
                 "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
@@ -105,7 +105,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                            "\",\"change_params\":" + G(22) +
                            ",\"model_format\":\"" + Esc(G(23)) + "\",\"jsd_path\":\"" + Esc(G(24)) +
                            "\",\"builder_id\":\"" + Esc(G(25)) + "\",\"spatial_spec\":" + G(26) +
-                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\",\"animation_mounts\":" + G(29) + "}";
+                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\",\"pricing_tier\":\"" + Esc(G(29)) + "\",\"price\":" + G(30) + ",\"animation_mounts\":" + G(31) + "}";
                 }
                 PQclear(res);
             }
@@ -260,25 +260,49 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         auto* s = db.Router().Route(DbRole::Meta);
         if (!s) return Err(fd, 503, "db_down");
         S zoneKey = QStr(r.query, "zone_key"), modelCode = QStr(r.query, "model_code");
-        std::lock_guard<std::mutex> g(s->Mutex());
-        PGresult* res = nullptr;
-        if (!zoneKey.empty() && !modelCode.empty()) {
-            res = s->Query(
-                "SELECT id,instance_key,model_table,model_code,zone_key,owner_uid,pos_x,pos_y,pos_z,yaw,"
-                "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev "
-                "FROM model_instances WHERE zone_key=$1 AND model_code=$2 ORDER BY id DESC LIMIT 200", {zoneKey, modelCode});
-        } else if (!zoneKey.empty()) {
-            res = s->Query(
-                "SELECT id,instance_key,model_table,model_code,zone_key,owner_uid,pos_x,pos_y,pos_z,yaw,"
-                "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev "
-                "FROM model_instances WHERE zone_key=$1 ORDER BY id DESC LIMIT 200", {zoneKey});
-        } else {
-            res = s->Query(
-                "SELECT id,instance_key,model_table,model_code,zone_key,owner_uid,pos_x,pos_y,pos_z,yaw,"
-                "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev "
-                "FROM model_instances ORDER BY id DESC LIMIT 200", {});
+        S minX = QStr(r.query, "min_x"), maxX = QStr(r.query, "max_x");
+        S minZ = QStr(r.query, "min_z"), maxZ = QStr(r.query, "max_z");
+        S chunkX = QStr(r.query, "chunk_x"), chunkZ = QStr(r.query, "chunk_z"), chunkSz = QStr(r.query, "chunk_size");
+        int64_t limit = 200, offset = 0;
+        {
+            S ls = QStr(r.query, "limit"), os = QStr(r.query, "offset");
+            if (!ls.empty()) FJ::StrictInt64(ls, limit);
+            if (!os.empty()) FJ::StrictInt64(os, offset);
+            if (limit < 1) limit = 1;
+            if (limit > 1000) limit = 1000;
+            if (offset < 0) offset = 0;
         }
-        S out = "{\"instances\":[";
+        if (minX.empty() && !chunkX.empty() && !chunkZ.empty()) {
+            double cx = std::strtod(chunkX.c_str(), nullptr);
+            double cz = std::strtod(chunkZ.c_str(), nullptr);
+            double sz = chunkSz.empty() ? 64.0 : std::max(8.0, std::strtod(chunkSz.c_str(), nullptr));
+            minX = Num(cx * sz); maxX = Num((cx + 1.0) * sz);
+            minZ = Num(cz * sz); maxZ = Num((cz + 1.0) * sz);
+        }
+        std::vector<S> params;
+        S where = "WHERE 1=1";
+        auto addCond = [&](const char* expr, const S& val) {
+            params.push_back(val);
+            where += " AND " + S(expr) + "$" + std::to_string(params.size());
+        };
+        if (!zoneKey.empty()) addCond("zone_key=", zoneKey);
+        if (!modelCode.empty()) addCond("model_code=", modelCode);
+        if (!minX.empty() && !maxX.empty() && !minZ.empty() && !maxZ.empty()) {
+            addCond("pos_x>=", minX);
+            addCond("pos_x<=", maxX);
+            addCond("pos_z>=", minZ);
+            addCond("pos_z<=", maxZ);
+        }
+        params.push_back(std::to_string(limit));
+        S limRef = "$" + std::to_string(params.size());
+        params.push_back(std::to_string(offset));
+        S offRef = "$" + std::to_string(params.size());
+        std::lock_guard<std::mutex> g(s->Mutex());
+        PGresult* res = s->Query(
+            ("SELECT id,instance_key,model_table,model_code,zone_key,owner_uid,pos_x,pos_y,pos_z,yaw,"
+            "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev "
+            "FROM model_instances " + where + " ORDER BY id ASC LIMIT " + limRef + " OFFSET " + offRef).c_str(), params);
+        S out = "{\"limit\":" + std::to_string(limit) + ",\"offset\":" + std::to_string(offset) + ",\"instances\":[";
         if (res) {
             for (int i = 0; i < PQntuples(res); ++i) {
                 if (i) out += ",";

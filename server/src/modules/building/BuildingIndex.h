@@ -37,6 +37,7 @@ struct BuildingEntry {
     core::CubeTree tree;
     uint64_t home_chunk = 0;
     std::vector<uint64_t> covered_chunks;  // 升序去重 ChunkKey
+    std::string model_code;
 };
 
 struct ChunkBuildingRef {
@@ -197,7 +198,37 @@ public:
         for (int64_t id : ids) {
             const auto& s = entries_.at(id);  // 跳过 tree 免深拷贝
             out.push_back({s.id, s.map_id, s.face_id, s.owner_uid, s.group_id, s.template_id,
-                           s.tf, s.rev, s.world_aabb, {}, s.home_chunk, s.covered_chunks});
+                           s.tf, s.rev, s.world_aabb, {}, s.home_chunk, s.covered_chunks, s.model_code});
+        }
+        return out;
+    }
+
+
+    // 视口/空间分块范围分页查询（按 id 升序，供大世界按视口增量拉取）
+    std::vector<BuildingEntry> QueryViewport(int32_t mapId, int64_t minXMm, int64_t maxXMm,
+                                             int64_t minZMm, int64_t maxZMm,
+                                             size_t offset, size_t limit,
+                                             size_t& total, bool& truncated) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        std::vector<int64_t> ids;
+        for (const auto& kv : entries_) {
+            const auto& b = kv.second;
+            if (b.map_id != mapId) continue;
+            if (b.world_aabb.max_x < minXMm || b.world_aabb.min_x > maxXMm) continue;
+            if (b.world_aabb.max_z < minZMm || b.world_aabb.min_z > maxZMm) continue;
+            ids.push_back(kv.first);
+        }
+        std::sort(ids.begin(), ids.end());
+        total = ids.size();
+        std::vector<BuildingEntry> out;
+        if (offset >= ids.size() || limit == 0) { truncated = false; return out; }
+        size_t end = std::min(ids.size(), offset + limit);
+        truncated = end < ids.size();
+        out.reserve(end - offset);
+        for (size_t i = offset; i < end; ++i) {
+            const auto& s = entries_.at(ids[i]);
+            out.push_back({s.id, s.map_id, s.face_id, s.owner_uid, s.group_id, s.template_id,
+                           s.tf, s.rev, s.world_aabb, {}, s.home_chunk, s.covered_chunks, s.model_code});
         }
         return out;
     }

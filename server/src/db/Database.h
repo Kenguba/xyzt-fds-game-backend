@@ -38,6 +38,8 @@ struct CharacterModelRecord {
     std::string code, name, modelAsset, scriptId, scriptVer, texturesJson, animationsJson, unifiedModelKey, animationMountsJson;
     double heightM = 1.72, scale = 1.0, moveSpeed = 3.2, runSpeed = 6.2, flySpeed = 38.0, jumpSpeed = 6.4;
     int baseHp = 100, sortOrder = 0;
+    std::string pricingTier = "paid";
+    int price = 100;
 };
 struct PlayerCharacterRecord {
     long long accountId = 0, exp = 0;
@@ -102,7 +104,9 @@ public:
     bool ListParcelTemplateIds(int mid,long long x0,long long x1,long long z0,long long z1,std::vector<int>& out);
     bool ListCharacterModels(std::vector<CharacterModelRecord>& out);
     bool GetOrInitPlayerCharacter(long long uid, PlayerCharacterRecord& out);
-    int UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io);
+    bool ListAccountUnlockedCharacters(long long uid, std::vector<std::string>& out);
+    int UnlockCharacterForAccount(long long uid, const std::string& code, int& outPrice, std::string& outTier);
+    int UpsertPlayerCharacter(long long uid, PlayerCharacterRecord& io, bool isGuest = false);
     bool Stats(long long& accounts, long long& results);    // 两趟：Account 计数 + Save 战绩求和
 
 private:
