@@ -5,9 +5,9 @@ export const model = {
   space: {
     origin: [212, 0, 116], bbox_min: [204, 0, 110], bbox_max: [220, 7.2, 122],
     anchor: [212, 0, 116], anchor_rule: 'foot_bottom_center', up_axis: '+Y',
-    floors: 2, floor_height_m: 3.4, module_count: 112, rotation_y_deg: 0, scale: [1, 1, 1],
+    floors: 2, floor_height_m: 3.4, module_count: 148, rotation_y_deg: 0, scale: [1, 1, 1],
   },
-  params: { zone_key: 'demo_demolition', width_m: 16, depth_m: 12, plaza_w: 36, plaza_d: 28, cols: 16, walls: 36, glass: 20, slabs: 24, beams: 16 },
+  params: { zone_key: 'demo_demolition', width_m: 16, depth_m: 12, plaza_w: 36, plaza_d: 28, cols: 16, walls: 64, glass: 20, slabs: 24, beams: 24 },
   source: 'backend building_models bld_demo_waterfront_2f (Round 18 .jsd)',
 };
 export default model;
