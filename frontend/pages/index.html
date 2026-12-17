@@ -5,56 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>XYZt 服务器坐标时间系统 — demo</title>
 <style>
-  body{font-family:sans-serif;background:#14161a;color:#e8e8e8;margin:0;display:flex;flex-wrap:wrap}
-  #left{flex:1 1 520px;padding:12px}
-  #right{flex:0 1 340px;padding:12px}
-  canvas{background:#1d2b1d;border:1px solid #3a4a3a;border-radius:8px;touch-action:none;max-width:100%}
-  button{font-size:15px;padding:7px 12px;margin:3px;border-radius:8px;border:1px solid #456;background:#234;color:#eaf;cursor:pointer}
-  .card{background:#1e2126;border-radius:10px;padding:10px;margin-bottom:10px}
-  .big{font-size:20px;font-weight:700}
-  #ledger{font-size:12px;line-height:1.5;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#9db}
-  input[type=range]{width:150px}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,sans-serif;background:#14161a;color:#e8e8e8;margin:0;padding:12px}
+  #topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 12px;background:#1e2126;border-radius:10px;border:1px solid rgba(255,255,255,.08)}
+  #board{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start}
+  .card{background:#1e2126;border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,.08);transition:border-color .15s,transform .15s,box-shadow .15s}
+  .card.wide{grid-column:span 2}
+  @media(max-width:860px){.card.wide{grid-column:span 1}}
+  .card.dragging{opacity:.55;border-color:#60a5fa;transform:scale(.99)}
+  .card.drop-over{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,.45)}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;cursor:grab;user-select:none}
+  .card-hd:active{cursor:grabbing}
+  .drag-tag{font-size:12px;color:#93c5fd;background:rgba(59,130,246,.16);padding:2px 8px;border-radius:6px;white-space:nowrap}
+  .big{font-size:18px;font-weight:700}
+  .map-wrap{position:relative;width:100%;height:460px;border-radius:10px;overflow:hidden;border:1px solid #334155;background:#9fc5e8}
+  #realMapFrame{width:100%;height:100%;border:0;display:block}
+  #cv{background:#1d2b1d;border:1px solid #3a4a3a;border-radius:8px;touch-action:none;max-width:100%;display:none}
+  button{font-size:13px;padding:6px 11px;margin:2px;border-radius:8px;border:1px solid #456;background:#234;color:#eaf;cursor:pointer}
+  button.active{background:#3b82f6;border-color:#60a5fa;color:#fff}
+  #ledger{font-size:12px;line-height:1.5;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#9db}
+  input[type=range]{width:140px}
   .row{margin:6px 0}
+  #layoutStatus{font-size:12px;color:#9db4dd}
 </style>
 </head>
 <body>
-<div id="left">
-  <div class="big">XYZt 世界（俯视图：横轴 X，纵轴 Z，原点在左上）</div>
-  <p>点一个物体选中它，拖动它，它的 XYZ 会实时报给服务器。刷新页面，世界会从服务器账本恢复。</p>
-  <canvas id="cv" width="640" height="640"></canvas>
-  <div class="row">
-    <button onclick="addObj('tree')">+ 树</button>
-    <button onclick="addObj('house')">+ 房子</button>
-    <button onclick="addObj('rock')">+ 石头</button>
-    <button onclick="addObj('sakura')">+ 樱花树</button>
-    <button onclick="delObj()">删掉选中</button>
+<div id="topbar">
+  <div><b>XYZt 首页控制台</b> · <span id="layoutStatus">按住任意卡片标题栏拖到目标卡片上可自由交换位置（自动持久化后端）</span></div>
+  <div>
+    <button id="btnResetLayout" type="button">重置卡片布局</button>
+    <a href="/map" style="padding:6px 11px;border-radius:8px;background:#0ea5e9;color:#fff;text-decoration:none;font-size:13px;font-weight:600">全屏真实地图 /map</a>
   </div>
 </div>
-<div id="right">
-  <div class="card">
-    <div class="big">功能入口</div>
+<div id="board">
+  <div class="card wide" data-card-id="map" draggable="true">
+    <div class="card-hd">
+      <div class="big">真实服务器模型地图（/map 嵌入 · 可直接拖动/缩放/点建筑）</div>
+      <div>
+        <button id="btnModeReal" class="active" type="button">真实 3D 地图</button>
+        <button id="btnMode2D" type="button">2D 摆放沙盒</button>
+        <span class="drag-tag">⠿ 拖换位置</span>
+      </div>
+    </div>
+    <div class="map-wrap" id="realMapWrap">
+      <iframe id="realMapFrame" src="/map?embed=1" title="服务器真实模型地图" loading="eager"></iframe>
+    </div>
+    <canvas id="cv" width="640" height="440"></canvas>
+    <div class="row" id="sandboxTools" style="display:none">
+      <button onclick="addObj('tree')">+ 树</button>
+      <button onclick="addObj('house')">+ 房子</button>
+      <button onclick="addObj('rock')">+ 石头</button>
+      <button onclick="addObj('sakura')">+ 樱花树</button>
+      <button onclick="delObj()">删掉选中</button>
+    </div>
+  </div>
+  <div class="card" data-card-id="nav" draggable="true">
+    <div class="card-hd"><div class="big">功能入口</div><span class="drag-tag">⠿ 拖换位置</span></div>
     <div class="row" style="display:flex;flex-wrap:wrap;gap:6px">
       <a href="/unlock" style="padding:7px 12px;border-radius:8px;background:#3b82f6;color:#fff;text-decoration:none;font-weight:600;font-size:14px">模型解锁</a>
       <a href="/characters" style="padding:7px 12px;border-radius:8px;background:#1b202b;border:1px solid rgba(255,255,255,.12);color:#f3f5f8;text-decoration:none;font-size:14px">角色模型</a>
       <a href="/actions" style="padding:7px 12px;border-radius:8px;background:#1b202b;border:1px solid rgba(255,255,255,.12);color:#f3f5f8;text-decoration:none;font-size:14px">动作库</a>
-      <a href="/game" style="padding:7px 12px;border-radius:8px;background:#1b202b;border:1px solid rgba(255,255,255,.12);color:#f3f5f8;text-decoration:none;font-size:14px">进入 3D 世界</a>
+      <a href="/map" style="padding:7px 12px;border-radius:8px;background:#1b202b;border:1px solid rgba(255,255,255,.12);color:#f3f5f8;text-decoration:none;font-size:14px">真实地图</a>
+      <a href="/game" style="padding:7px 12px;border-radius:8px;background:#10b981;color:#fff;text-decoration:none;font-weight:600;font-size:14px">进入 3D 世界</a>
     </div>
   </div>
-  <div class="card">
-    <div class="big">服务器时间 t</div>
+  <div class="card" data-card-id="time" draggable="true">
+    <div class="card-hd"><div class="big">服务器时间 t</div><span class="drag-tag">⠿ 拖换位置</span></div>
     <div id="clock">t = —</div>
     <div id="season">季节：—</div>
     <div class="row">时间流速 <input type="range" id="speed" min="0" max="5" step="0.5" value="1"> <span id="speedv">×1</span></div>
     <div>说明：t 由服务器统一走，季节按 t 自动轮换（60 秒一季）</div>
   </div>
-  <div class="card">
-    <div class="big">选中物体</div>
+  <div class="card" data-card-id="sel" draggable="true">
+    <div class="card-hd"><div class="big">选中物体</div><span class="drag-tag">⠿ 拖换位置</span></div>
     <div id="sel">（还没选）</div>
     <div class="row">大小 <input type="range" id="scale" min="0.5" max="2.5" step="0.1" value="1"></div>
     <div class="row">朝向 <input type="range" id="rot" min="0" max="360" step="5" value="0"></div>
   </div>
-  <div class="card">
-    <div class="big">服务器账本（实时）</div>
+  <div class="card" data-card-id="ledger" draggable="true">
+    <div class="card-hd"><div class="big">服务器账本（实时）</div><span class="drag-tag">⠿ 拖换位置</span></div>
     <div id="ledger">加载中…</div>
   </div>
 </div>
@@ -355,6 +384,112 @@ document.getElementById('speed').addEventListener('input', e => {
 draw();
 refresh();
 setInterval(refresh, 2000);
+
+// Round 19: 真实 /map 嵌入切换 + 卡片自由拖动交换位置 + 后端持久化 (/api/ui-layout)
+const LAYOUT_LS_KEY = 'xyzt_home_layout_v1';
+const DEFAULT_ORDER = ['map', 'nav', 'time', 'sel', 'ledger'];
+const board = document.getElementById('board');
+const layoutStatus = document.getElementById('layoutStatus');
+let layoutSource = 'local';
+
+function getCardOrder() {
+  return Array.from(board.querySelectorAll(':scope > .card[data-card-id]')).map(el => el.dataset.cardId);
+}
+function applyCardOrder(order) {
+  if (!Array.isArray(order) || !order.length) return;
+  const map = new Map(Array.from(board.querySelectorAll(':scope > .card[data-card-id]')).map(el => [el.dataset.cardId, el]));
+  for (const id of order) { const el = map.get(id); if (el) board.appendChild(el); }
+}
+function swapCardsById(aId, bId) {
+  if (!aId || !bId || aId === bId) return false;
+  const a = board.querySelector(`:scope > .card[data-card-id="${aId}"]`);
+  const b = board.querySelector(`:scope > .card[data-card-id="${bId}"]`);
+  if (!a || !b) return false;
+  const aNext = a.nextSibling;
+  if (aNext === b) { board.insertBefore(b, a); }
+  else {
+    const bNext = b.nextSibling;
+    board.insertBefore(a, bNext);
+    board.insertBefore(b, aNext);
+  }
+  saveLayout();
+  return true;
+}
+async function saveLayout() {
+  const order = getCardOrder();
+  const payload = { page: 'home', order };
+  try { localStorage.setItem(LAYOUT_LS_KEY, JSON.stringify(payload)); } catch {}
+  try {
+    await api('/api/ui-layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    layoutSource = 'backend';
+    layoutStatus.textContent = `布局已同步后端（顺序：${order.join(' → ')}）`;
+  } catch {
+    layoutSource = 'local_mirror';
+    layoutStatus.textContent = `布局已本地持久化（后端迁移待上库 · 顺序：${order.join(' → ')}）`;
+  }
+}
+async function loadLayout() {
+  try {
+    const r = await api('/api/ui-layout?page=home');
+    if (r && r.layout && Array.isArray(r.layout.order) && r.layout.order.length) {
+      applyCardOrder(r.layout.order);
+      layoutSource = 'backend';
+      layoutStatus.textContent = `已从后端恢复卡片布局（${r.layout.order.join(' → ')}）`;
+      return;
+    }
+  } catch {}
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_LS_KEY) || 'null');
+    if (raw && Array.isArray(raw.order) && raw.order.length) {
+      applyCardOrder(raw.order);
+      layoutSource = 'local_mirror';
+      layoutStatus.textContent = `已从本地持久账本恢复布局（${raw.order.join(' → ')}）`;
+    }
+  } catch {}
+}
+
+let dragSrcId = null;
+board.querySelectorAll(':scope > .card[data-card-id]').forEach(card => {
+  card.addEventListener('dragstart', e => {
+    dragSrcId = card.dataset.cardId;
+    card.classList.add('dragging');
+    try { e.dataTransfer.setData('text/plain', dragSrcId); e.dataTransfer.effectAllowed = 'move'; } catch {}
+  });
+  card.addEventListener('dragend', () => {
+    card.classList.remove('dragging');
+    board.querySelectorAll('.drop-over').forEach(x => x.classList.remove('drop-over'));
+    dragSrcId = null;
+  });
+  card.addEventListener('dragover', e => {
+    e.preventDefault();
+    if (dragSrcId && dragSrcId !== card.dataset.cardId) card.classList.add('drop-over');
+  });
+  card.addEventListener('dragleave', () => card.classList.remove('drop-over'));
+  card.addEventListener('drop', e => {
+    e.preventDefault();
+    card.classList.remove('drop-over');
+    const srcId = dragSrcId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+    if (srcId && srcId !== card.dataset.cardId) swapCardsById(srcId, card.dataset.cardId);
+  });
+});
+
+document.getElementById('btnResetLayout').onclick = () => { applyCardOrder(DEFAULT_ORDER); saveLayout(); };
+const btnModeReal = document.getElementById('btnModeReal');
+const btnMode2D = document.getElementById('btnMode2D');
+const realMapWrap = document.getElementById('realMapWrap');
+const sandboxTools = document.getElementById('sandboxTools');
+btnModeReal.onclick = () => {
+  btnModeReal.classList.add('active'); btnMode2D.classList.remove('active');
+  realMapWrap.style.display = 'block'; cv.style.display = 'none'; sandboxTools.style.display = 'none';
+};
+btnMode2D.onclick = () => {
+  btnMode2D.classList.add('active'); btnModeReal.classList.remove('active');
+  realMapWrap.style.display = 'none'; cv.style.display = 'block'; sandboxTools.style.display = 'block';
+  draw();
+};
+window.__homeLayout = { getOrder: getCardOrder, swap: swapCardsById, reset: () => { applyCardOrder(DEFAULT_ORDER); saveLayout(); }, source: () => layoutSource };
+loadLayout();
+
 </script>
 </body>
 </html>

@@ -784,11 +784,16 @@ export class CanonicalBackendMap {
     };
 
     zones.forEach((z, i) => {
-      const x1 = z.min_x_mm / 1000, x2 = z.max_x_mm / 1000;
-      const z1 = z.min_z_mm / 1000, z2 = z.max_z_mm / 1000;
-      const w = x2 - x1, d = z2 - z1, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
       const name = String(z.params?.name || z.zone_type || `terrain_${z.id ?? i + 1}`);
       const isWater = TerrainV1.isWaterZone(z);
+      let x1 = z.min_x_mm / 1000, x2 = z.max_x_mm / 1000;
+      let z1 = z.min_z_mm / 1000, z2 = z.max_z_mm / 1000;
+      // Round 19: clamp canal/river & terrain strips within city map north/south edges so canal_river never overflows
+      if (isWater && (z.zone_type === 'river' || name === 'canal_river')) {
+        z1 = Math.max(-335, z1);
+        z2 = Math.min(335, z2);
+      }
+      const w = Math.max(1, x2 - x1), d = Math.max(1, z2 - z1), cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
       const labelW = Math.max(42, Math.min(88, Math.min(w, d) * 0.55));
       const labelZ = d > 200 ? cz - d * 0.3 : cz;
 
@@ -830,23 +835,26 @@ export class CanonicalBackendMap {
         const cols = [];
         const cLo = new THREE.Color(0x8fbf6f), cHi = new THREE.Color(eMax > 8 ? 0xc2a878 : 0x6f9e5f), tmp = new THREE.Color();
         for (let vi = 0; vi < pos.count; vi++) {
-          const wx = cx + pos.getX(vi), wz = cz + pos.getZ(vi);
-          const h = TerrainV1.evalZoneMm(z, wx * 1000, wz * 1000) / 1000;
+          const lx = pos.getX(vi), lz = pos.getZ(vi);
+          const wx = cx + lx, wz = cz + lz;
+          const isEdge = Math.abs(Math.abs(lx) - w / 2) < 0.5 || Math.abs(Math.abs(lz) - d / 2) < 0.5;
+          // Round 19: ground perimeter vertices flush to -0.38m so elevated hill/terrace slabs never float with a gap
+          const h = isEdge ? -0.38 : TerrainV1.evalZoneMm(z, wx * 1000, wz * 1000) / 1000;
           pos.setY(vi, h);
-          tmp.copy(cLo).lerp(cHi, eMax > eMin ? (h - eMin) / (eMax - eMin) : 0);
+          tmp.copy(cLo).lerp(cHi, eMax > eMin ? Math.max(0, (h - eMin) / (eMax - eMin)) : 0);
           cols.push(tmp.r, tmp.g, tmp.b);
         }
         geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
         geo.computeVertexNormals();
         const mesh = new THREE.Mesh(
           geo,
-          this.pool.trackMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide }))
+          this.pool.trackMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.82, depthWrite: true, side: THREE.DoubleSide }))
         );
-        mesh.position.set(cx, 0.03, cz);
+        mesh.position.set(cx, 0.0, cz);
         mesh.renderOrder = 2;
         this.pool.objects.add(mesh);
         this.rootGroup.add(mesh);
-        rectLine(x1, z1, x2, z2, eMin + 0.15, 0x4e7d46, 0.85, false);
+        rectLine(x1, z1, x2, z2, 0.06, 0x4e7d46, 0.72, false);
         addLabel(name, `+${eMin.toFixed(1)} ~ +${eMax.toFixed(1)} m`, cx, eMax + 11, labelZ, labelW);
         rows.push(`<i style="background:#${cHi.getHexString()}"></i>${name} (${z.zone_type}) · +${eMin.toFixed(1)}~+${eMax.toFixed(1)} m`);
       }

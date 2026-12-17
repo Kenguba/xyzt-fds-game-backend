@@ -4555,7 +4555,12 @@ function fadeAllAudio(targetGain = 1.0, durationSec = 1.2){
   window.__audioMasterState = { targetGain: g <= 0.001 ? 0 : g, durationSec, ts: performance.now() };
 }
 window.__fadeAllAudio = fadeAllAudio;
-function hitSound(kind='hit'){
+const __audioAudit = { soundCalls: 0, suppressedAiCalls: 0, lastEvents: [] };
+window.__audioImpactAudit = () => ({ ...__audioAudit, lastEvents: __audioAudit.lastEvents.slice(-12) });
+function hitSound(kind='hit', reason='impact'){
+  __audioAudit.soundCalls++;
+  __audioAudit.lastEvents.push({ kind, reason, t: Math.round(performance.now()) });
+  if(__audioAudit.lastEvents.length > 32) __audioAudit.lastEvents.shift();
   try{
     const out = _ensureMasterGain();
     const t=audioCtx.currentTime, o=audioCtx.createOscillator(), g=audioCtx.createGain();
@@ -4586,8 +4591,9 @@ function slashFx(x,z,heading){ // 挥砍弧光：打空也可见
   hitFx.push({sparks,vel,num,t:0});
   window.__lastSlashFx={x:+x.toFixed(2),z:+z.toFixed(2)};
 }
-function hitFeedback(x,y,z,damage=120){
-  hitstopT=0.07; shakeT=0.18; hitSound();
+function hitFeedback(x,y,z,damage=120,opts=null){
+  if(opts && opts.silent){ __audioAudit.suppressedAiCalls++; return; }
+  hitstopT=0.07; shakeT=0.18; hitSound('hit', (opts && opts.reason) || 'hitFeedback');
   // v5嫁接：统一反馈链冲击环（砍/踢/拳/箭/撞车同链）
   const ring=new THREE.Mesh(new THREE.RingGeometry(0.18,0.3,28),
     new THREE.MeshBasicMaterial({color:0xffa63d,transparent:true,opacity:0.9,side:THREE.DoubleSide,depthWrite:false}));
@@ -5599,7 +5605,12 @@ function knockPedestrianByVehicle(v){
     npc.holder.rotation.y = v.heading;
     npc.knockX = Math.sin(v.heading); npc.knockZ = Math.cos(v.heading);
     npc.state = 'hit'; npc.stateT = 0;
-    hitFeedback(npc.holder.position.x, 1.35, npc.holder.position.z);
+    // Round 19 fix: only play impact sound/hitstop/shake when the player is driving this vehicle
+    if(v === driving){
+      hitFeedback(npc.holder.position.x, 1.35, npc.holder.position.z, 120, { reason: 'player_vehicle_hit' });
+    } else {
+      __audioAudit.suppressedAiCalls++;
+    }
     v.speed *= 0.72;
   }
 }
@@ -13539,6 +13550,206 @@ window.__demolitionSystem = (function(){
     else if(ev.code === 'KeyB'){ ev.preventDefault(); swing('light'); }
   }, true);
   return { swing, rebuildViaLedger, step, syncFromBackend, status, teleport: () => { heroState.pos.set(OX, 0.05, OZ + 10.5); resetHeroMotion(); camYaw = 0; camPitch = 0.14; snapCamera = true; } };
+})();
+
+
+// Round 19: 世界拾取系统 + 随身背包/仓库双向存取（后端 /api/inventory/* 持久化 + 本地镜像兜底，仅占 2 DrawCalls）
+window.__pickupInventory = (function(){
+  const LS_KEY = 'r19_inventory_v1';
+  const CATALOG = [
+    { code: 'medkit', name: '急救医疗包', cat: 'consumable', color: 0xef4444 },
+    { code: 'steel_bar', name: '建筑钢筋', cat: 'material', color: 0x94a3b8 },
+    { code: 'emerald_ore', name: '北郊翡翠原石', cat: 'mineral', color: 0x10b981 },
+    { code: 'energy_cell', name: '机甲能量电池', cat: 'tech', color: 0x38bdf8 },
+    { code: 'timber_crate', name: '港口木料箱', cat: 'material', color: 0xd97706 },
+    { code: 'water_bottle', name: '滨海矿泉水', cat: 'consumable', color: 0x60a5fa }
+  ];
+  const SPAWNS = [
+    [6, 4, 0], [-7, 5, 1], [11, -3, 2], [-12, -6, 3], [2, 12, 4], [-5, 14, 5],
+    [18, 8, 1], [-18, 10, 0], [26, -8, 3], [-24, -12, 2], [208, 124, 1], [216, 124, 4],
+    [-76, -440, 2], [-84, -445, 0], [4, -14, 5], [-10, 22, 3]
+  ];
+  const worldItems = SPAWNS.map((s, i) => {
+    const def = CATALOG[s[2] % CATALOG.length];
+    return { id: 'pk_' + (i + 1), x: s[0], z: s[1], code: def.code, name: def.name, cat: def.cat, color: def.color, taken: false };
+  });
+  let state = { backpack: {}, warehouse: {}, source: 'init' };
+  const grp = new THREE.Group(); grp.name = 'WorldPickups';
+  const boxGeo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
+  const boxMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 });
+  const ringGeo = new THREE.RingGeometry(0.42, 0.62, 18); ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.78, side: THREE.DoubleSide });
+  const boxIM = new THREE.InstancedMesh(boxGeo, boxMat, worldItems.length);
+  const ringIM = new THREE.InstancedMesh(ringGeo, ringMat, worldItems.length);
+  const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1,1,1), _c = new THREE.Color();
+  worldItems.forEach((it, i) => {
+    const gy = (typeof groundHeightAt === 'function') ? groundHeightAt(it.x, it.z, 1) : 0;
+    it.y = gy;
+    _p.set(it.x, gy + 0.45, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
+    _c.setHex(it.color); boxIM.setColorAt(i, _c);
+    _p.set(it.x, gy + 0.05, it.z); _m.compose(_p, _q, _s); ringIM.setMatrixAt(i, _m);
+  });
+  boxIM.instanceMatrix.needsUpdate = true;
+  if(boxIM.instanceColor) boxIM.instanceColor.needsUpdate = true;
+  ringIM.instanceMatrix.needsUpdate = true;
+  grp.add(boxIM, ringIM);
+  scene.add(grp);
+
+  function _apiBase(){ return (window.__API_BASE || (window.location.hostname.includes('jpedu.asia') ? 'https://api.game.jpedu.asia' : '')); }
+  function _authHdr(){ const t = localStorage.getItem('fds_token') || ''; return t ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } : { 'Content-Type': 'application/json' }; }
+  function _saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify({ backpack: state.backpack, warehouse: state.warehouse })); } catch {} }
+  function _loadLocal(){
+    try {
+      const r = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if(r && r.backpack && r.warehouse){ state.backpack = r.backpack; state.warehouse = r.warehouse; state.source = 'local_mirror'; }
+    } catch {}
+  }
+
+  async function syncFromBackend(){
+    _loadLocal();
+    try {
+      const res = await fetch(_apiBase() + '/api/inventory', { headers: _authHdr(), cache: 'no-store' });
+      if(res.ok){
+        const j = await res.json();
+        if(j && j.ok && Array.isArray(j.backpack) && Array.isArray(j.warehouse) && j.source !== 'pending_migration'){
+          const bp = {}, wh = {};
+          j.backpack.forEach(x => { bp[x.item_code] = { code: x.item_code, name: x.item_name, cat: x.category || 'material', qty: x.qty }; });
+          j.warehouse.forEach(x => { wh[x.item_code] = { code: x.item_code, name: x.item_name, cat: x.category || 'material', qty: x.qty }; });
+          state.backpack = bp; state.warehouse = wh; state.source = 'live_backend_db';
+          _saveLocal();
+        }
+      }
+    } catch {}
+    renderDrawer();
+    return status();
+  }
+
+  function _hideWorldItem(idx){
+    _p.set(0, -999, 0); _s.set(0.001, 0.001, 0.001); _m.compose(_p, _q, _s);
+    boxIM.setMatrixAt(idx, _m); ringIM.setMatrixAt(idx, _m);
+    boxIM.instanceMatrix.needsUpdate = true; ringIM.instanceMatrix.needsUpdate = true;
+    _s.set(1, 1, 1);
+  }
+
+  function findNearest(maxDist = 3.2){
+    let best = null, bd = maxDist;
+    for(let i = 0; i < worldItems.length; i++){
+      const it = worldItems[i];
+      if(it.taken) continue;
+      const d = Math.hypot(it.x - heroState.pos.x, it.z - heroState.pos.z);
+      if(d < bd){ bd = d; best = { it, idx: i, dist: d }; }
+    }
+    return best;
+  }
+
+  async function pickupNearest(forceItemIdx = null){
+    const hit = (forceItemIdx !== null && worldItems[forceItemIdx] && !worldItems[forceItemIdx].taken)
+      ? { it: worldItems[forceItemIdx], idx: forceItemIdx, dist: 0 }
+      : findNearest(3.4);
+    if(!hit) return { ok: false, reason: 'none_in_range' };
+    const { it, idx } = hit;
+    it.taken = true;
+    _hideWorldItem(idx);
+    const cur = state.backpack[it.code] || { code: it.code, name: it.name, cat: it.cat, qty: 0 };
+    cur.qty += 1;
+    state.backpack[it.code] = cur;
+    _saveLocal();
+    if(typeof showToast === 'function') showToast(`已拾取 ${it.name} ×1（背包共 ${cur.qty}）`);
+    try {
+      const res = await fetch(_apiBase() + '/api/inventory/pickup', {
+        method: 'POST', headers: _authHdr(),
+        body: JSON.stringify({ item_code: it.code, item_name: it.name, category: it.cat, qty: 1 })
+      });
+      if(res.ok) state.source = 'live_backend_db';
+    } catch {}
+    renderDrawer();
+    return { ok: true, item: { code: it.code, name: it.name, qty: cur.qty }, status: status() };
+  }
+
+  async function transfer(code, from, to, qty = 1){
+    const srcMap = from === 'warehouse' ? state.warehouse : state.backpack;
+    const dstMap = to === 'warehouse' ? state.warehouse : state.backpack;
+    const rec = srcMap[code];
+    if(!rec || rec.qty < qty) return { ok: false, reason: 'insufficient' };
+    rec.qty -= qty;
+    if(rec.qty <= 0) delete srcMap[code];
+    if(to !== 'discard'){
+      const dst = dstMap[code] || { code: rec.code, name: rec.name, cat: rec.cat, qty: 0 };
+      dst.qty += qty;
+      dstMap[code] = dst;
+    }
+    _saveLocal();
+    try {
+      const res = await fetch(_apiBase() + '/api/inventory/transfer', {
+        method: 'POST', headers: _authHdr(),
+        body: JSON.stringify({ item_code: code, from, to, qty })
+      });
+      if(res.ok) state.source = 'live_backend_db';
+    } catch {}
+    renderDrawer();
+    return { ok: true, status: status() };
+  }
+
+  // HUD 按钮 + 背包/仓库弹窗
+  const hudWrap = document.createElement('div');
+  hudWrap.id = 'invHudWrap';
+  hudWrap.style.cssText = 'position:fixed;left:12px;bottom:148px;z-index:26;display:flex;gap:8px;align-items:center';
+  hudWrap.innerHTML = `<button id="btnPickup" type="button" style="border:1px solid #38bdf8;background:rgba(15,23,42,.88);color:#e0f2fe;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">拾取 [E]</button><button id="btnBackpack" type="button" style="border:1px solid #fbbf24;background:rgba(15,23,42,.88);color:#fef3c7;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">背包/仓库 [I]</button>`;
+  document.body.appendChild(hudWrap);
+
+  const modal = document.createElement('div');
+  modal.id = 'invModal';
+  modal.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:88;display:none;width:min(460px,92vw);max-height:72vh;overflow:auto;background:rgba(15,23,42,.96);color:#f1f5f9;border:1px solid rgba(148,163,184,.35);border-radius:14px;padding:14px;box-shadow:0 16px 40px rgba(0,0,0,.55);font-family:system-ui';
+  document.body.appendChild(modal);
+  let activeTab = 'backpack';
+
+  function renderDrawer(){
+    const bpList = Object.values(state.backpack);
+    const whList = Object.values(state.warehouse);
+    const bpTotal = bpList.reduce((a, b) => a + b.qty, 0);
+    const whTotal = whList.reduce((a, b) => a + b.qty, 0);
+    const btnBp = document.getElementById('btnBackpack');
+    if(btnBp) btnBp.textContent = `背包(${bpTotal})/仓库(${whTotal}) [I]`;
+    const list = activeTab === 'warehouse' ? whList : bpList;
+    const rows = list.length ? list.map(it => {
+      const moveLabel = activeTab === 'warehouse' ? '取回背包' : '存入仓库';
+      const toDest = activeTab === 'warehouse' ? 'backpack' : 'warehouse';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin:6px 0;background:rgba(30,41,59,.9);border-radius:9px"><div><b>${it.name}</b> <span style="color:#94a3b8;font-size:12px">×${it.qty} · ${it.cat}</span></div><div><button data-mv="${it.code}" data-from="${activeTab}" data-to="${toDest}" style="padding:4px 9px;border-radius:7px;border:0;background:#3b82f6;color:#fff;font-size:12px;cursor:pointer;margin-right:5px">${moveLabel}</button><button data-mv="${it.code}" data-from="${activeTab}" data-to="discard" style="padding:4px 8px;border-radius:7px;border:0;background:#475569;color:#fff;font-size:12px;cursor:pointer">丢弃</button></div></div>`;
+    }).join('') : `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px">${activeTab === 'warehouse' ? '仓库暂无物品，可从背包一键存入' : '背包空空如也，靠近发光物资按 E 拾取'}</div>`;
+    modal.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>随身背包 & 仓库（后端持久化）</b><button id="invClose" type="button" style="border:0;background:#334155;color:#fff;border-radius:7px;padding:4px 9px;cursor:pointer">关闭</button></div><div style="display:flex;gap:8px;margin-bottom:8px"><button id="tabBp" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='backpack'?'#2563eb':'#1e293b'};color:#fff;font-weight:600">随身背包 (${bpTotal})</button><button id="tabWh" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='warehouse'?'#0ea5e9':'#1e293b'};color:#fff;font-weight:600">仓库存储 (${whTotal})</button></div>${rows}<div style="margin-top:8px;font-size:11px;color:#94a3b8">同步状态：${state.source} · 世界剩余可拾取：${worldItems.filter(x=>!x.taken).length}/${worldItems.length}</div>`;
+    modal.querySelector('#invClose').onclick = () => { modal.style.display = 'none'; };
+    modal.querySelector('#tabBp').onclick = () => { activeTab = 'backpack'; renderDrawer(); };
+    modal.querySelector('#tabWh').onclick = () => { activeTab = 'warehouse'; renderDrawer(); };
+    modal.querySelectorAll('[data-mv]').forEach(btn => {
+      btn.onclick = () => transfer(btn.dataset.mv, btn.dataset.from, btn.dataset.to, 1);
+    });
+  }
+
+  function toggleModal(open){
+    const next = (typeof open === 'boolean') ? open : (modal.style.display === 'none');
+    modal.style.display = next ? 'block' : 'none';
+    if(next) renderDrawer();
+  }
+  document.getElementById('btnPickup').onclick = () => pickupNearest();
+  document.getElementById('btnBackpack').onclick = () => toggleModal();
+  window.addEventListener('keydown', e => {
+    if(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if(e.code === 'KeyE'){ pickupNearest(); }
+    else if(e.code === 'KeyI'){ toggleModal(); }
+  });
+
+  function status(){
+    const bp = Object.values(state.backpack), wh = Object.values(state.warehouse);
+    return {
+      worldRemaining: worldItems.filter(x => !x.taken).length,
+      worldTotal: worldItems.length,
+      backpackCount: bp.reduce((a, b) => a + b.qty, 0),
+      warehouseCount: wh.reduce((a, b) => a + b.qty, 0),
+      backpack: bp, warehouse: wh, source: state.source, drawCalls: 2
+    };
+  }
+  syncFromBackend();
+  return { pickupNearest, transfer, syncFromBackend, toggleModal, status, teleportToItem: (i=0) => { const it = worldItems[i]; if(!it) return; heroState.pos.set(it.x, (it.y||0)+0.05, it.z+1.4); resetHeroMotion(); snapCamera = true; } };
 })();
 
 window.__drawCalls=()=>renderer.info.render.calls;

@@ -1,6 +1,6 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>
 <title>服务器真实模型地图</title>
-<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font-family:system-ui}
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9fc5e8;font-family:system-ui}
 #city-canvas-host{position:fixed;inset:0;z-index:2;pointer-events:auto}
 #bar{position:fixed;top:0;left:0;right:0;z-index:8;padding:10px 12px;background:rgba(10,17,32,.92);color:#e8eefc;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 #bar .meta{flex:1;min-width:220px}
@@ -8,13 +8,16 @@
 #btnFlight{border:1px solid rgba(255,224,160,.55);background:rgba(24,45,69,.92);color:#ffe0a0;padding:7px 14px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 #btnFlight.active{background:#ffe0a0;color:#122033}
 #info{position:fixed;left:12px;right:12px;bottom:12px;z-index:8;pointer-events:none;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}
-#legend{position:fixed;right:12px;bottom:78px;z-index:8;pointer-events:none;display:none;max-width:52vw;background:rgba(10,17,32,.88);color:#e8eefc;border-radius:12px;padding:8px 11px;font-size:12px;line-height:1.65}
+#btnLegend{position:fixed;right:12px;bottom:74px;z-index:9;border:1px solid rgba(157,180,221,.45);background:rgba(10,17,32,.9);color:#e8eefc;padding:5px 10px;border-radius:9px;font-size:12px;cursor:pointer;display:none}
+#legend{position:fixed;right:12px;bottom:108px;z-index:8;pointer-events:auto;display:none;max-width:min(280px,68vw);max-height:26vh;overflow-y:auto;background:rgba(10,17,32,.9);color:#e8eefc;border-radius:10px;padding:7px 10px;font-size:11px;line-height:1.5}
+body.embed #bar{display:none!important}body.embed #info{bottom:8px;left:8px;right:8px;padding:7px 10px;font-size:12px}body.embed #btnLegend{bottom:46px}body.embed #legend{bottom:80px}
 #legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}</style>
 <div id=bar>
  <div class=meta><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
  <span>InstancedMesh 批渲染 · TerrainV1 精确地形 · 1:1 长风脚本区联动 · 拖动旋转，双指缩放，点建筑看详情</span></div>
  <button id=btnFlight type=button>☁️ 云海飞行 (长风)</button>
 </div>
+<button id=btnLegend type=button>图例 ▾</button>
 <div id=legend></div>
 <div id=info>点任意建筑看 id / template_id / 坐标</div>
 <script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
@@ -31,14 +34,17 @@ import {
 const st = document.getElementById('st');
 const info = document.getElementById('info');
 const legend = document.getElementById('legend');
+const btnLegend = document.getElementById('btnLegend');
+const IS_EMBED = location.search.includes('embed=1');
+if (IS_EMBED) document.body.classList.add('embed');
 const btnFlight = document.getElementById('btnFlight');
 
 const scene = new THREE.Scene();
-scene.background = null;
+scene.background = new THREE.Color(0x9fc5e8);
 scene.fog = new THREE.Fog(0x9fc5e8, 1100, 2900);
 
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1.5, 3200);
-const _asp = innerWidth / innerHeight, _zs = _asp < 1 ? Math.min(6.2, 2.7 / _asp) : 1, _cx = _asp < 1 ? 0 : 40;
+const _asp = innerWidth / innerHeight, _zs = _asp < 1 ? Math.min(2.6, 1.35 / _asp) : 1, _cx = _asp < 1 ? 0 : 40;
 cam.position.set(_cx, 260 * _zs, -8 + 448 * _zs); // 竖屏拉远+中心东移, 整座城居中入画
 cam.far = 3200 * _zs; cam.updateProjectionMatrix();
 scene.fog.near = 1100 * _zs; scene.fog.far = 2900 * _zs;
@@ -51,7 +57,7 @@ const ren = new THREE.WebGLRenderer({
 });
 ren.setSize(innerWidth, innerHeight);
 ren.setPixelRatio(Math.min(devicePixelRatio, 2));
-ren.setClearColor(0x000000, 0);
+ren.setClearColor(0x9fc5e8, 1);
 ren.domElement.style.cssText = 'position:fixed;inset:0;z-index:2;width:100%;height:100%;';
 document.body.appendChild(ren.domElement);
 
@@ -68,7 +74,7 @@ sun.position.set(-280, 420, -440); // aligned with Changfeng warm sun (-0.51, 0.
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(2600, 1800),
+  new THREE.PlaneGeometry(3600, 2800),
   new THREE.MeshStandardMaterial({color: 0x6f9e5f})
 );
 ground.rotation.x = -Math.PI / 2;
@@ -92,8 +98,8 @@ const skyManager = new ScriptZoneManager({
       scene.background = new THREE.Color(0x9dc4e4);
       ren.setClearColor(0x9dc4e4, 1);
     } else {
-      scene.background = null;
-      ren.setClearColor(0x000000, 0);
+      scene.background = new THREE.Color(0x9fc5e8);
+      ren.setClearColor(0x9fc5e8, 1);
     }
   },
 });
@@ -105,7 +111,15 @@ const worldMap = new CanonicalBackendMap({
   onProgress: (msg) => { st.textContent = msg; },
   onLegend: (rows) => {
     legend.innerHTML = rows.join('<br>');
-    legend.style.display = 'block';
+    btnLegend.style.display = 'inline-block';
+    const showDefault = !IS_EMBED && innerWidth >= 900;
+    legend.style.display = showDefault ? 'block' : 'none';
+    btnLegend.textContent = showDefault ? '图例 ▾' : '图例 ▸';
+    btnLegend.onclick = () => {
+      const open = legend.style.display !== 'none';
+      legend.style.display = open ? 'none' : 'block';
+      btnLegend.textContent = open ? '图例 ▸' : '图例 ▾';
+    };
   },
 });
 window.__mapStats = worldMap.stats;

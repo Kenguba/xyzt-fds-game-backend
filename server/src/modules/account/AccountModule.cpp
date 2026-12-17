@@ -13,6 +13,8 @@
 #include <string>
 
 #include "db/Database.h"
+#include "db/DbRouter.h"
+#include <libpq-fe.h>
 #include "modules/AuthHelper.h"
 #include "net/HttpServer.h"
 #include "util/Crypto.h"
@@ -27,6 +29,14 @@ void Err(int fd, int code, const char* msg) {
     Reply(fd, code, std::string("{\"error\":\"") + msg + "\"}");
 }
 std::string Q(const std::string& s) { return "\"" + FlatJson::Escape(s) + "\""; }
+struct PgRes {
+    PGresult* r = nullptr;
+    explicit PgRes(PGresult* p) : r(p) {}
+    ~PgRes() { if (r) PQclear(r); }
+    bool ok() const { return r && (PQresultStatus(r) == PGRES_TUPLES_OK || PQresultStatus(r) == PGRES_COMMAND_OK); }
+    int rows() const { return r ? PQntuples(r) : 0; }
+    std::string str(int row, int col) const { return (!r || PQgetisnull(r, row, col)) ? "" : std::string(PQgetvalue(r, row, col)); }
+};
 std::string QOrNull(const std::string& s) { return s.empty() ? "null" : Q(s); }
 
 // 扁平 JSON body → 字段表（raw 原样保留，字符串用 Str 反转义）
@@ -653,5 +663,141 @@ std::jthread RegisterAccountModule(HttpServer& http, Database& db) {
         Reply(fd, 200, "{\"accounts\":" + std::to_string(accounts) +
                        ",\"results\":" + std::to_string(results) + "}");
     }, Policy::Service);
+
+    // Round 19: /home 卡片布局持久化 + 玩家背包/仓库后端存储（DbRole::Save，支持登录态与游客 account_id=0）
+    auto resolveUid = [&db](const Request& r) -> long long {
+        AccountRecord a;
+        return (Auth(db, r, a) == 0 && a.uid > 0) ? a.uid : 0;
+    };
+
+    http.Route("GET", "/api/ui-layout", false, [&db, resolveUid](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long uid = resolveUid(r);
+        std::string page = "home";
+        if (auto qp = r.query.find("page="); qp != std::string::npos) {
+            auto end = r.query.find('&', qp + 5);
+            page = r.query.substr(qp + 5, end == std::string::npos ? std::string::npos : end - (qp + 5));
+            if (page.empty() || page.size() > 32) page = "home";
+        }
+        auto* s = db.Router().Route(DbRole::Save, uid);
+        if (!s || !s->Connected()) return Err(fd, 503, "save db unavailable");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        std::string uidS = std::to_string(uid);
+        PgRes res(s->Query(
+            "SELECT layout_json::text, EXTRACT(EPOCH FROM updated_at)::bigint "
+            "FROM player_ui_layouts WHERE account_id=$1::bigint AND page_key=$2",
+            {uidS, page}));
+        if (!res.ok()) return Reply(fd, 200, "{\"ok\":true,\"page\":" + Q(page) + ",\"layout\":null,\"source\":\"pending_migration\"}");
+        if (res.rows() == 0) return Reply(fd, 200, "{\"ok\":true,\"page\":" + Q(page) + ",\"layout\":null}");
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + uidS + ",\"page\":" + Q(page) +
+                       ",\"layout\":" + res.str(0, 0) + ",\"updated_at\":" + res.str(0, 1) + "}");
+    });
+
+    http.Route("POST", "/api/ui-layout", false, [&db, resolveUid](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long uid = resolveUid(r);
+        if (r.body.empty() || r.body.size() > 16384) return Err(fd, 400, "invalid layout payload");
+        std::string page = "home";
+        Body b(r.body);
+        if (b.ok && b.Has("page") && !b.Str("page").empty() && b.Str("page").size() <= 32) page = b.Str("page");
+        auto* s = db.Router().Route(DbRole::Save, uid);
+        if (!s || !s->Connected()) return Err(fd, 503, "save db unavailable");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        std::string uidS = std::to_string(uid);
+        PgRes res(s->Query(
+            "INSERT INTO player_ui_layouts(account_id,page_key,layout_json,updated_at) "
+            "VALUES($1::bigint,$2,$3::jsonb,now()) "
+            "ON CONFLICT(account_id,page_key) DO UPDATE SET layout_json=EXCLUDED.layout_json,updated_at=now()",
+            {uidS, page, r.body}));
+        if (!res.ok()) return Err(fd, 500, "save layout failed");
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + uidS + ",\"page\":" + Q(page) + "}");
+    });
+
+    http.Route("GET", "/api/inventory", false, [&db, resolveUid](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long uid = resolveUid(r);
+        auto* s = db.Router().Route(DbRole::Save, uid);
+        if (!s || !s->Connected()) return Err(fd, 503, "save db unavailable");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        std::string uidS = std::to_string(uid);
+        PgRes res(s->Query(
+            "SELECT storage_type,item_code,item_name,category,qty,meta::text "
+            "FROM player_inventory WHERE account_id=$1::bigint AND qty>0 ORDER BY updated_at DESC,item_code",
+            {uidS}));
+        if (!res.ok()) return Reply(fd, 200, "{\"ok\":true,\"backpack\":[],\"warehouse\":[],\"source\":\"pending_migration\"}");
+        std::string bp = "[", wh = "[";
+        bool bpFirst = true, whFirst = true;
+        for (int i = 0; i < res.rows(); ++i) {
+            std::string st = res.str(i, 0);
+            std::string item = "{\"item_code\":" + Q(res.str(i, 1)) +
+                               ",\"item_name\":" + Q(res.str(i, 2)) +
+                               ",\"category\":" + Q(res.str(i, 3)) +
+                               ",\"qty\":" + res.str(i, 4) +
+                               ",\"meta\":" + (res.str(i, 5).empty() ? "{}" : res.str(i, 5)) + "}";
+            if (st == "warehouse") { if (!whFirst) wh += ","; wh += item; whFirst = false; }
+            else { if (!bpFirst) bp += ","; bp += item; bpFirst = false; }
+        }
+        bp += "]"; wh += "]";
+        Reply(fd, 200, "{\"ok\":true,\"uid\":" + uidS + ",\"backpack\":" + bp + ",\"warehouse\":" + wh + "}");
+    });
+
+    http.Route("POST", "/api/inventory/pickup", false, [&db, resolveUid](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long uid = resolveUid(r);
+        Body b(r.body);
+        if (!b.ok) return Err(fd, 400, "bad json");
+        std::string code = b.Str("item_code"), name = b.Str("item_name"), cat = b.Has("category") ? b.Str("category") : "material";
+        int qty = (int)b.Num("qty", 1);
+        if (code.empty() || code.size() > 64 || name.empty() || name.size() > 128 || qty <= 0 || qty > 9999)
+            return Err(fd, 400, "invalid item fields");
+        auto* s = db.Router().Route(DbRole::Save, uid);
+        if (!s || !s->Connected()) return Err(fd, 503, "save db unavailable");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        std::string uidS = std::to_string(uid), qtyS = std::to_string(qty);
+        PgRes res(s->Query(
+            "INSERT INTO player_inventory(account_id,storage_type,item_code,item_name,category,qty,updated_at) "
+            "VALUES($1::bigint,'backpack',$2,$3,$4,$5::int,now()) "
+            "ON CONFLICT(account_id,storage_type,item_code) DO UPDATE "
+            "SET qty=player_inventory.qty+EXCLUDED.qty,item_name=EXCLUDED.item_name,updated_at=now() "
+            "RETURNING qty",
+            {uidS, code, name, cat, qtyS}));
+        if (!res.ok() || res.rows() == 0) return Err(fd, 500, "pickup save failed");
+        Reply(fd, 200, "{\"ok\":true,\"item_code\":" + Q(code) + ",\"storage\":\"backpack\",\"qty\":" + res.str(0, 0) + "}");
+    });
+
+    http.Route("POST", "/api/inventory/transfer", false, [&db, resolveUid](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db unavailable");
+        long long uid = resolveUid(r);
+        Body b(r.body);
+        if (!b.ok) return Err(fd, 400, "bad json");
+        std::string code = b.Str("item_code"), from = b.Str("from"), to = b.Str("to");
+        int qty = (int)b.Num("qty", 1);
+        if (code.empty() || code.size() > 64 || qty <= 0 || qty > 9999 ||
+            (from != "backpack" && from != "warehouse") ||
+            (to != "backpack" && to != "warehouse" && to != "discard") || from == to)
+            return Err(fd, 400, "invalid transfer");
+        auto* s = db.Router().Route(DbRole::Save, uid);
+        if (!s || !s->Connected()) return Err(fd, 503, "save db unavailable");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        std::string uidS = std::to_string(uid), qtyS = std::to_string(qty);
+        PgRes dec(s->Query(
+            "UPDATE player_inventory SET qty=qty-$4::int,updated_at=now() "
+            "WHERE account_id=$1::bigint AND storage_type=$2 AND item_code=$3 AND qty>=$4::int "
+            "RETURNING item_name,category,qty",
+            {uidS, from, code, qtyS}));
+        if (!dec.ok() || dec.rows() == 0) return Err(fd, 409, "insufficient qty");
+        if (to != "discard") {
+            PgRes inc(s->Query(
+                "INSERT INTO player_inventory(account_id,storage_type,item_code,item_name,category,qty,updated_at) "
+                "VALUES($1::bigint,$2,$3,$4,$5,$6::int,now()) "
+                "ON CONFLICT(account_id,storage_type,item_code) DO UPDATE "
+                "SET qty=player_inventory.qty+EXCLUDED.qty,updated_at=now()",
+                {uidS, to, code, dec.str(0, 0), dec.str(0, 1), qtyS}));
+            if (!inc.ok()) return Err(fd, 500, "transfer dest failed");
+        }
+        Reply(fd, 200, "{\"ok\":true,\"item_code\":" + Q(code) + ",\"from\":" + Q(from) +
+                       ",\"to\":" + Q(to) + ",\"moved\":" + qtyS + ",\"from_left\":" + dec.str(0, 2) + "}");
+    });
+
     return sweeper;
 }
