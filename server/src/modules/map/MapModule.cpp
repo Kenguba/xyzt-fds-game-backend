@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -195,27 +196,156 @@ void RegisterMapModule(HttpServer& http, Database& db, ServerClock& clock) {
             const std::string name = PQfname(res, j);
             if (j) out += ',';
             out += "\"" + name + "\":";
-            if (name == "kind" || name == "zone_type" || name == "zone_key" || name == "script_id" || name == "script_ver" || name == "entry_url" || name == "css_url" || name == "entry_export" || name == "sha256") out += "\"" + FlatJson::Escape(PQgetvalue(res, i, j)) + "\"";
+            if (name == "kind" || name == "zone_type" || name == "zone_key" || name == "script_id" || name == "script_ver" || name == "entry_url" || name == "css_url" || name == "entry_export" || name == "sha256" || name == "surface_mode") out += "\"" + FlatJson::Escape(PQgetvalue(res, i, j)) + "\"";
             else out += PQgetvalue(res, i, j);
           }
           out += '}';
         }
         PQclear(res);
       }
-      HttpReply(fd, 200, kJsonCT, out + "]}");
+      const std::string body = out + "]}";
+      const std::string etag = crypto::Sha256Hex(body);
+      const std::string ex = "ETag: \"" + etag + "\"\r\nCache-Control: public, max-age=10\r\n";
+      if (EtagMatch(r.Header("if-none-match"), etag)) return HttpReplyEx(fd, 304, kJsonCT, "", ex);
+      HttpReplyEx(fd, 200, kJsonCT, body, ex);
     }, Policy::ReadPull);
   };
   // GET /api/roads 路网拉取（兼容追加高架y1/y2/deck_h/pier_spacing）
   pull("/api/roads",
        "SELECT id,kind,x1_mm,z1_mm,x2_mm,z2_mm,width_mm,yaw_mdeg,y1_mm,y2_mm,deck_h_mm,pier_spacing_mm "
        "FROM road_segments WHERE map_id=$1 AND deleted_at IS NULL ORDER BY id LIMIT 1000", "roads", false);
-  // GET /api/terrain 地形/水域参数区拉取（上限200）
+  // GET /api/terrain 地形/水域/RGB草地参数区拉取（上限200，带ETag/304）
   pull("/api/terrain",
        "SELECT id,formula_ver,zone_type,min_x_mm,max_x_mm,min_z_mm,max_z_mm,base_y_mm,peak_y_mm,blend_mm,"
        "COALESCE(water_surface_mm::text,'null') AS water_surface_mm,"
-       "COALESCE(water_bed_mm::text,'null') AS water_bed_mm,priority,params::text AS params "
+       "COALESCE(water_bed_mm::text,'null') AS water_bed_mm,priority,surface_mode,recipe_ver,layout_seed,"
+       "surface_flags,COALESCE(splat_asset_id::text,'null') AS splat_asset_id,region_id,params::text AS params "
        "FROM terrain_zones WHERE map_id=$1 AND deleted_at IS NULL ORDER BY priority DESC,id LIMIT 200",
        "zones", true);
+
+  // GET /api/regions — 世界地图层级区域注册表（支持 ?country=&province=&prefix=&parent_id=）
+  http.Route("GET", "/api/regions", false, [&db](int fd, const Request& r) {
+    int64_t mid = 0;
+    if (!QInt(r.query, "map_id", -1000000, 1000000, 0, mid)) return Err(fd, 400, "invalid_map_id");
+    auto qstr = [&](const char* k) -> std::string {
+      std::string p = std::string(k) + "=";
+      for (size_t i = 0, e = 0; i < r.query.size(); i = e + 1) {
+        e = r.query.find('&', i); if (e == std::string::npos) e = r.query.size();
+        if (e - i >= p.size() && r.query.compare(i, p.size(), p) == 0) return r.query.substr(i + p.size(), e - i - p.size());
+      }
+      return {};
+    };
+    auto* meta = db.Connected() ? db.Router().Route(DbRole::Meta) : nullptr;
+    if (!meta) return Err(fd, 503, "meta_off");
+    std::vector<std::string> params{std::to_string(mid)};
+    std::string where = "WHERE map_id=$1 AND deleted_at IS NULL";
+    if (auto c = qstr("country"); !c.empty()) { params.push_back(c); where += " AND country_code=$" + std::to_string(params.size()); }
+    if (auto p = qstr("province"); !p.empty()) { params.push_back(p); where += " AND subdivision_code=$" + std::to_string(params.size()); }
+    if (auto px = qstr("prefix"); !px.empty()) { params.push_back(px); where += " AND prefix=$" + std::to_string(params.size()); }
+    if (auto pid = qstr("parent_id"); !pid.empty()) { params.push_back(pid); where += " AND parent_region_id=$" + std::to_string(params.size()); }
+    std::string anchor = "null", arr = "[";
+    {
+      std::lock_guard<std::mutex> g(meta->Mutex());
+      if (PGresult* ar = meta->Query("SELECT anchor_name,country_code,subdivision_code,origin_lat_udeg,origin_lng_udeg,meters_per_unit,north_sign FROM world_geo_anchors WHERE map_id=$1", {std::to_string(mid)})) {
+        if (PQntuples(ar) > 0) {
+          anchor = "{\"anchor_name\":\"" + FlatJson::Escape(PQgetvalue(ar,0,0)) + "\",\"country_code\":\"" + FlatJson::Escape(PQgetvalue(ar,0,1)) +
+                   "\",\"subdivision_code\":\"" + FlatJson::Escape(PQgetvalue(ar,0,2)) + "\",\"origin_lat_udeg\":" + PQgetvalue(ar,0,3) +
+                   ",\"origin_lng_udeg\":" + PQgetvalue(ar,0,4) + ",\"meters_per_unit\":" + PQgetvalue(ar,0,5) + ",\"north_sign\":" + PQgetvalue(ar,0,6) + "}";
+        }
+        PQclear(ar);
+      }
+      const std::string sql = "SELECT id,region_code,COALESCE(parent_region_id::text,'null'),country_code,subdivision_code,prefix,region_name,display_name,shape,"
+        "center_x_mm,center_z_mm,width_mm,depth_mm,radius_mm,peak_y_mm,min_x_mm,max_x_mm,min_z_mm,max_z_mm,"
+        "center_lat_udeg,center_lng_udeg,geometry_version,priority,params::text,"
+        "(SELECT COUNT(*) FROM buildings b WHERE b.region_id=world_regions.id AND b.deleted_at IS NULL) AS bld_cnt,"
+        "(SELECT COUNT(*) FROM scene_model_placements p WHERE p.region_id=world_regions.id AND p.deleted_at IS NULL) AS plc_cnt "
+        "FROM world_regions " + where + " ORDER BY priority DESC, id ASC LIMIT 200";
+      if (PGresult* res = meta->Query(sql.c_str(), params)) {
+        for (int i = 0; i < PQntuples(res); ++i) {
+          if (i) arr += ',';
+          auto G = [&](int c){ return std::string(PQgetvalue(res, i, c)); };
+          arr += "{\"id\":" + G(0) + ",\"region_code\":\"" + FlatJson::Escape(G(1)) + "\",\"parent_region_id\":" + G(2) +
+                 ",\"country_code\":\"" + FlatJson::Escape(G(3)) + "\",\"subdivision_code\":\"" + FlatJson::Escape(G(4)) +
+                 "\",\"prefix\":\"" + FlatJson::Escape(G(5)) + "\",\"region_name\":\"" + FlatJson::Escape(G(6)) +
+                 "\",\"display_name\":\"" + FlatJson::Escape(G(7)) + "\",\"shape\":\"" + FlatJson::Escape(G(8)) +
+                 "\",\"center_x_mm\":" + G(9) + ",\"center_z_mm\":" + G(10) + ",\"width_mm\":" + G(11) + ",\"depth_mm\":" + G(12) +
+                 ",\"radius_mm\":" + G(13) + ",\"peak_y_mm\":" + G(14) + ",\"min_x_mm\":" + G(15) + ",\"max_x_mm\":" + G(16) +
+                 ",\"min_z_mm\":" + G(17) + ",\"max_z_mm\":" + G(18) + ",\"center_lat_udeg\":" + G(19) + ",\"center_lng_udeg\":" + G(20) +
+                 ",\"geometry_version\":" + G(21) + ",\"priority\":" + G(22) + ",\"params\":" + G(23) +
+                 ",\"building_count\":" + G(24) + ",\"placement_count\":" + G(25) + "}";
+        }
+        PQclear(res);
+      }
+    }
+    arr += "]";
+    const std::string body = "{\"map_id\":" + std::to_string(mid) + ",\"geo_anchor\":" + anchor + ",\"regions\":" + arr + "}";
+    const std::string etag = crypto::Sha256Hex(body);
+    const std::string ex = "ETag: \"" + etag + "\"\r\nCache-Control: public, max-age=15\r\n";
+    if (EtagMatch(r.Header("if-none-match"), etag)) return HttpReplyEx(fd, 304, kJsonCT, "", ex);
+    HttpReplyEx(fd, 200, kJsonCT, body, ex);
+  }, Policy::ReadPull);
+
+  // GET /api/regions/lookup?map_id=0&x_mm=...&z_mm=... 或 ?lat=...&lng=... 坐标/经纬度双向解析
+  http.Route("GET", "/api/regions/lookup", false, [&db](int fd, const Request& r) {
+    int64_t mid = 0, xm = 0, zm = 0;
+    if (!QInt(r.query, "map_id", -1000000, 1000000, 0, mid)) return Err(fd, 400, "invalid_map_id");
+    auto qd = [&](const char* k, double& out) -> bool {
+      std::string p = std::string(k) + "=";
+      size_t pos = r.query.find(p); if (pos == std::string::npos) return false;
+      pos += p.size(); size_t e = r.query.find('&', pos);
+      std::string tok = r.query.substr(pos, e == std::string::npos ? e : e - pos);
+      if (tok.empty()) return false;
+      char* ep = nullptr; double v = std::strtod(tok.c_str(), &ep);
+      if (!ep || *ep != '\0' || !std::isfinite(v)) return false;
+      out = v; return true;
+    };
+    auto* meta = db.Connected() ? db.Router().Route(DbRole::Meta) : nullptr;
+    if (!meta) return Err(fd, 503, "meta_off");
+    double origLat = 35.454954, origLng = 139.631386, mpu = 1.0;
+    int northSign = -1;
+    std::string regionJson = "null";
+    double lat = 0, lng = 0;
+    bool hasLatLng = qd("lat", lat) && qd("lng", lng);
+    bool hasMm = (r.query.find("x_mm=") != std::string::npos && r.query.find("z_mm=") != std::string::npos &&
+                  QInt(r.query, "x_mm", -kLim, kLim, 0, xm) && QInt(r.query, "z_mm", -kLim, kLim, 0, zm));
+    if (!hasLatLng && !hasMm) return Err(fd, 400, "need_coords_or_latlng");
+    {
+      std::lock_guard<std::mutex> g(meta->Mutex());
+      if (PGresult* ar = meta->Query("SELECT origin_lat_udeg,origin_lng_udeg,meters_per_unit,north_sign FROM world_geo_anchors WHERE map_id=$1", {std::to_string(mid)})) {
+        if (PQntuples(ar) > 0) {
+          origLat = std::atof(PQgetvalue(ar,0,0)) / 1e6; origLng = std::atof(PQgetvalue(ar,0,1)) / 1e6;
+          mpu = std::atof(PQgetvalue(ar,0,2)); northSign = std::atoi(PQgetvalue(ar,0,3));
+        }
+        PQclear(ar);
+      }
+      const double mPerLat = 111320.0, mPerLng = 111320.0 * std::cos(origLat * 3.141592653589793 / 180.0);
+      if (hasLatLng) {
+        xm = static_cast<int64_t>(std::llround(((lng - origLng) * mPerLng / mpu) * 1000.0));
+        zm = static_cast<int64_t>(std::llround((northSign * (lat - origLat) * mPerLat / mpu) * 1000.0));
+      } else {
+        lat = origLat + (northSign * (xm ? 1.0 : 1.0) * (zm / 1000.0) * mpu) / mPerLat;
+        lng = origLng + ((xm / 1000.0) * mpu) / mPerLng;
+      }
+      if (PGresult* res = meta->Query(
+          "SELECT id,region_code,country_code,subdivision_code,prefix,region_name,display_name,priority FROM world_regions "
+          "WHERE map_id=$1 AND deleted_at IS NULL AND prefix<>'SKY' AND ("
+          "(shape='rect' AND $2::bigint BETWEEN min_x_mm AND max_x_mm AND $3::bigint BETWEEN min_z_mm AND max_z_mm) OR "
+          "(shape='circle' AND (($2::double precision-center_x_mm)*($2::double precision-center_x_mm)+($3::double precision-center_z_mm)*($3::double precision-center_z_mm))<=(radius_mm::double precision*radius_mm::double precision))) "
+          "ORDER BY priority DESC, id ASC LIMIT 1",
+          {std::to_string(mid), std::to_string(xm), std::to_string(zm)})) {
+        if (PQntuples(res) > 0) {
+          regionJson = "{\"id\":" + std::string(PQgetvalue(res,0,0)) + ",\"region_code\":\"" + FlatJson::Escape(PQgetvalue(res,0,1)) +
+                       "\",\"country_code\":\"" + FlatJson::Escape(PQgetvalue(res,0,2)) + "\",\"subdivision_code\":\"" + FlatJson::Escape(PQgetvalue(res,0,3)) +
+                       "\",\"prefix\":\"" + FlatJson::Escape(PQgetvalue(res,0,4)) + "\",\"region_name\":\"" + FlatJson::Escape(PQgetvalue(res,0,5)) +
+                       "\",\"display_name\":\"" + FlatJson::Escape(PQgetvalue(res,0,6)) + "\",\"priority\":" + PQgetvalue(res,0,7) + "}";
+        }
+        PQclear(res);
+      }
+    }
+    char buf[192];
+    std::snprintf(buf, sizeof(buf), "{\"map_id\":%" PRId64 ",\"x_mm\":%" PRId64 ",\"z_mm\":%" PRId64 ",\"lat\":%.6f,\"lng\":%.6f,\"region\":", mid, xm, zm, lat, lng);
+    HttpReply(fd, 200, kJsonCT, std::string(buf) + regionJson + "}");
+  }, Policy::ReadPull);
   // GET /api/script-zones 天空/程序化脚本区域映射拉取（上限200，只下发脚本映射不下发模型）
   pull("/api/script-zones",
        "SELECT id,zone_key,zone_type,min_x_mm,max_x_mm,min_y_mm,max_y_mm,min_z_mm,max_z_mm,"
