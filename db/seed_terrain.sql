@@ -1,8 +1,8 @@
 -- 地形与水域参数区种子（map_id=0，formula_ver=1，全程整数毫米；幂等 upsert 可重复执行）
--- 陆地三阶起伏（西郊丘/中城台地/港湾低地）+ 四处水域（均满足 water_surface_mm - water_bed_mm >= 2000）
+-- 陆地三阶起伏（西郊丘移至城外西郊避免遮挡西区住宅/中城台地/港湾低地）+ 四处水域（均满足 water_surface_mm - water_bed_mm >= 2000）
 INSERT INTO terrain_zones(id,zone_type,min_x_mm,max_x_mm,min_z_mm,max_z_mm,
   base_y_mm,peak_y_mm,blend_mm,water_surface_mm,water_bed_mm,priority,params) VALUES
-(1,'hill',   -520000,-210000,-370000, 370000, 4000,18000,24000,NULL,NULL,10,'{"name":"west_hill"}'),
+(1,'hill',   -700000,-540000,-335000, 335000, 4000,18000,24000,NULL,NULL,10,'{"name":"west_hill"}'),
 (2,'terrace',-210000, 133000,-370000, 370000, 2000, 6000,16000,NULL,NULL,20,'{"name":"midtown_terrace"}'),
 (3,'lowland', 133000, 520000,-370000, 370000,    0, 1500,12000,NULL,NULL,15,'{"name":"harbor_lowland"}'),
 (4,'river',   133000, 155000,-370000, 370000,-3500,-3500, 2000,   0,-3500,80,'{"name":"canal_river"}'),
