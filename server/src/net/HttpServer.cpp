@@ -336,7 +336,7 @@ void HttpServer::HandleConn(int fd) {
         if (r.path == "/" || r.path == "/index.html" || r.path == "/home" || r.path == "/home.html") { rel = "/pages/index.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path == "/game" || r.path == "/game.html") { rel = "/pages/game.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path == "/map" || r.path == "/map.html") { rel = "/pages/map.html"; ct = "text/html; charset=utf-8"; }
-        else if (r.path == "/characters" || r.path == "/characters.html") { rel = "/pages/characters.html"; ct = "text/html; charset=utf-8"; }
+        else if (r.path == "/characters" || r.path == "/characters.html" || r.path == "/models" || r.path == "/models.html") { rel = "/pages/characters.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path == "/actions" || r.path == "/actions.html") { rel = "/pages/actions.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path == "/unlock" || r.path == "/unlock.html") { rel = "/pages/unlock.html"; ct = "text/html; charset=utf-8"; }
         else if (r.path.starts_with("/models/jsd/") && r.path.ends_with(".jsd")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }
@@ -344,6 +344,7 @@ void HttpServer::HandleConn(int fd) {
         else if (r.path.starts_with("/sky/") && r.path.ends_with(".css")) { rel = r.path; ct = "text/css; charset=utf-8"; }
         else if (r.path.starts_with("/shared/") && r.path.ends_with(".js")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }
         else if (r.path.starts_with("/zones/") && r.path.ends_with(".js")) { rel = r.path; ct = "application/javascript; charset=utf-8"; }
+        else if (r.path.starts_with("/textures/")) { rel = r.path; ct = r.path.ends_with(".png") ? "image/png" : r.path.ends_with(".webp") ? "image/webp" : r.path.ends_with(".jpg") ? "image/jpeg" : r.path.ends_with(".ktx2") ? "image/ktx2" : nullptr; }
         if (ct) {
             std::string body = ReadFile(staticDir_ + rel);
             if (body.empty()) HttpReply(fd, 404, "text/plain", "not found");
