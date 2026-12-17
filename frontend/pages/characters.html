@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>角色模型 · FDSGAME</title>
+<title>模型浏览与选型库 · FDSGAME</title>
 <style>
 :root{
   --bg:#0c0e12;--surface:#151820;--surface-2:#1b202b;
@@ -44,17 +44,23 @@ main{max-width:1160px;margin:auto;padding:18px 20px 44px}
 .act:not(:disabled):hover{border-color:var(--border-hover);color:#fff}
 .act.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .act:disabled{opacity:.38;cursor:not-allowed}
+.pick-bar{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
+.pick-bar select,.pick-bar input{background:#0e121a;color:#f3f5f8;border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:6px 8px;font-size:12px}
+.pick-bar .save-btn{background:#10b981;color:#052e16;border:none;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer}
+.saved-strip{max-width:1160px;margin:12px auto 0;padding:10px 20px;font-size:12px;color:var(--text-sub);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.saved-chip{background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);color:#a7f3d0;padding:4px 10px;border-radius:999px;font-size:11px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
 <header>
   <div>
-    <h1>角色模型</h1>
+    <h1>模型浏览与选型库</h1>
     <div class="sub" id="status">正在连接后端模型库…</div>
   </div>
-  <div class="nav-links"><a href="/home">首页</a><a href="/unlock">模型解锁</a><a href="/actions">动作库</a><a href="/">返回游戏</a></div>
+  <div class="nav-links"><a href="/home">首页</a><a href="/map">世界地图</a><a href="/unlock">模型解锁</a><a href="/actions">动作库</a><a href="/game">进入游戏</a></div>
 </header>
 <nav class="tabs" id="tabs"></nav>
+<div class="saved-strip" id="savedStrip"></div>
 <main><div class="grid" id="grid"></div></main>
 <div class="modal" id="modal">
   <div class="modal-box">
@@ -62,6 +68,7 @@ main{max-width:1160px;margin:auto;padding:18px 20px 44px}
     <div class="view modal-view" id="modalView"><div class="loading">模型加载中…</div></div>
     <div class="rows" id="modalSub" style="margin-top:10px"></div>
     <div class="modal-actions" id="modalActions"></div>
+    <div class="pick-bar" id="pickBar" style="display:none"></div>
   </div>
 </div>
 <script type="module">
@@ -77,7 +84,9 @@ import {
   bindAnimationsFromManifest,
 } from '/shared/world-core.js';
 
-const TYPE = { player:'玩家', npc:'NPC', hostile_zombie_fast:'敌对·快丧尸', hostile_zombie_slow:'敌对·慢丧尸', hostile_zombie_ability:'敌对·能力丧尸', animal:'动物', plant:'植物' };
+const TYPE = { jsd_terrain:'地形草地(.jsd)', jsd_scene:'场景模型(.jsd)', player:'玩家', npc:'NPC', hostile_zombie_fast:'敌对·快丧尸', hostile_zombie_slow:'敌对·慢丧尸', hostile_zombie_ability:'敌对·能力丧尸', animal:'动物', plant:'植物' };
+let grassModPromise = null;
+const loadGrassMod = () => grassModPromise || (grassModPromise = import('/models/jsd/grass_macro_north.jsd'));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -159,6 +168,35 @@ function makeViewer(el, m, { withActions = false } = {}) {
 
   (async () => {
     try {
+      const isJsdGrass = m.code === 'terrain_grassland_north';
+      const isJsdProp = m.sub_type === 'jsd_scene' || m.model_format === 'jsd';
+      if (isJsdGrass) {
+        const gm = await loadGrassMod();
+        const gInst = gm.createGrasslandGround(THREE, { mode: 'preview', style: m.style_variant || 'camp_lush', season: m.season || 'summer' });
+        holder.add(gInst.group);
+        cam.fov = 40; cam.position.set(16, 13, 18); cam.lookAt(0, 0.5, 0); cam.updateProjectionMatrix();
+        v.grassCtrl = gInst; v.grassMod = gm; v.cam = cam;
+        el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
+      }
+      if (isJsdProp && !m.model_asset) {
+        const grp = new THREE.Group();
+        if (m.code.includes('tree')) {
+          const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 2.4, 7), new THREE.MeshStandardMaterial({ color: 0x6b4b32, roughness: 0.9 }));
+          tr.position.y = 1.2;
+          const cr = new THREE.Mesh(m.code.includes('oak') ? new THREE.DodecahedronGeometry(1.7, 1) : new THREE.ConeGeometry(1.65, 4.4, 7), new THREE.MeshStandardMaterial({ color: m.code.includes('oak') ? 0x3b7d3c : 0x2a6639, roughness: 0.85 }));
+          cr.position.y = m.code.includes('oak') ? 3.2 : 3.9;
+          grp.add(tr, cr);
+        } else if (m.code.includes('rock')) {
+          const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), new THREE.MeshStandardMaterial({ color: 0x7d8288, roughness: 0.92 }));
+          rk.scale.set(1.2, 0.8, 1.0); rk.position.y = 0.7; grp.add(rk);
+        } else {
+          const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 1.8), new THREE.MeshStandardMaterial({ color: 0x3b8f8c, roughness: 0.6 })); b1.position.y = 0.8;
+          const b2 = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.16, 1.9), new THREE.MeshStandardMaterial({ color: 0xb8bec4, roughness: 0.85 })); b2.position.y = 1.65;
+          grp.add(b1, b2);
+        }
+        holder.add(grp); cam.position.set(4.2, 3.2, 5.2); cam.lookAt(0, 1.5, 0);
+        el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
+      }
       const asset = m.model_asset || m.resource_manifest?.glb || '';
       const isMecha = String(asset).startsWith('script:');
       let obj, nativeClips = [];
@@ -239,10 +277,62 @@ function openModal(m) {
   const mv = document.getElementById('modalView');
   mv.innerHTML = '<div class="loading">大图模型与动作加载中…</div>';
   const actBox = document.getElementById('modalActions');
-  actBox.innerHTML = '';
+  const pickBar = document.getElementById('pickBar');
+  actBox.innerHTML = ''; pickBar.style.display = 'none';
   modalViewer = makeViewer(mv, m, { withActions: true });
+  let curStyle = m.style_variant || 'camp_lush', curSeason = 'summer', closeView = false;
+  const renderPickBar = () => {
+    pickBar.style.display = 'flex';
+    const regOpts = (window.__regionsCache || [{ region_code: 'GRS076179', display_name: '北郊大草地' }, { region_code: 'HIL255734', display_name: '北郊翠岭' }, { region_code: 'CTY068027', display_name: '横滨城区' }])
+      .map(r => `<option value="${r.region_code}"${r.region_code === 'GRS076179' ? ' selected' : ''}>${r.region_code} ${r.display_name}</option>`).join('');
+    pickBar.innerHTML = `<span><b>选用入库</b></span><label>区域 <select id="pkReg">${regOpts}</select></label>` +
+      `<label>X(m) <input id="pkX" type="number" value="-80" style="width:72px"></label>` +
+      `<label>Z(m) <input id="pkZ" type="number" value="-378" style="width:72px"></label>` +
+      `<button class="save-btn" id="pkSave">保存到场景 (入库)</button><span id="pkMsg" style="color:#a7f3d0"></span>`;
+    document.getElementById('pkSave').onclick = async () => {
+      const region_code = document.getElementById('pkReg').value;
+      const px = Math.round(Number(document.getElementById('pkX').value || -80) * 1000);
+      const pz = Math.round(Number(document.getElementById('pkZ').value || -378) * 1000);
+      const body = {
+        placement_key: m.code === 'terrain_grassland_north' ? 'scene_grass_macro_main' : (`plc_${m.code}_${Date.now()}`),
+        region_code, model_table: m.model_table || 'vehicle_object_models', model_code: m.code,
+        style_variant: curStyle, season_override: curSeason, pos_x_mm: px, pos_y_mm: 0, pos_z_mm: pz
+      };
+      const msg = document.getElementById('pkMsg');
+      msg.textContent = '保存中…';
+      try {
+        const res = await fetch(`${resolveApiBase()}/api/scene/placements`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const jd = await res.json();
+        if (res.ok && jd.ok) { msg.textContent = `已入库 (rev ${jd.rev} · ${region_code} · ${curStyle})`; await window.__refreshSavedPlacements(); }
+        else msg.textContent = '失败：' + (jd.error || res.status);
+      } catch (err) { msg.textContent = '网络错误：' + err.message; }
+    };
+  };
+  mv.addEventListener('jsd-ready', () => {
+    actBox.innerHTML = '';
+    if (modalViewer.grassCtrl && modalViewer.grassMod) {
+      modalViewer.grassMod.model.style_variants.forEach(sv => {
+        const b = document.createElement('button'); b.className = 'act' + (sv.id === curStyle ? ' active' : '');
+        b.textContent = '风格: ' + sv.name;
+        b.onclick = () => { curStyle = sv.id; modalViewer.grassCtrl.applyStyleAndSeason(curStyle, curSeason); actBox.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('active', x === b)); };
+        b.dataset.st = sv.id; actBox.appendChild(b);
+      });
+      Object.entries(modalViewer.grassMod.model.seasons).forEach(([sk, sv]) => {
+        const b = document.createElement('button'); b.className = 'act' + (sk === curSeason ? ' active' : '');
+        b.textContent = '季节: ' + sv.label;
+        b.onclick = () => { curSeason = sk; modalViewer.grassCtrl.applyStyleAndSeason(null, curSeason); actBox.querySelectorAll('[data-sn]').forEach(x => x.classList.toggle('active', x === b)); };
+        b.dataset.sn = sk; actBox.appendChild(b);
+      });
+      const camBtn = document.createElement('button'); camBtn.className = 'act'; camBtn.textContent = '视角: 远景/特写切换';
+      camBtn.onclick = () => { closeView = !closeView; modalViewer.cam.position.set(closeView ? 5.5 : 16, closeView ? 3.2 : 13, closeView ? 6.5 : 18); modalViewer.cam.lookAt(0, closeView ? 0.3 : 0.5, 0); };
+      actBox.appendChild(camBtn);
+    }
+    renderPickBar();
+  }, { once: true });
   mv.addEventListener('anims-ready', () => {
-    const isMecha = String(m.model_asset || '').startsWith('script:');
+    const isJsdGrass = m.code === 'terrain_grassland_north';
+  const isJsdProp = m.sub_type === 'jsd_scene' || m.model_format === 'jsd';
+  const isMecha = String(m.model_asset || '').startsWith('script:');
     actBox.innerHTML = '';
     CANONICAL_28_STATES.forEach(st => {
       const ok = isMecha || modalViewer.resolved.has(st.state);
@@ -260,7 +350,7 @@ function openModal(m) {
   }, { once: true });
 }
 
-let allItems = [], curTab = 'player';
+let allItems = [], curTab = 'jsd_terrain';
 function renderGrid() {
   for (const v of viewers) { if (v !== modalViewer) { v.alive = false; v.renderer.dispose(); } }
   viewers.length = modalViewer ? 1 : 0;
@@ -282,13 +372,40 @@ function renderGrid() {
 
 try {
   const base = resolveApiBase();
-  const [cr, mr] = await Promise.all([
+  const [cr, mr, rr, pr] = await Promise.all([
     fetch(`${base}/api/characters`, { cache: 'no-cache' }),
-    fetch(`${base}/api/models?category=living`, { cache: 'no-cache' }).catch(() => null),
+    fetch(`${base}/api/models?category=all`, { cache: 'no-cache' }).catch(() => null),
+    fetch(`${base}/api/regions?map_id=0`, { cache: 'no-cache' }).catch(() => null),
+    fetch(`${base}/api/scene/placements`, { cache: 'no-cache' }).catch(() => null),
   ]);
+  if (rr && rr.ok) { const rj = await rr.json(); window.__regionsCache = rj.regions || []; }
+  window.__refreshSavedPlacements = async () => {
+    try {
+      const r2 = await fetch(`${base}/api/scene/placements`, { cache: 'no-cache' });
+      if (!r2.ok) return;
+      const d2 = await r2.json(); const regs = d2.regions || {}; const list = d2.placements || [];
+      document.getElementById('savedStrip').innerHTML = `<b>已入库场景选型 (${list.length})：</b>` + list.slice(0, 8).map(p => {
+        const rg = regs[String(p.region_id)]; const rc = rg ? (rg.code || rg.region_code) : (p.region_code || ('R' + p.region_id));
+        const px = Number.isFinite(p.pos_x_mm) ? p.pos_x_mm/1000 : Number(p.pos_x||0);
+        const pz = Number.isFinite(p.pos_z_mm) ? p.pos_z_mm/1000 : Number(p.pos_z||0);
+        return `<span class="saved-chip">${esc(p.model_code)} · ${esc(p.style_variant)} @ ${esc(rc)} (${px.toFixed(0)},${pz.toFixed(0)})</span>`;
+      }).join('');
+    } catch (_e) {}
+  };
+  if (pr && pr.ok) await window.__refreshSavedPlacements();
   const cd = await cr.json();
   const players = (cd.characters || []).map(c => ({ ...c, sub_type: 'player' }));
-  allItems = [...players];
+  allItems = [
+    { code: 'terrain_grassland_north', name: '北郊大草地(5.6倍城市RGB分层)', sub_type: 'jsd_terrain', model_format: 'jsd', model_table: 'vehicle_object_models', style_variant: 'camp_lush', height_m: 0.5, hp_max: 1000000, model_asset: '/models/jsd/grass_macro_north.jsd' },
+    { code: 'terrain_grassland_north', name: '原生野草平原(未定型变体)', sub_type: 'jsd_terrain', model_format: 'jsd', model_table: 'vehicle_object_models', style_variant: 'meadow_wild', height_m: 0.5, hp_max: 1000000, model_asset: '/models/jsd/grass_macro_north.jsd' },
+    { code: 'terrain_grassland_north', name: '石径砖缝草庭院(未定型变体)', sub_type: 'jsd_terrain', model_format: 'jsd', model_table: 'vehicle_object_models', style_variant: 'stone_trail', height_m: 0.5, hp_max: 1000000, model_asset: '/models/jsd/grass_macro_north.jsd' },
+    { code: 'terrain_grassland_north', name: '金秋牧草高地(未定型变体)', sub_type: 'jsd_terrain', model_format: 'jsd', model_table: 'vehicle_object_models', style_variant: 'autumn_gold', height_m: 0.5, hp_max: 1000000, model_asset: '/models/jsd/grass_macro_north.jsd' },
+    { code: 'plant_tree_pine_hill', name: '北郊山松 (.jsd)', sub_type: 'jsd_scene', model_format: 'jsd', model_table: 'living_models', height_m: 7.2, hp_max: 300, model_asset: '' },
+    { code: 'plant_tree_oak_hill', name: '北郊山栎 (.jsd)', sub_type: 'jsd_scene', model_format: 'jsd', model_table: 'living_models', height_m: 6.4, hp_max: 300, model_asset: '' },
+    { code: 'prop_rock_granite_hill', name: '北郊花岗巨岩 (.jsd)', sub_type: 'jsd_scene', model_format: 'jsd', model_table: 'vehicle_object_models', height_m: 1.65, hp_max: 500, model_asset: '' },
+    { code: 'bld_demo_waterfront_2f', name: '滨水两层可拆除样板楼 (148模块)', sub_type: 'jsd_scene', model_format: 'jsd', model_table: 'building_models', height_m: 7.2, hp_max: 10000, model_asset: '' },
+    ...players
+  ];
   if (mr && mr.ok) {
     const md = await mr.json();
     const seen = new Set(players.map(p => p.code));
@@ -300,7 +417,7 @@ try {
   }
   const counts = {};
   allItems.forEach(x => { counts[x.sub_type] = (counts[x.sub_type] || 0) + 1; });
-  const tabList = [['player', '玩家'], ...Object.keys(counts).filter(k => k !== 'player').map(k => [k, TYPE[k] || k]), ['all', '全部']];
+  const tabList = [['jsd_terrain', '地形草地(.jsd)'], ['jsd_scene', '场景模型(.jsd)'], ['player', '玩家'], ...Object.keys(counts).filter(k => !['jsd_terrain','jsd_scene','player'].includes(k)).map(k => [k, TYPE[k] || k]), ['all', '全部']];
   document.getElementById('tabs').innerHTML = tabList.map(([k, l]) =>
     `<button class="tab${k === curTab ? ' active' : ''}" data-k="${k}">${l} (${k === 'all' ? allItems.length : (counts[k] || 0)})</button>`
   ).join('');
