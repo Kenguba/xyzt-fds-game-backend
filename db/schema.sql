@@ -264,10 +264,13 @@ CREATE TABLE IF NOT EXISTS buildings (
     aabb_max_x_mm   BIGINT NOT NULL, aabb_max_y_mm BIGINT NOT NULL, aabb_max_z_mm BIGINT NOT NULL,
     parts_blob      BYTEA NOT NULL DEFAULT ''::bytea,
     updated_tick    BIGINT NOT NULL DEFAULT 0,
+    model_code      TEXT NOT NULL DEFAULT '',
+    region_id       INTEGER NOT NULL DEFAULT 0,
     deleted_at      TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_buildings_owner ON buildings (owner_uid) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_buildings_map_active ON buildings (map_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_buildings_region ON buildings (map_id, region_id) WHERE deleted_at IS NULL;
 
 -- Batch 3A 复用型模型模板（归 DbRole::Meta，仅 template_id > 0 共享资产使用；template_id=0 自定义建筑直接复用 buildings.parts_blob）
 CREATE TABLE IF NOT EXISTS model_templates (
@@ -466,12 +469,18 @@ END$$;
 CREATE TABLE IF NOT EXISTS terrain_zones (
  id BIGINT PRIMARY KEY, map_id INTEGER NOT NULL DEFAULT 0,
  formula_ver SMALLINT NOT NULL DEFAULT 1 CHECK(formula_ver>=1),
- zone_type TEXT NOT NULL CHECK(zone_type IN ('land','hill','terrace','lowland','river','sea','harbor','pool','lake','breakwater')),
+ zone_type TEXT NOT NULL CHECK(zone_type IN ('land','hill','terrace','lowland','river','sea','harbor','pool','lake','breakwater','camp','grassland')),
  min_x_mm BIGINT NOT NULL, max_x_mm BIGINT NOT NULL, min_z_mm BIGINT NOT NULL, max_z_mm BIGINT NOT NULL,
  base_y_mm BIGINT NOT NULL DEFAULT 0, peak_y_mm BIGINT NOT NULL DEFAULT 0,
  blend_mm INTEGER NOT NULL DEFAULT 0 CHECK(blend_mm>=0),
  water_surface_mm BIGINT, water_bed_mm BIGINT, priority SMALLINT NOT NULL DEFAULT 0,
  params JSONB NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(params)='object' AND octet_length(params::text)<=4096),
+ surface_mode TEXT NOT NULL DEFAULT 'solid',
+ recipe_ver SMALLINT NOT NULL DEFAULT 1,
+ layout_seed INTEGER NOT NULL DEFAULT 0,
+ surface_flags INTEGER NOT NULL DEFAULT 0,
+ splat_asset_id BIGINT,
+ region_id INTEGER NOT NULL DEFAULT 0,
  deleted_at TIMESTAMPTZ, CHECK(max_x_mm>min_x_mm AND max_z_mm>min_z_mm),
  CHECK(zone_type NOT IN ('river','sea','harbor','pool','lake')
   OR (water_surface_mm IS NOT NULL AND water_bed_mm IS NOT NULL AND water_surface_mm-water_bed_mm>=2000))
@@ -500,6 +509,12 @@ CREATE TABLE IF NOT EXISTS script_zones (
  unload_min_y_mm BIGINT NOT NULL DEFAULT -1000000,
  priority SMALLINT NOT NULL DEFAULT 0,
  params JSONB NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(params)='object' AND octet_length(params::text)<=4096),
+ surface_mode TEXT NOT NULL DEFAULT 'solid',
+ recipe_ver SMALLINT NOT NULL DEFAULT 1,
+ layout_seed INTEGER NOT NULL DEFAULT 0,
+ surface_flags INTEGER NOT NULL DEFAULT 0,
+ splat_asset_id BIGINT,
+ region_id INTEGER NOT NULL DEFAULT 0,
  deleted_at TIMESTAMPTZ,
  CHECK(max_x_mm>min_x_mm AND max_y_mm>min_y_mm AND max_z_mm>min_z_mm),
  CHECK(center_x_mm BETWEEN min_x_mm AND max_x_mm AND center_z_mm BETWEEN min_z_mm AND max_z_mm)
@@ -530,7 +545,7 @@ CREATE TABLE IF NOT EXISTS character_models (
 
 -- 玩家角色状态持久化表（按账号存当前选角、坐标、朝向、血量、成长与外观，不破坏既有 saves）
 CREATE TABLE IF NOT EXISTS player_characters (
- account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+ account_id BIGINT PRIMARY KEY, -- 零跨库硬外键（DbRole::Meta 与 DbRole::Account 解耦）
  character_code TEXT NOT NULL DEFAULT 'soldier' REFERENCES character_models(code),
  pos_x DOUBLE PRECISION NOT NULL DEFAULT -20.0,
  pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
@@ -576,6 +591,12 @@ CREATE TABLE IF NOT EXISTS living_models (
   time_seed BIGINT NOT NULL DEFAULT 0,
   change_formula TEXT NOT NULL DEFAULT 'none',
   change_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_format TEXT NOT NULL DEFAULT 'glb' CHECK (model_format IN ('glb','jsd')),
+  jsd_path TEXT NOT NULL DEFAULT '',
+  builder_id TEXT NOT NULL DEFAULT '',
+  spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_version TEXT NOT NULL DEFAULT '1.0.0',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -593,6 +614,12 @@ CREATE TABLE IF NOT EXISTS building_models (
   time_seed BIGINT NOT NULL DEFAULT 0,
   change_formula TEXT NOT NULL DEFAULT 'none',
   change_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_format TEXT NOT NULL DEFAULT 'glb' CHECK (model_format IN ('glb','jsd')),
+  jsd_path TEXT NOT NULL DEFAULT '',
+  builder_id TEXT NOT NULL DEFAULT '',
+  spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_version TEXT NOT NULL DEFAULT '1.0.0',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -609,6 +636,12 @@ CREATE TABLE IF NOT EXISTS vehicle_object_models (
   time_seed BIGINT NOT NULL DEFAULT 0,
   change_formula TEXT NOT NULL DEFAULT 'none',
   change_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_format TEXT NOT NULL DEFAULT 'glb' CHECK (model_format IN ('glb','jsd')),
+  jsd_path TEXT NOT NULL DEFAULT '',
+  builder_id TEXT NOT NULL DEFAULT '',
+  spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+  model_version TEXT NOT NULL DEFAULT '1.0.0',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -643,6 +676,7 @@ CREATE TABLE IF NOT EXISTS model_instances (
   model_table TEXT NOT NULL CHECK (model_table IN ('living_models','building_models','vehicle_object_models')),
   model_code TEXT NOT NULL CHECK (model_code ~ '^[a-z0-9_]{1,64}$'),
   zone_key TEXT NOT NULL DEFAULT 'yokohama_core',
+  region_id INTEGER NOT NULL DEFAULT 0,
   owner_uid BIGINT NOT NULL DEFAULT 0,
   pos_x DOUBLE PRECISION NOT NULL DEFAULT 0.0,
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
@@ -662,11 +696,20 @@ CREATE TABLE IF NOT EXISTS model_instances (
 );
 CREATE INDEX IF NOT EXISTS idx_model_instances_zone ON model_instances(zone_key, model_code);
 CREATE INDEX IF NOT EXISTS idx_model_instances_owner ON model_instances(owner_uid, model_code);
+CREATE INDEX IF NOT EXISTS idx_model_instances_region ON model_instances(region_id, model_code);
 
 CREATE TABLE IF NOT EXISTS model_events (
   id BIGSERIAL PRIMARY KEY,
   event_key TEXT NOT NULL UNIQUE CHECK (octet_length(event_key) BETWEEN 1 AND 128),
-  event_type TEXT NOT NULL CHECK (event_type IN ('damage','destroy','collapse','blast_fly','blast_hit','attack','repair')),
+  event_type TEXT NOT NULL CHECK (event_type IN ('damage','destroy','collapse','blast_fly','blast_hit','attack','repair','revert','reset')),
+  tick BIGINT NOT NULL DEFAULT 0,
+  actor_uid BIGINT NOT NULL DEFAULT 0,
+  building_id BIGINT NOT NULL DEFAULT 0,
+  model_code TEXT NOT NULL DEFAULT '',
+  tool_code TEXT NOT NULL DEFAULT '',
+  hit_x_mm BIGINT NOT NULL DEFAULT 0, hit_y_mm BIGINT NOT NULL DEFAULT 0, hit_z_mm BIGINT NOT NULL DEFAULT 0,
+  pre_rev BIGINT NOT NULL DEFAULT 0, post_rev BIGINT NOT NULL DEFAULT 0,
+  reverts_event_id BIGINT NOT NULL DEFAULT 0,
   actor_instance_id BIGINT NOT NULL DEFAULT 0,
   target_instance_id BIGINT NOT NULL DEFAULT 0,
   source_zone_key TEXT NOT NULL DEFAULT '',
@@ -678,6 +721,7 @@ CREATE TABLE IF NOT EXISTS model_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_model_events_target ON model_events(target_instance_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_model_events_tick_brin ON model_events USING BRIN (tick);
 
 CREATE TABLE IF NOT EXISTS model_ledger (
   id BIGSERIAL PRIMARY KEY,
@@ -691,6 +735,8 @@ CREATE TABLE IF NOT EXISTS model_ledger (
   dest_ref TEXT NOT NULL DEFAULT '',
   reason TEXT NOT NULL DEFAULT '',
   event_ref TEXT NOT NULL DEFAULT '',
+  tick BIGINT NOT NULL DEFAULT 0,
+  building_id BIGINT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_model_ledger_account ON model_ledger(account_id, created_at DESC);
@@ -773,3 +819,93 @@ CREATE TABLE IF NOT EXISTS account_character_unlocks (
   PRIMARY KEY (account_id, character_code)
 );
 CREATE INDEX IF NOT EXISTS idx_account_char_unlocks_uid ON account_character_unlocks (account_id);
+
+-- 世界地图层级与地理锚点（DbRole::Meta：World -> ISO 3166-1 Country -> ISO 3166-2 Subdivision -> 9位哈希区域编号）
+CREATE TABLE IF NOT EXISTS world_geo_anchors (
+  map_id INTEGER PRIMARY KEY,
+  anchor_name TEXT NOT NULL,
+  country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),
+  subdivision_code TEXT NOT NULL CHECK (subdivision_code ~ '^[A-Z]{2}-[A-Z0-9]{1,3}$'),
+  origin_lat_udeg INTEGER NOT NULL,
+  origin_lng_udeg INTEGER NOT NULL,
+  meters_per_unit REAL NOT NULL DEFAULT 1.0 CHECK (meters_per_unit > 0),
+  north_sign SMALLINT NOT NULL DEFAULT -1 CHECK (north_sign IN (-1, 1)),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS world_regions (
+  id SERIAL PRIMARY KEY,
+  map_id INTEGER NOT NULL DEFAULT 0,
+  region_code CHAR(9) NOT NULL UNIQUE CHECK (region_code ~ '^(CTY|TWN|RUR|SUB|GRS|CAM|HIL|MTN|FOR|HAR|RIV|LAK|ISL|SKY|DES|SNO)[0-9]{6}$'),
+  parent_region_id INTEGER REFERENCES world_regions(id) ON DELETE RESTRICT,
+  country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),
+  subdivision_code TEXT NOT NULL CHECK (subdivision_code ~ '^[A-Z]{2}-[A-Z0-9]{1,3}$'),
+  prefix CHAR(3) NOT NULL,
+  region_name TEXT NOT NULL CHECK (region_name ~ '^[a-z0-9._-]{1,64}$'),
+  display_name TEXT NOT NULL,
+  shape TEXT NOT NULL CHECK (shape IN ('rect','circle','poly')),
+  center_x_mm BIGINT NOT NULL DEFAULT 0,
+  center_z_mm BIGINT NOT NULL DEFAULT 0,
+  width_mm BIGINT NOT NULL DEFAULT 0,
+  depth_mm BIGINT NOT NULL DEFAULT 0,
+  radius_mm BIGINT NOT NULL DEFAULT 0,
+  peak_y_mm BIGINT NOT NULL DEFAULT 0,
+  min_x_mm BIGINT NOT NULL DEFAULT 0,
+  max_x_mm BIGINT NOT NULL DEFAULT 0,
+  min_z_mm BIGINT NOT NULL DEFAULT 0,
+  max_z_mm BIGINT NOT NULL DEFAULT 0,
+  center_lat_udeg INTEGER NOT NULL DEFAULT 0,
+  center_lng_udeg INTEGER NOT NULL DEFAULT 0,
+  min_lat_udeg INTEGER NOT NULL DEFAULT 0,
+  max_lat_udeg INTEGER NOT NULL DEFAULT 0,
+  min_lng_udeg INTEGER NOT NULL DEFAULT 0,
+  max_lng_udeg INTEGER NOT NULL DEFAULT 0,
+  canonical_input TEXT NOT NULL,
+  hash_hex CHAR(64) NOT NULL,
+  hash_salt SMALLINT NOT NULL DEFAULT 0,
+  geometry_version INTEGER NOT NULL DEFAULT 1,
+  priority SMALLINT NOT NULL DEFAULT 10,
+  params JSONB NOT NULL DEFAULT '{}'::jsonb,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_world_regions_hierarchy ON world_regions(map_id, country_code, subdivision_code, priority DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_world_regions_parent ON world_regions(parent_region_id) WHERE deleted_at IS NULL;
+
+-- 场景模型选型与摆放持久化表（DbRole::Meta：记录选中的模型/未定型风格变体/区域/坐标，刷新不丢）
+CREATE TABLE IF NOT EXISTS scene_model_placements (
+  id BIGSERIAL PRIMARY KEY,
+  placement_key TEXT NOT NULL UNIQUE CHECK (octet_length(placement_key) BETWEEN 1 AND 128),
+  map_id INTEGER NOT NULL DEFAULT 0,
+  region_id INTEGER NOT NULL DEFAULT 0,
+  model_table TEXT NOT NULL DEFAULT 'vehicle_object_models',
+  model_code TEXT NOT NULL CHECK (model_code ~ '^[a-z0-9_]{1,64}$'),
+  style_variant TEXT NOT NULL DEFAULT 'default',
+  season_override TEXT NOT NULL DEFAULT '',
+  pos_x_mm BIGINT NOT NULL DEFAULT 0,
+  pos_y_mm BIGINT NOT NULL DEFAULT 0,
+  pos_z_mm BIGINT NOT NULL DEFAULT 0,
+  yaw_mdeg INTEGER NOT NULL DEFAULT 0 CHECK (yaw_mdeg >= 0 AND yaw_mdeg < 360000),
+  scale_permille INTEGER NOT NULL DEFAULT 1000 CHECK (scale_permille BETWEEN 50 AND 20000),
+  params_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by_uid BIGINT NOT NULL DEFAULT 0,
+  rev BIGINT NOT NULL DEFAULT 1,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_scene_placements_map_region ON scene_model_placements(map_id, region_id) WHERE deleted_at IS NULL;
+
+-- 建筑损毁稀疏快照表（DbRole::Meta：未受损建筑零行，带 rev CAS 防并发覆盖）
+CREATE TABLE IF NOT EXISTS building_damage_snapshots (
+  building_id BIGINT PRIMARY KEY,
+  map_id INTEGER NOT NULL DEFAULT 0,
+  rev BIGINT NOT NULL DEFAULT 1,
+  destroyed_mask BYTEA NOT NULL DEFAULT ''::bytea,
+  hp_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+  stage TEXT NOT NULL DEFAULT 'intact' CHECK (stage IN ('intact','cracked','partial','ruins')),
+  intact_pct SMALLINT NOT NULL DEFAULT 100 CHECK (intact_pct BETWEEN 0 AND 100),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_building_damage_map ON building_damage_snapshots(map_id, updated_at DESC);
