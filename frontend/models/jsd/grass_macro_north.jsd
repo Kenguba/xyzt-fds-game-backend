@@ -1,0 +1,492 @@
+// grass_macro_north.jsd — 北郊大草地(5.6倍城市面积, r=1050m, 346万㎡) RGB四层混合地面 + 3D草片 + 接触阴影AO
+// 前后端同源 .jsd 代码模型：/characters 模型独立预览与 /game 实景完全共用同一套生成器与着色器
+export const model = {
+  code: 'terrain_grassland_north',
+  name: '北郊大草地(5.6倍城市RGB分层)',
+  type: 'jsd',
+  version: '1.0.0',
+  builder_id: 'grass_macro_north_builder',
+  space: {
+    origin: [-80, 0, -470],
+    radius_m: 1050,
+    area_m2: 3463606,
+    city_ratio: 5.56,
+    bbox_min: [-1130, -2, -1520],
+    bbox_max: [970, 26, 580],
+    anchor: [-80, 0, -470],
+    anchor_rule: 'center_ground',
+    up_axis: '+Y',
+    scale: [1, 1, 1],
+  },
+  style_variants: [
+    { id: 'camp_lush', name: '营地石路草地(参考视频)', grassTint: [0.46, 0.72, 0.25], dirtTint: [0.58, 0.45, 0.31], stoneTint: [0.76, 0.69, 0.58], roadBias: 0.34, flowerRatio: 0.22 },
+    { id: 'meadow_wild', name: '原生野草平原', grassTint: [0.36, 0.66, 0.22], dirtTint: [0.50, 0.39, 0.27], stoneTint: [0.68, 0.65, 0.60], roadBias: 0.14, flowerRatio: 0.30 },
+    { id: 'stone_trail', name: '石径砖缝草庭院', grassTint: [0.42, 0.68, 0.24], dirtTint: [0.56, 0.44, 0.32], stoneTint: [0.80, 0.73, 0.61], roadBias: 0.56, flowerRatio: 0.16 },
+    { id: 'autumn_gold', name: '金秋牧草高地', grassTint: [0.76, 0.60, 0.24], dirtTint: [0.54, 0.41, 0.28], stoneTint: [0.72, 0.68, 0.62], roadBias: 0.22, flowerRatio: 0.12 },
+  ],
+  seasons: {
+    spring: { label: '春', grassMul: [0.96, 1.08, 0.88] },
+    summer: { label: '夏', grassMul: [0.86, 1.00, 0.82] },
+    autumn: { label: '秋', grassMul: [1.32, 0.94, 0.56] },
+    winter: { label: '冬', grassMul: [0.88, 0.86, 0.74] },
+  },
+  params: {
+    region_code: 'GRS076179',
+    chunk_size_m: 128,
+    grass_cap_mobile: 1200,
+    grass_cap_desktop: 2400,
+    fade_start_m: 28,
+    fade_end_m: 55,
+  },
+  source: 'backend vehicle_object_models terrain_grassland_north (Round 20 .jsd)',
+};
+
+export function getStylePreset(id) {
+  return model.style_variants.find(v => v.id === id) || model.style_variants[0];
+}
+export function getSeasonPreset(id) {
+  return model.seasons[id] || model.seasons.summer;
+}
+
+// 确定性哈希噪声（零外部依赖，Worker 与主线程一致）
+function hash2(x, z, seed = 20261218) {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + Math.imul(seed | 0, 1442695041);
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z, seed = 20261218) {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash2(xi, zi, seed), b = hash2(xi + 1, zi, seed);
+  const c = hash2(xi, zi + 1, seed), d = hash2(xi + 1, zi + 1, seed);
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+}
+function fbm(x, z, seed = 20261218) {
+  return vnoise(x, z, seed) * 0.55 + vnoise(x * 2.13, z * 2.13, seed + 17) * 0.30 + vnoise(x * 4.7, z * 4.7, seed + 53) * 0.15;
+}
+
+// 生成 4 张程序化可平铺纹理（石板路R、草地G、砖缝草B、夯土底），单次缓存复用
+let _texCache = null;
+function buildLayerTextures(THREE) {
+  if (_texCache) return _texCache;
+  const mk = (drawFn, size = 256) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+    drawFn(ctx, size);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  // R: 风化暖灰石板路（含砖缝凹槽）
+  const stoneTex = mk((ctx, S) => {
+    ctx.fillStyle = '#4a4337';
+    ctx.fillRect(0, 0, S, S);
+    const rows = 8;
+    const rh = S / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = (r % 2) * -18;
+      let ci = 0;
+      while (x < S + 32) {
+        const w = 26 + ((r * 13 + ci * 29) % 24);
+        const shade = 178 + ((r * 19 + ci * 37) % 34) - 17;
+        const warm = 158 + ((r * 11 + ci * 23) % 28) - 14;
+        const cool = 132 + ((r * 7 + ci * 17) % 22) - 11;
+        ctx.fillStyle = `rgb(${shade},${warm},${cool})`;
+        ctx.fillRect(x + 2, r * rh + 2, w - 4, rh - 4);
+        ctx.strokeStyle = 'rgba(255,246,230,0.22)';
+        ctx.strokeRect(x + 3, r * rh + 3, w - 6, rh - 6);
+        x += w;
+        ci++;
+      }
+    }
+  });
+  // G: 多色阶自然草地底纹
+  const grassTex = mk((ctx, S) => {
+    ctx.fillStyle = '#5a8f34';
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2400; i++) {
+      const px = hash2(i, 1, 91) * S, py = hash2(i, 2, 91) * S;
+      const g = 118 + Math.floor(hash2(i, 3, 91) * 58);
+      const r = 68 + Math.floor(hash2(i, 4, 91) * 44);
+      const b = 32 + Math.floor(hash2(i, 5, 91) * 28);
+      ctx.fillStyle = `rgba(${r},${g},${b},0.48)`;
+      ctx.fillRect(px, py, 2 + hash2(i, 6, 91) * 4, 4 + hash2(i, 7, 91) * 6);
+    }
+  });
+  // Base: 暖褐夯土/沙土底
+  const dirtTex = mk((ctx, S) => {
+    ctx.fillStyle = '#8b6f4e';
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 1600; i++) {
+      const px = hash2(i, 11, 77) * S, py = hash2(i, 12, 77) * S;
+      const v = Math.floor(hash2(i, 13, 77) * 42) - 21;
+      ctx.fillStyle = `rgba(${138 + v},${109 + v},${76 + v},0.45)`;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.5 + hash2(i, 14, 77) * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+  _texCache = { stoneTex, grassTex, dirtTex };
+  return _texCache;
+}
+
+// 挖孔判定：城区核心、55 条道路、水域、建筑地基内不长草
+function computeHoleMask(wx, wz, exclusions) {
+  if (!exclusions) return 0;
+  // 1. 城市主核心（横滨城区矩形，边界做 18m 柔和羽化）
+  if (exclusions.cityRect) {
+    const c = exclusions.cityRect;
+    const dx = Math.max(c.minX - wx, 0, wx - c.maxX);
+    const dz = Math.max(c.minZ - wz, 0, wz - c.maxZ);
+    const dist = Math.hypot(dx, dz);
+    if (dist < 18) return Math.max(0, 1 - dist / 18);
+  }
+  // 2. 水域
+  if (exclusions.waters) {
+    for (let i = 0; i < exclusions.waters.length; i++) {
+      const w = exclusions.waters[i];
+      if (wx >= w.minX - 6 && wx <= w.maxX + 6 && wz >= w.minZ - 6 && wz <= w.maxZ + 6) return 1;
+    }
+  }
+  // 3. 道路线段（带半宽 + 3m 路肩）
+  if (exclusions.roads) {
+    for (let i = 0; i < exclusions.roads.length; i++) {
+      const rd = exclusions.roads[i];
+      const vx = rd.x2 - rd.x1, vz = rd.z2 - rd.z1;
+      const l2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, ((wx - rd.x1) * vx + (wz - rd.z1) * vz) / l2));
+      const d = Math.hypot(wx - (rd.x1 + vx * t), wz - (rd.z1 + vz * t));
+      if (d < rd.hw + 3.0) return Math.max(0, Math.min(1, (rd.hw + 3.0 - d) / 3.0));
+    }
+  }
+  return 0;
+}
+
+// 采样单点 RGB Splat 权重（R石路, G草地, B砖缝草, A有效度）
+export function sampleSplatWeights(wx, wz, { mode = 'world', style = 'camp_lush', seed = 20261218, exclusions = null, centerX = -80, centerZ = -470, radius = 1050 } = {}) {
+  const preset = getStylePreset(style);
+  if (mode === 'preview') {
+    // 36×36m 营地样板：中央环形篝火石台 + 十字石板路 + 边缘自然草斑 + 砖缝草
+    const d0 = Math.hypot(wx, wz);
+    const n1 = fbm(wx * 0.14 + 4.2, wz * 0.14 - 3.1, seed);
+    const n2 = fbm(wx * 0.42 - 1.7, wz * 0.42 + 2.8, seed + 31);
+    const onRing = Math.abs(d0 - 5.2) < 2.2;
+    const onCross = Math.abs(wx + Math.sin(wz * 0.18) * 1.6) < (2.8 + preset.roadBias * 3.5) ||
+                    Math.abs(wz + Math.cos(wx * 0.18) * 1.4) < (2.4 + preset.roadBias * 3.2);
+    let r = (onRing || onCross || d0 < 4.5) ? Math.max(0, Math.min(1, 0.85 - (n2 - 0.5) * 0.45)) : 0;
+    let g = r < 0.45 ? Math.max(0, Math.min(1, (n1 - 0.24) * 2.2)) : 0;
+    if (d0 > 8.5 && !onCross) g = Math.max(g, Math.min(1, (d0 - 8.5) / 6.0 * (0.6 + n1 * 0.5)));
+    let b = r > 0.25 ? Math.max(0, Math.min(1, (n2 - 0.48) * 2.6)) : 0;
+    // 归一化保留底土通道
+    const sum = r + g + b;
+    if (sum > 0.96) { const s = 0.96 / sum; r *= s; g *= s; b *= s; }
+    return [r, g, b, 1];
+  }
+  const distC = Math.hypot(wx - centerX, wz - centerZ);
+  if (distC > radius) return [0, 0, 0, 0];
+  const edgeFade = distC > radius - 45 ? Math.max(0, (radius - distC) / 45) : 1;
+  const hole = computeHoleMask(wx, wz, exclusions);
+  if (hole >= 0.99) return [0, 0, 0, 0];
+  const nMacro = fbm(wx * 0.012, wz * 0.012, seed);
+  const nMed = fbm(wx * 0.048, wz * 0.048, seed + 19);
+  const nFine = fbm(wx * 0.19, wz * 0.19, seed + 47);
+  // 城北缘 (-80, -378) 营地石板广场 + 通往北郊翠岭 (-80, -470) 的蜿蜒石径
+  const dCamp = Math.hypot(wx - (-80), wz - (-378));
+  const trailX = -80 + Math.sin((wz + 378) * 0.045) * 14;
+  const dTrail = Math.abs(wx - trailX);
+  const onTrail = wz <= -340 && wz >= -510 && dTrail < (3.4 + preset.roadBias * 4.5);
+  const onCamp = dCamp < 15.5;
+  let r = (onCamp || onTrail) ? Math.max(0, Math.min(1, 0.86 - (nFine - 0.45) * 0.45)) : 0;
+  let g = (1 - r * 0.9) * Math.max(0, Math.min(1, (nMacro * 0.65 + nMed * 0.35 - 0.16) * 1.95));
+  let b = r > 0.2 ? Math.max(0, Math.min(1, (nFine - 0.44) * 2.5)) : 0;
+  const sum = r + g + b;
+  if (sum > 0.96) { const s = 0.96 / sum; r *= s; g *= s; b *= s; }
+  return [r * (1 - hole), g * (1 - hole), b * (1 - hole), edgeFade * (1 - hole)];
+}
+
+// 构建单块 RGBA DataTexture Splat（支持 Worker 异步或同步生成）
+function buildSplatTexture(THREE, { minX, maxX, minZ, maxZ, res = 128, opts }) {
+  const data = new Uint8Array(res * res * 4);
+  for (let iz = 0; iz < res; iz++) {
+    const wz = minZ + (iz / (res - 1)) * (maxZ - minZ);
+    for (let ix = 0; ix < res; ix++) {
+      const wx = minX + (ix / (res - 1)) * (maxX - minX);
+      const [r, g, b, a] = sampleSplatWeights(wx, wz, opts);
+      const idx = (iz * res + ix) * 4;
+      data[idx] = Math.round(r * 255);
+      data[idx + 1] = Math.round(g * 255);
+      data[idx + 2] = Math.round(b * 255);
+      data[idx + 3] = Math.round(a * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, res, res, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return { tex, data, res };
+}
+
+// 4 层 RGB Splat PBR 材质（仅 G 通道受季节着色，石路/土底保持不变）
+function createSplatMaterial(THREE, splatTex, { style = 'camp_lush', season = 'summer', tileScale = 0.18 }) {
+  const { stoneTex, grassTex, dirtTex } = buildLayerTextures(THREE);
+  const preset = getStylePreset(style);
+  const sPreset = getSeasonPreset(season);
+  const uniforms = {
+    uSplat: { value: splatTex },
+    uStone: { value: stoneTex },
+    uGrass: { value: grassTex },
+    uDirt: { value: dirtTex },
+    uTileScale: { value: tileScale },
+    uGrassTint: { value: new THREE.Color(...preset.grassTint).multiply(new THREE.Color(...sPreset.grassMul)) },
+    uDirtTint: { value: new THREE.Color(...preset.dirtTint) },
+    uStoneTint: { value: new THREE.Color(...preset.stoneTint) },
+  };
+  const mat = new THREE.MeshStandardMaterial({
+    roughness: 0.90,
+    metalness: 0.02,
+    transparent: true,
+    alphaTest: 0.04,
+  });
+  mat.userData.splatUniforms = uniforms;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSplatUv;\nvarying vec3 vWorldPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplatUv = uv;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uSplat;
+uniform sampler2D uStone;
+uniform sampler2D uGrass;
+uniform sampler2D uDirt;
+uniform float uTileScale;
+uniform vec3 uGrassTint;
+uniform vec3 uDirtTint;
+uniform vec3 uStoneTint;
+varying vec2 vSplatUv;
+varying vec3 vWorldPos;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+vec4 sp = texture2D(uSplat, vSplatUv);
+if (sp.a < 0.04) discard;
+vec2 uvClose = vWorldPos.xz * uTileScale;
+vec2 uvFar = vWorldPos.xz * (uTileScale * 0.17);
+vec3 cStone = mix(texture2D(uStone, uvClose).rgb, texture2D(uStone, uvFar).rgb, 0.32) * (uStoneTint * 1.25);
+vec3 cGrass = mix(texture2D(uGrass, uvClose * 1.35).rgb, texture2D(uGrass, uvFar).rgb, 0.35) * (uGrassTint * 1.45);
+vec3 cDirt  = mix(texture2D(uDirt, uvClose * 1.1).rgb, texture2D(uDirt, uvFar).rgb, 0.35) * (uDirtTint * 1.35);
+float wDirt = max(0.0, 1.0 - sp.r - sp.g - sp.b);
+vec3 col = cDirt * wDirt + cStone * sp.r + cGrass * sp.g;
+// B通道：砖缝草在石板暗缝处生长
+float mortar = smoothstep(0.62, 0.25, dot(cStone, vec3(0.333)));
+col = mix(col, cGrass * 1.08, clamp(sp.b * (0.45 + 0.55 * mortar), 0.0, 0.88));
+diffuseColor.rgb = col;
+diffuseColor.a *= sp.a;`);
+  };
+  return mat;
+}
+
+// 交叉草片几何体（3 交叉面，单 InstancedMesh 零额外 DrawCall）
+function createGrassTuftGeo(THREE) {
+  const planes = [];
+  for (let i = 0; i < 3; i++) {
+    const ang = (i * Math.PI) / 3;
+    const w = 0.42, h = 0.48;
+    const c = Math.cos(ang) * w * 0.5, s = Math.sin(ang) * w * 0.5;
+    planes.push(
+      -c, 0, -s,  c, 0, s,  c * 0.72, h, s * 0.72,
+      -c, 0, -s,  c * 0.72, h, s * 0.72, -c * 0.72, h, -s * 0.72
+    );
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(planes, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 构建北郊大草地 / 营地独立预览地面（共用同源 .jsd 生成器）
+ */
+export function createGrasslandGround(THREE, {
+  mode = 'world',
+  style = 'camp_lush',
+  season = 'summer',
+  seed = 20261218,
+  exclusions = null,
+  heightFn = null,
+  isMobile = false,
+} = {}) {
+  const group = new THREE.Group();
+  group.name = mode === 'preview' ? 'GrasslandPreviewDiorama' : 'GrasslandMacroNorth';
+  const materials = [];
+  let curStyle = style, curSeason = season;
+
+  const isPreview = mode === 'preview';
+  const halfSpan = isPreview ? 18 : 1050;
+  const cx = isPreview ? 0 : -80;
+  const cz = isPreview ? 0 : -470;
+  const minX = cx - halfSpan, maxX = cx + halfSpan, minZ = cz - halfSpan, maxZ = cz + halfSpan;
+  const splatOpts = { mode, style: curStyle, seed, exclusions, centerX: cx, centerZ: cz, radius: halfSpan };
+
+  // 1. 主地表网格（预览为 36x36m 高密圆润台面；实景为 5.6 倍圆形大草地 + 坡地贴合）
+  const segs = isPreview ? 48 : 96;
+  const gGeo = new THREE.PlaneGeometry(halfSpan * 2, halfSpan * 2, segs, segs);
+  gGeo.rotateX(-Math.PI / 2);
+  if (heightFn) {
+    const pos = gGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = cx + pos.getX(i), wz = cz + pos.getZ(i);
+      pos.setY(i, heightFn(wx, wz));
+    }
+    gGeo.computeVertexNormals();
+  }
+  const splat = buildSplatTexture(THREE, { minX, maxX, minZ, maxZ, res: isPreview ? 128 : 256, opts: splatOpts });
+  const gMat = createSplatMaterial(THREE, splat.tex, { style: curStyle, season: curSeason, tileScale: isPreview ? 0.28 : 0.16 });
+  materials.push(gMat);
+  const groundMesh = new THREE.Mesh(gGeo, gMat);
+  groundMesh.position.set(cx, isPreview ? 0 : -0.02, cz);
+  groundMesh.receiveShadow = true;
+  group.add(groundMesh);
+
+  // 2. 3D 实例化草簇 + 小野花 + 接触阴影 AO（受控上限：移动端 1200 / 桌面端 2400）
+  const grassCap = isPreview ? 420 : (isMobile ? 1200 : 2400);
+  const grassGeo = createGrassTuftGeo(THREE);
+  const preset = getStylePreset(curStyle);
+  const sPreset = getSeasonPreset(curSeason);
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(...preset.grassTint).multiply(new THREE.Color(...sPreset.grassMul)).multiplyScalar(1.22),
+    roughness: 0.84,
+    side: THREE.DoubleSide,
+  });
+  const grassIM = new THREE.InstancedMesh(grassGeo, grassMat, grassCap);
+  grassIM.receiveShadow = true;
+
+  const flowerCap = Math.max(48, Math.floor(grassCap * preset.flowerRatio * 0.35));
+  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xf7f5e1, roughness: 0.7 });
+  const flowerIM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.11, 0), flowerMat, flowerCap);
+
+  const aoCap = Math.min(grassCap, 600);
+  const aoMat = new THREE.MeshBasicMaterial({ color: 0x162412, transparent: true, opacity: 0.26, depthWrite: false });
+  const aoGeo = new THREE.CircleGeometry(0.55, 8);
+  aoGeo.rotateX(-Math.PI / 2);
+  const aoIM = new THREE.InstancedMesh(aoGeo, aoMat, aoCap);
+
+  const dummy = new THREE.Object3D();
+  const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  function scatterGrassAround(focusX, focusZ) {
+    const spread = isPreview ? 17.2 : 52;
+    let gi = 0, fi = 0, ai = 0;
+    const tries = grassCap * 3;
+    for (let i = 0; i < tries && gi < grassCap; i++) {
+      const u1 = hash2(i, 101, seed), u2 = hash2(i, 202, seed), u3 = hash2(i, 303, seed);
+      const wx = isPreview ? (u1 * 2 - 1) * spread : (focusX + (u1 * 2 - 1) * spread);
+      const wz = isPreview ? (u2 * 2 - 1) * spread : (focusZ + (u2 * 2 - 1) * spread);
+      const dist = Math.hypot(wx - focusX, wz - focusZ);
+      if (!isPreview && dist > 55) continue;
+      const [r, g, b, a] = sampleSplatWeights(wx, wz, splatOpts);
+      if (a < 0.5 || (g < 0.32 && b < 0.38)) continue;
+      const wy = heightFn ? heightFn(wx, wz) : 0;
+      const fade = (!isPreview && dist > 28) ? Math.max(0.15, 1 - (dist - 28) / 27) : 1;
+      const sc = (0.7 + u3 * 0.85) * fade * (g > 0.35 ? 1 : 0.62);
+      dummy.position.set(wx, wy, wz);
+      dummy.rotation.set(0, u1 * Math.PI * 2, 0);
+      dummy.scale.set(sc, sc * (0.8 + g * 0.5), sc);
+      dummy.updateMatrix();
+      grassIM.setMatrixAt(gi++, dummy.matrix);
+      if (ai < aoCap && (gi % 2 === 0)) {
+        dummy.position.set(wx, wy + 0.015, wz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(sc * 0.9, 1, sc * 0.9);
+        dummy.updateMatrix();
+        aoIM.setMatrixAt(ai++, dummy.matrix);
+      }
+      if (fi < flowerCap && u3 > 0.78 && g > 0.45) {
+        dummy.position.set(wx + (u1 - 0.5) * 0.2, wy + 0.34 * sc, wz + (u2 - 0.5) * 0.2);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        flowerIM.setMatrixAt(fi++, dummy.matrix);
+      }
+    }
+    for (let i = gi; i < grassCap; i++) grassIM.setMatrixAt(i, zeroM);
+    for (let i = fi; i < flowerCap; i++) flowerIM.setMatrixAt(i, zeroM);
+    for (let i = ai; i < aoCap; i++) aoIM.setMatrixAt(i, zeroM);
+    grassIM.instanceMatrix.needsUpdate = true;
+    flowerIM.instanceMatrix.needsUpdate = true;
+    aoIM.instanceMatrix.needsUpdate = true;
+    return { grassCount: gi, flowerCount: fi, aoCount: ai };
+  }
+
+  let lastFocusX = isPreview ? 0 : -80, lastFocusZ = isPreview ? 0 : -378;
+  let scatterStats = scatterGrassAround(lastFocusX, lastFocusZ);
+  group.add(grassIM, flowerIM, aoIM);
+
+  // 预览模式附带 1 圈营地石台边缘微景石，强化风格辨识度
+  if (isPreview) {
+    const stoneRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.5, 0.26, 8, 28),
+      new THREE.MeshStandardMaterial({ color: 0x9b9282, roughness: 0.92 })
+    );
+    stoneRing.rotation.x = Math.PI / 2;
+    stoneRing.position.y = 0.08;
+    group.add(stoneRing);
+  }
+
+  function applyStyleAndSeason(newStyle, newSeason) {
+    if (newStyle) {
+      curStyle = newStyle;
+      splatOpts.style = curStyle;
+      const nextSplat = buildSplatTexture(THREE, { minX, maxX, minZ, maxZ, res: isPreview ? 128 : 256, opts: splatOpts });
+      splat.tex.dispose();
+      splat.tex = nextSplat.tex;
+      gMat.userData.splatUniforms.uSplat.value = splat.tex;
+      scatterStats = scatterGrassAround(lastFocusX, lastFocusZ);
+    }
+    if (newSeason) curSeason = newSeason;
+    const p = getStylePreset(curStyle), sp = getSeasonPreset(curSeason);
+    const gCol = new THREE.Color(...p.grassTint).multiply(new THREE.Color(...sp.grassMul));
+    gMat.userData.splatUniforms.uGrassTint.value.copy(gCol);
+    gMat.userData.splatUniforms.uDirtTint.value.setRGB(...p.dirtTint);
+    gMat.userData.splatUniforms.uStoneTint.value.setRGB(...p.stoneTint);
+    grassMat.color.copy(gCol).multiplyScalar(1.22);
+    flowerIM.visible = curSeason !== 'winter';
+  }
+
+  function updateFocus(fx, fz) {
+    if (isPreview) return;
+    if (Math.hypot(fx - lastFocusX, fz - lastFocusZ) >= 14) {
+      lastFocusX = fx; lastFocusZ = fz;
+      scatterStats = scatterGrassAround(fx, fz);
+    }
+  }
+
+  function dispose() {
+    group.traverse(o => { o.geometry?.dispose?.(); });
+    materials.forEach(m => m.dispose());
+    grassMat.dispose(); flowerMat.dispose(); aoMat.dispose();
+    splat.tex.dispose();
+  }
+
+  return {
+    group,
+    applyStyleAndSeason,
+    updateFocus,
+    dispose,
+    status: () => ({
+      code: model.code,
+      mode,
+      style: curStyle,
+      season: curSeason,
+      area_m2: model.space.area_m2,
+      city_ratio: model.space.city_ratio,
+      drawCalls: isPreview ? 5 : 4,
+      ...scatterStats,
+    }),
+  };
+}
+
+export default model;
