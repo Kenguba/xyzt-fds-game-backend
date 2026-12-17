@@ -5423,20 +5423,27 @@ async function _fetchBackendTraffic(){
   throw new Error('traffic HTTP 401/no-token');
 }
 async function _ensureSpawnCar(){
-  if(traffic.some(v => v.model === 'veh_shuto_kai_gt' && v.state === 'parked')) return;
-  try{
-    const txt = await (await fetch('/models/jsd/veh_shuto_kai_gt.jsd')).text();
-    const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
-    const built = await mod.createVehicle(THREE);
-    const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
-    const v = { instanceKey:'spawn_shuto_kai_gt', kind:'car', model:'veh_shuto_kai_gt', loop:'', reverse:false,
-      sFrac:0, loopObj:null, s:0, cruise:0, speed:0, heading:Math.PI/2,
-      pos:new THREE.Vector3(-17.2, 0, 3.4), holder, jsdUpdate:built.update, len:4.59, wid:2.28,
-      state:'parked', wearPct:0, pedal:0, rider:null, riderBones:null, riderKey:'', radius:1.55, maxSpeed:22 };
-    holder.position.copy(v.pos); holder.rotation.y = v.heading; holder.visible = true;
-    traffic.push(v);
-    window.__spawnCar = { model:v.model, x:v.pos.x, z:v.pos.z, fallback:true };
-  }catch(e){ window.__spawnCarError = String((e && e.message) || e); }
+  // 出生点并排停两辆 SHUTO：白色 Kai GT 在主角正前方，橙色 Akari R 停其南侧，不参与自动交通
+  const specs = [
+    { model:'veh_shuto_kai_gt', key:'spawn_shuto_kai_gt', x:-17.2, z:3.4, len:4.59, marker:'__spawnCar' },
+    { model:'veh_shuto_akari_r', key:'spawn_shuto_akari_r', x:-17.2, z:0.2, len:4.70, marker:'__spawnOrangeCar' }
+  ];
+  for(const spec of specs){
+    if(traffic.some(v => v.model === spec.model && v.state === 'parked')) continue;
+    try{
+      const txt = await (await fetch('/models/jsd/' + spec.model + '.jsd')).text();
+      const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+      const built = await mod.createVehicle(THREE);
+      const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
+      const v = { instanceKey:spec.key, kind:'car', model:spec.model, loop:'', reverse:false,
+        sFrac:0, loopObj:null, s:0, cruise:0, speed:0, heading:Math.PI/2,
+        pos:new THREE.Vector3(spec.x, 0, spec.z), holder, jsdUpdate:built.update, len:spec.len, wid:2.28,
+        state:'parked', wearPct:0, pedal:0, rider:null, riderBones:null, riderKey:'', radius:1.55, maxSpeed:22 };
+      holder.position.copy(v.pos); holder.rotation.y = v.heading; holder.visible = true;
+      traffic.push(v);
+      window[spec.marker] = { model:v.model, x:v.pos.x, z:v.pos.z, fallback:true };
+    }catch(e){ window.__spawnCarError = String((e && e.message) || e); }
+  }
 }
 function _saveTrafficState(v){
   if(!v || !v.instanceKey || !v.model) return;
@@ -5537,12 +5544,17 @@ async function loadTraffic(){
       placeVehicle(v, 0);
     }
   }
-  for(let i=traffic.length-1;i>=0;i--){ if(traffic[i].instanceKey==='spawn_shuto_kai_gt'){ scene.remove(traffic[i].holder); traffic.splice(i,1); } }
-  const _spawnCar = traffic.find(v=>v.model==='veh_shuto_kai_gt') || traffic.find(v=>String(v.model).startsWith('veh_shuto'));
-  if(_spawnCar){ _spawnCar.state='parked'; _spawnCar.speed=0; _spawnCar.heading=Math.PI/2;
+  for(let i=traffic.length-1;i>=0;i--){ if(traffic[i].instanceKey==='spawn_shuto_kai_gt' || traffic[i].instanceKey==='spawn_shuto_akari_r'){ scene.remove(traffic[i].holder); traffic.splice(i,1); } }
+  const _spawnCar = traffic.find(v=>v.model==='veh_shuto_kai_gt');
+  if(_spawnCar){ _spawnCar.state='parked'; _spawnCar.speed=0; _spawnCar.cruise=0; _spawnCar.heading=Math.PI/2;
     _spawnCar.pos.set(-17.2,0,3.4); _spawnCar.holder.position.copy(_spawnCar.pos);
     _spawnCar.holder.rotation.y=_spawnCar.heading; _spawnCar.holder.visible=true;
     window.__spawnCar={model:_spawnCar.model,x:_spawnCar.pos.x,z:_spawnCar.pos.z}; }
+  const _spawnOrangeCar = traffic.find(v=>v.model==='veh_shuto_akari_r');
+  if(_spawnOrangeCar){ _spawnOrangeCar.state='parked'; _spawnOrangeCar.speed=0; _spawnOrangeCar.cruise=0; _spawnOrangeCar.heading=Math.PI/2;
+    _spawnOrangeCar.pos.set(-17.2,0,0.2); _spawnOrangeCar.holder.position.copy(_spawnOrangeCar.pos);
+    _spawnOrangeCar.holder.rotation.y=_spawnOrangeCar.heading; _spawnOrangeCar.holder.visible=true;
+    window.__spawnOrangeCar={model:_spawnOrangeCar.model,x:_spawnOrangeCar.pos.x,z:_spawnOrangeCar.pos.z}; }
   const cars = traffic.filter(v=>v.kind==='car').length;
   const bikes = traffic.filter(v=>v.kind==='bike').length;
   const mopeds = traffic.filter(v=>v.kind==='moped').length;
@@ -5562,11 +5574,11 @@ async function loadTraffic(){
   const stats = document.getElementById('stats');
   if(stats) stats.textContent += ` · 交通 汽车${cars}/单车${bikes}/摩托${mopeds}`;
 }
-setTimeout(() => { _ensureSpawnCar(); }, 12000); // 不等主角/交通：12秒内无停放白车就先兜底生成，真交通到达时自动撤下
+setTimeout(() => { _ensureSpawnCar(); }, 12000); // 不等主角/交通：12秒内无停放双车就先兜底生成，真交通到达时自动撤下
 const trafficPromise = loadTraffic().catch(async err => {
   console.error('交通加载失败', err);
   window.__trafficError = String(err.message || err);
-  await _ensureSpawnCar(); // 交通拉取失败也保证出生点白车可见可开
+  await _ensureSpawnCar(); // 交通拉取失败也保证出生点双车可见可开
 });
 function placeVehicle(v, dt){
   const u = ((v.s % v.loopObj.length) + v.loopObj.length) % v.loopObj.length / v.loopObj.length;
