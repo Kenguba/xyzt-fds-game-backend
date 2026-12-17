@@ -104,8 +104,22 @@ INSERT INTO vehicle_object_models (
   model_code, sub_type, name, durability_max, wear_rate, resource_manifest,
   generator_code, draw_spec, time_seed, change_formula, change_params
 ) VALUES
-  ('veh_city_taxi', 'vehicle', '横滨出租车', 250, 0.015, '{"glb":"models/kn_taxi.glb"}'::jsonb,
-   'gen_city_traffic', '{"seats":4,"max_speed":26}'::jsonb, 401, 'wear_linear', '{"wear_per_km":0.25}'::jsonb),
+  ('veh_car', 'vehicle', '轿车', 240, 0.015, '{"glb":"models/veh_car.glb","bytes":47800}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":1.5,"seats":4,"max_speed":22,"cruise_min":7.5,"cruise_max":10.3,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 401, 'wear_linear', '{"wear_per_km":0.25}'::jsonb),
+  ('veh_taxi', 'vehicle', '黑色出租车', 250, 0.015, '{"glb":"models/veh_taxi.glb","bytes":10084}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":1.5,"seats":4,"max_speed":22,"cruise_min":7.5,"cruise_max":10.3,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 402, 'wear_linear', '{"wear_per_km":0.25}'::jsonb),
+  ('veh_city_taxi', 'vehicle', '蓝色横滨出租车', 250, 0.015, '{"glb":"models/kn_taxi.glb","bytes":25700}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":1.5,"seats":4,"max_speed":26,"cruise_min":7.5,"cruise_max":10.3,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 401, 'wear_linear', '{"wear_per_km":0.25}'::jsonb),
+  ('veh_kei_van', 'vehicle', '白色轻型面包车', 260, 0.014, '{"glb":"models/veh_kei_van.glb","bytes":10216}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":1.9,"seats":4,"max_speed":20,"cruise_min":7.2,"cruise_max":9.8,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 403, 'wear_linear', '{"wear_per_km":0.24}'::jsonb),
+  ('veh_truck', 'vehicle', '红色皮卡', 320, 0.012, '{"glb":"models/veh_truck.glb","bytes":25716}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":2.5,"seats":2,"max_speed":20,"cruise_min":7.0,"cruise_max":9.6,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 404, 'wear_linear', '{"wear_per_km":0.20}'::jsonb),
+  ('kn_truck_flat', 'vehicle', '米色平板皮卡', 300, 0.012, '{"glb":"models/kn_truck_flat.glb","bytes":27672}'::jsonb,
+   'gen_city_traffic', '{"kind":"car","target_h":1.7,"seats":2,"max_speed":20,"cruise_min":7.0,"cruise_max":9.6,"lane_offset":1.8,"radius":1.55,"requires_rider":false}'::jsonb, 405, 'wear_linear', '{"wear_per_km":0.20}'::jsonb),
+  ('pf_bicycle', 'vehicle', '带车筐单车', 90, 0.010, '{"glb":"models/pf_bicycle.glb","bytes":8652}'::jsonb,
+   'gen_city_traffic', '{"kind":"bike","target_h":1.05,"seats":1,"max_speed":11,"cruise_min":7.2,"cruise_max":8.0,"lane_offset":3.1,"radius":0.75,"requires_rider":true}'::jsonb, 406, 'wear_linear', '{"wear_per_km":0.15}'::jsonb),
+  ('pf_moped', 'vehicle', '绿色外卖摩托', 140, 0.012, '{"glb":"models/pf_moped.glb","bytes":9868}'::jsonb,
+   'gen_city_traffic', '{"kind":"moped","target_h":1.15,"seats":1,"max_speed":14,"cruise_min":11.8,"cruise_max":14.0,"lane_offset":2.7,"radius":0.75,"requires_rider":true}'::jsonb, 407, 'wear_linear', '{"wear_per_km":0.18}'::jsonb),
   ('obj_street_barrel', 'prop', '港区油桶', 40, 0.0, '{"procedural":"barrel_explosive"}'::jsonb,
    'gen_port_props', '{"blast_radius_m":6.5,"blast_impulse":18}'::jsonb, 402, 'none', '{}'::jsonb)
 ON CONFLICT (model_code) DO UPDATE SET
@@ -127,7 +141,7 @@ INSERT INTO model_generators (
   ('gen_landmark_buildings', 'building_models', 'bld_enterable_house_2f', 'yokohama_core', 'manual', 0, 4, 'fixed_anchor', '{"anchor":[-196,0,18]}'::jsonb),
   ('gen_port_buildings', 'building_models', 'bld_old_warehouse', 'port_quarantine', 'manual', 0, 8, 'fixed_anchor', '{"anchor":[-160,0,-40]}'::jsonb),
   ('gen_sky_wonders', 'building_models', 'bld_kunlun_palace', 'sky_changfeng_cloudsea', 'zone_enter', 0, 1, 'singleton', '{"anchor":[168,120,286]}'::jsonb),
-  ('gen_city_traffic', 'vehicle_object_models', 'veh_city_taxi', 'yokohama_core', 'schedule', 30, 36, 'road_spline', '{"count":12}'::jsonb),
+  ('gen_city_traffic', 'vehicle_object_models', 'veh_city_taxi', 'yokohama_core', 'schedule', 30, 36, 'road_spline', '{"car_count":24,"bike_count":6,"moped_count":6,"total":36,"seed":20261218,"car_models":["veh_car","veh_taxi","veh_city_taxi","veh_kei_van","veh_truck","kn_truck_flat"],"bike_model":"pf_bicycle","moped_model":"pf_moped","rider_models":["char_woman","char_office","char_runner","char_worker","char_nurse","char_doctor"]}'::jsonb),
   ('gen_port_props', 'vehicle_object_models', 'obj_street_barrel', 'port_quarantine', 'zone_enter', 180, 30, 'cluster', '{"count":6}'::jsonb)
 ON CONFLICT (generator_code) DO UPDATE SET
   target_table=EXCLUDED.target_table, model_code=EXCLUDED.model_code, zone_key=EXCLUDED.zone_key,

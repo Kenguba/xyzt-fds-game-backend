@@ -515,6 +515,271 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                   ",\"change_formula\":\"none\",\"scale\":1.0}");
     }, rp);
 
+    // 6b. GET /api/models/traffic?zone_key=yokohama_core&map_id=0 — 后端按地图道路+载具表+时间种子幂等生成车辆实例（汽车24+单车6+摩托6=36）
+    http.Route("GET", "/api/models/traffic", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S zoneKey = QStr(r.query, "zone_key");
+        if (zoneKey.empty() || !KeyOk(zoneKey, 64)) zoneKey = "yokohama_core";
+        int64_t mapId = 0;
+        { S ms = QStr(r.query, "map_id"); if (!ms.empty()) FJ::StrictInt64(ms, mapId); }
+
+        struct VehDef {
+            S code, name, glb, kind;
+            double targetH = 1.5, maxSpeed = 22.0, cruiseMin = 7.5, cruiseMax = 10.3, laneOffset = 1.8, radius = 1.55;
+            int seats = 4;
+            bool requiresRider = false;
+            S bboxJson = "{}";
+        };
+        std::vector<VehDef> defs;
+        std::unordered_map<S, size_t> defIdx;
+        int carCount = 24, bikeCount = 6, mopedCount = 6;
+        int64_t seed = 20261218;
+        int roadCount = 0;
+        // 从 road_segments 派生 4 条环线坐标（道路表变动自动跟随）
+        double coreMinX = -116.0, coreMaxX = 74.0, eastMaxX = 126.0;
+        double southZ = -40.0, mainZ = 0.0, northZ = 52.0;
+        double outerMinX = -220.0, outerMaxX = 220.0, outerMinZ = -100.0, outerMaxZ = 140.0;
+
+        struct InstOverride { double x = 0, y = 0, z = 0, yaw = 0, wear = 0; S state; };
+        std::unordered_map<S, InstOverride> overrides;
+
+        {
+            std::lock_guard<std::mutex> g(s->Mutex());
+            if (PGresult* vr = s->Query(
+                "SELECT model_code, name, COALESCE(resource_manifest->>'glb',''), "
+                "COALESCE(draw_spec->>'kind','car'), COALESCE((draw_spec->>'target_h')::double precision, 1.5), "
+                "COALESCE((draw_spec->>'max_speed')::double precision, 22), "
+                "COALESCE((draw_spec->>'cruise_min')::double precision, 7.5), "
+                "COALESCE((draw_spec->>'cruise_max')::double precision, 10.3), "
+                "COALESCE((draw_spec->>'lane_offset')::double precision, 1.8), "
+                "COALESCE((draw_spec->>'radius')::double precision, 1.55), "
+                "COALESCE((draw_spec->>'seats')::int, 4), "
+                "COALESCE((draw_spec->>'requires_rider')::boolean, false), "
+                "COALESCE(bbox_spec::text, '{}') "
+                "FROM vehicle_object_models WHERE sub_type='vehicle' AND enabled=TRUE ORDER BY time_seed ASC, model_code ASC LIMIT 64", {})) {
+                for (int i = 0; i < PQntuples(vr); ++i) {
+                    VehDef d;
+                    d.code = PQgetvalue(vr, i, 0);
+                    d.name = PQgetvalue(vr, i, 1);
+                    d.glb = PQgetvalue(vr, i, 2);
+                    d.kind = PQgetvalue(vr, i, 3);
+                    d.targetH = std::strtod(PQgetvalue(vr, i, 4), nullptr);
+                    d.maxSpeed = std::strtod(PQgetvalue(vr, i, 5), nullptr);
+                    d.cruiseMin = std::strtod(PQgetvalue(vr, i, 6), nullptr);
+                    d.cruiseMax = std::strtod(PQgetvalue(vr, i, 7), nullptr);
+                    d.laneOffset = std::strtod(PQgetvalue(vr, i, 8), nullptr);
+                    d.radius = std::strtod(PQgetvalue(vr, i, 9), nullptr);
+                    d.seats = std::atoi(PQgetvalue(vr, i, 10));
+                    d.requiresRider = (S(PQgetvalue(vr, i, 11)) == "t");
+                    d.bboxJson = PQgetvalue(vr, i, 12);
+                    if (!d.glb.empty()) {
+                        defIdx[d.code] = defs.size();
+                        defs.push_back(std::move(d));
+                    }
+                }
+                PQclear(vr);
+            }
+            if (PGresult* gr = s->Query(
+                "SELECT COALESCE((formula_params->>'car_count')::int, 24), "
+                "COALESCE((formula_params->>'bike_count')::int, 6), "
+                "COALESCE((formula_params->>'moped_count')::int, 6), "
+                "COALESCE((formula_params->>'seed')::bigint, 20261218), max_active "
+                "FROM model_generators WHERE generator_code='gen_city_traffic' AND enabled=TRUE LIMIT 1", {})) {
+                if (PQntuples(gr) > 0) {
+                    carCount = std::max(0, std::min(120, std::atoi(PQgetvalue(gr, 0, 0))));
+                    bikeCount = std::max(0, std::min(40, std::atoi(PQgetvalue(gr, 0, 1))));
+                    mopedCount = std::max(0, std::min(40, std::atoi(PQgetvalue(gr, 0, 2))));
+                    seed = std::strtoll(PQgetvalue(gr, 0, 3), nullptr, 10);
+                    int maxAct = std::atoi(PQgetvalue(gr, 0, 4));
+                    if (maxAct > 0 && carCount + bikeCount + mopedCount > maxAct) {
+                        carCount = std::max(0, maxAct - bikeCount - mopedCount);
+                    }
+                }
+                PQclear(gr);
+            }
+            if (PGresult* rr = s->Query(
+                "SELECT x1_mm, z1_mm, x2_mm, z2_mm FROM road_segments "
+                "WHERE map_id=$1 AND deleted_at IS NULL AND kind NOT IN ('elevated','bridge') ORDER BY id LIMIT 200",
+                {std::to_string(mapId)})) {
+                roadCount = PQntuples(rr);
+                double rMinX = 1e9, rMaxX = -1e9, rMinZ = 1e9, rMaxZ = -1e9;
+                for (int i = 0; i < roadCount; ++i) {
+                    double x1 = std::strtod(PQgetvalue(rr, i, 0), nullptr) / 1000.0;
+                    double z1 = std::strtod(PQgetvalue(rr, i, 1), nullptr) / 1000.0;
+                    double x2 = std::strtod(PQgetvalue(rr, i, 2), nullptr) / 1000.0;
+                    double z2 = std::strtod(PQgetvalue(rr, i, 3), nullptr) / 1000.0;
+                    rMinX = std::min({rMinX, x1, x2}); rMaxX = std::max({rMaxX, x1, x2});
+                    rMinZ = std::min({rMinZ, z1, z2}); rMaxZ = std::max({rMaxZ, z1, z2});
+                }
+                if (roadCount > 0 && rMaxX > rMinX && rMaxZ > rMinZ) {
+                    outerMinX = std::max(-240.0, std::min(-160.0, rMinX * 0.6));
+                    outerMaxX = std::min(240.0, std::max(160.0, rMaxX * 0.6));
+                    outerMinZ = std::max(-120.0, std::min(-80.0, rMinZ * 0.45));
+                    outerMaxZ = std::min(160.0, std::max(100.0, rMaxZ * 0.5));
+                }
+                PQclear(rr);
+            }
+            if (PGresult* ir = s->Query(
+                "SELECT instance_key, pos_x, pos_y, pos_z, yaw, wear_pct, COALESCE(state_json->>'drive_state','') "
+                "FROM model_instances WHERE model_table='vehicle_object_models' AND zone_key=$1 AND instance_key LIKE 'veh_inst_%' LIMIT 200",
+                {zoneKey})) {
+                for (int i = 0; i < PQntuples(ir); ++i) {
+                    InstOverride ov;
+                    ov.x = std::strtod(PQgetvalue(ir, i, 1), nullptr);
+                    ov.y = std::strtod(PQgetvalue(ir, i, 2), nullptr);
+                    ov.z = std::strtod(PQgetvalue(ir, i, 3), nullptr);
+                    ov.yaw = std::strtod(PQgetvalue(ir, i, 4), nullptr);
+                    ov.wear = std::strtod(PQgetvalue(ir, i, 5), nullptr);
+                    ov.state = PQgetvalue(ir, i, 6);
+                    overrides[PQgetvalue(ir, i, 0)] = ov;
+                }
+                PQclear(ir);
+            }
+        }
+
+        // 按 sub_type='vehicle' 表内容分类（不硬编码前端模型清单）
+        std::vector<const VehDef*> carDefs, bikeDefs, mopedDefs;
+        for (const auto& d : defs) {
+            if (d.kind == "bike") bikeDefs.push_back(&d);
+            else if (d.kind == "moped") mopedDefs.push_back(&d);
+            else carDefs.push_back(&d);
+        }
+
+        const char* riderPool[6] = {"char_woman","char_office","char_runner","char_worker","char_nurse","char_doctor"};
+        struct LoopSpec { const char* id; double pts[4][2]; };
+        LoopSpec loops[4] = {
+            {"A", {{coreMinX, mainZ}, {coreMaxX, mainZ}, {coreMaxX, southZ}, {coreMinX, southZ}}},
+            {"B", {{coreMinX, northZ}, {coreMaxX, northZ}, {coreMaxX, mainZ}, {coreMinX, mainZ}}},
+            {"C", {{coreMaxX, mainZ}, {eastMaxX, mainZ}, {eastMaxX, southZ}, {coreMaxX, southZ}}},
+            {"D", {{outerMinX, outerMinZ}, {outerMaxX, outerMinZ}, {outerMaxX, outerMaxZ}, {outerMinX, outerMaxZ}}}
+        };
+
+        auto emitPt = [&](double x, double z) { return "[" + Num(x) + "," + Num(z) + "]"; };
+        S out = "{\"zone_key\":\"" + Esc(zoneKey) + "\",\"map_id\":" + std::to_string(mapId) +
+                ",\"generator\":{\"code\":\"gen_city_traffic\",\"car_count\":" + std::to_string(carCount) +
+                ",\"bike_count\":" + std::to_string(bikeCount) + ",\"moped_count\":" + std::to_string(mopedCount) +
+                ",\"total\":" + std::to_string(carCount + bikeCount + mopedCount) +
+                ",\"seed\":" + std::to_string(seed) + ",\"road_count\":" + std::to_string(roadCount) + "},\"loops\":{";
+        for (int li = 0; li < 4; ++li) {
+            if (li) out += ",";
+            out += "\"" + S(loops[li].id) + "\":[";
+            for (int pi = 0; pi < 4; ++pi) {
+                if (pi) out += ",";
+                out += emitPt(loops[li].pts[pi][0], loops[li].pts[pi][1]);
+            }
+            out += "]";
+        }
+        out += "},\"models\":[";
+        for (size_t i = 0; i < defs.size(); ++i) {
+            if (i) out += ",";
+            const auto& d = defs[i];
+            out += "{\"model_code\":\"" + Esc(d.code) + "\",\"name\":\"" + Esc(d.name) +
+                   "\",\"url\":\"" + Esc(d.glb) + "\",\"kind\":\"" + Esc(d.kind) +
+                   "\",\"target_h\":" + Num(d.targetH) + ",\"seats\":" + std::to_string(d.seats) +
+                   ",\"max_speed\":" + Num(d.maxSpeed) + ",\"lane_offset\":" + Num(d.laneOffset) +
+                   ",\"radius\":" + Num(d.radius) + ",\"requires_rider\":" + (d.requiresRider ? "true" : "false") +
+                   ",\"bbox\":" + d.bboxJson + "}";
+        }
+        out += "],\"instances\":[";
+
+        int instCount = 0;
+        auto pushInst = [&](const S& instKey, const VehDef* d, const char* loopId, bool rev, double sFrac, double spd, const char* riderCode) {
+            if (!d) return;
+            if (instCount++) out += ",";
+            auto it = overrides.find(instKey);
+            bool hasOv = (it != overrides.end() && it->second.state == "parked");
+            out += "{\"instance_key\":\"" + Esc(instKey) + "\",\"model_code\":\"" + Esc(d->code) +
+                   "\",\"kind\":\"" + Esc(d->kind) + "\",\"url\":\"" + Esc(d->glb) +
+                   "\",\"target_h\":" + Num(d->targetH) + ",\"loop\":\"" + S(loopId) +
+                   "\",\"reverse\":" + (rev ? "true" : "false") + ",\"lane_offset\":" + Num(d->laneOffset) +
+                   ",\"s_frac\":" + Num(sFrac) + ",\"speed\":" + Num(spd) +
+                   ",\"max_speed\":" + Num(d->maxSpeed) + ",\"radius\":" + Num(d->radius) +
+                   ",\"seats\":" + std::to_string(d->seats) + ",\"rider_model_code\":\"" + Esc(riderCode ? riderCode : "") +
+                   "\",\"state\":\"" + (hasOv ? "parked" : "auto") + "\"";
+            if (hasOv) {
+                out += ",\"pos_x\":" + Num(it->second.x) + ",\"pos_y\":" + Num(it->second.y) +
+                       ",\"pos_z\":" + Num(it->second.z) + ",\"yaw\":" + Num(it->second.yaw) +
+                       ",\"wear_pct\":" + Num(it->second.wear);
+            }
+            out += "}";
+        };
+
+        // 汽车 24 辆：按道路环线均匀双向分布，种子幂等
+        const char* carLoopSeq[12] = {"A","A","A","A","B","B","B","B","C","C","D","D"};
+        const bool carRevSeq[12]   = {false,false,true,true,false,false,true,true,false,true,false,true};
+        if (!carDefs.empty()) {
+            for (int i = 0; i < carCount; ++i) {
+                const VehDef* d = carDefs[(static_cast<size_t>(i) + static_cast<size_t>(seed % 7)) % carDefs.size()];
+                const char* lid = carLoopSeq[i % 12];
+                bool rev = carRevSeq[i % 12];
+                double sFrac = std::fmod(i * 0.213 + ((seed % 97) / 970.0), 1.0);
+                double spd = d->cruiseMin + (i % 3) * ((d->cruiseMax - d->cruiseMin) * 0.48);
+                pushInst("veh_inst_car_" + std::to_string(i + 1), d, lid, rev, sFrac, spd, "");
+            }
+        }
+        // 单车 6 辆（挂载活体骑手模型编号）
+        const char* bikeLoops[6] = {"A","A","A","B","B","B"};
+        const bool bikeRevs[6]   = {false,false,true,false,false,true};
+        if (!bikeDefs.empty()) {
+            for (int i = 0; i < bikeCount; ++i) {
+                const VehDef* d = bikeDefs[i % bikeDefs.size()];
+                double sFrac = std::fmod(i * 0.41 + 0.13, 1.0);
+                double spd = d->cruiseMin + (i % 3) * 0.4;
+                pushInst("veh_inst_bike_" + std::to_string(i + 1), d, bikeLoops[i % 6], bikeRevs[i % 6], sFrac, spd, riderPool[i % 6]);
+            }
+        }
+        // 摩托 6 辆（挂载活体骑手模型编号）
+        const char* mopedLoops[6] = {"A","A","B","B","C","D"};
+        const bool mopedRevs[6]   = {true,true,false,false,true,true};
+        if (!mopedDefs.empty()) {
+            for (int i = 0; i < mopedCount; ++i) {
+                const VehDef* d = mopedDefs[i % mopedDefs.size()];
+                double sFrac = std::fmod(i * 0.43 + 0.29, 1.0);
+                double spd = d->cruiseMin + (i % 3) * 1.1;
+                pushInst("veh_inst_moped_" + std::to_string(i + 1), d, mopedLoops[i % 6], mopedRevs[i % 6], sFrac, spd, riderPool[(i + 3) % 6]);
+            }
+        }
+        out += "]}";
+        HttpReplyEx(fd, 200, kJ, out, "Cache-Control: public, max-age=15\r\n");
+    }, rp);
+
+    // 6c. POST /api/models/traffic/state — 玩家驾驶下车/载具磨损状态回存后端 model_instances
+    http.Route("POST", "/api/models/traffic/state", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S instKey, modelCode, zoneKey = "yokohama_core", driveState = "parked";
+        double posX = 0, posY = 0, posZ = 0, yaw = 0, wear = 0;
+        if (!FJ::Parse(r.body, [&](SV k, SV v, bool st) {
+            if (k == "instance_key" && st) instKey = FJ::Str(v);
+            else if (k == "model_code" && st) modelCode = FJ::Str(v);
+            else if (k == "zone_key" && st) zoneKey = FJ::Str(v);
+            else if (k == "state" && st) driveState = FJ::Str(v);
+            else if (k == "pos_x" && !st) posX = std::strtod(S(v).c_str(), nullptr);
+            else if (k == "pos_y" && !st) posY = std::strtod(S(v).c_str(), nullptr);
+            else if (k == "pos_z" && !st) posZ = std::strtod(S(v).c_str(), nullptr);
+            else if (k == "yaw" && !st) yaw = std::strtod(S(v).c_str(), nullptr);
+            else if (k == "wear_pct" && !st) wear = std::max(0.0, std::min(100.0, std::strtod(S(v).c_str(), nullptr)));
+        }) || !KeyOk(instKey, 120) || !KeyOk(modelCode, 64) || !KeyOk(zoneKey, 64)) {
+            return Err(fd, 400, "bad_body");
+        }
+        S stateJson = "{\"drive_state\":\"" + Esc(driveState) + "\"}";
+        std::lock_guard<std::mutex> g(s->Mutex());
+        if (PGresult* ir = s->Query(
+            "INSERT INTO model_instances(instance_key,model_table,model_code,zone_key,owner_uid,"
+            "pos_x,pos_y,pos_z,yaw,wear_pct,state_json) "
+            "VALUES($1,'vehicle_object_models',$2,$3,0,$4,$5,$6,$7,$8,$9::jsonb) "
+            "ON CONFLICT (instance_key) DO UPDATE SET pos_x=EXCLUDED.pos_x,pos_y=EXCLUDED.pos_y,"
+            "pos_z=EXCLUDED.pos_z,yaw=EXCLUDED.yaw,wear_pct=EXCLUDED.wear_pct,"
+            "state_json=EXCLUDED.state_json,rev=model_instances.rev+1,updated_at=NOW()",
+            {instKey, modelCode, zoneKey, Num(posX), Num(posY), Num(posZ), Num(yaw), Num(wear), stateJson})) {
+            PQclear(ir);
+        }
+        HttpReply(fd, 200, kJ, "{\"ok\":true,\"instance_key\":\"" + Esc(instKey) + "\",\"state\":\"" + Esc(driveState) + "\"}");
+    }, rl);
+
     // 7. GET /api/animations?model_code=... — 动作库正本与模型挂载清单（只读公开）
     http.Route("GET", "/api/animations", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db_down");

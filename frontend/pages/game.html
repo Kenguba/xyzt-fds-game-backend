@@ -5264,18 +5264,8 @@ function updateFishing(dt){
 // CatmullRom 平滑路口转弯；同环线跟车防追尾；载具全库内模型（车头朝 +Z 已核节点）
 let driving = null;
 const traffic = [];
-const VEH_MODELS = {
-  veh_car:{url:'models/veh_car.glb',h:1.5}, veh_taxi:{url:'models/veh_taxi.glb',h:1.5},
-  kn_taxi:{url:'models/kn_taxi.glb',h:1.5}, veh_kei_van:{url:'models/veh_kei_van.glb',h:1.9},
-  veh_truck:{url:'models/veh_truck.glb',h:2.5}, kn_truck_flat:{url:'models/kn_truck_flat.glb',h:1.7},
-  pf_bicycle:{url:'models/pf_bicycle.glb',h:1.05}, pf_moped:{url:'models/pf_moped.glb',h:1.15},
-};
-const TRAFFIC_LOOPS = {
-  A:[[-116,0],[74,0],[74,-40],[-116,-40]],          // 主街-东支路-南大街-西街
-  B:[[-116,52],[74,52],[74,0],[-116,0]],            // 北大街-东支路-主街-西街
-  C:[[74,0],[126,0],[126,-40],[74,-40]],            // 主街-东街-南大街-东支路
-  D:[[-220,-100],[220,-100],[220,140],[-220,140]],  // 外围大道大环
-};
+// 车辆模型清单、道路环线与实例计划均由后端 /api/models/traffic 实时下发（零前端写死清单）
+let trafficLoops = {};
 function loopCurve(corners, reverse, laneOffset){
   const pts = reverse ? [...corners].reverse() : corners;
   const n = pts.length, offsetPts = [];
@@ -5313,7 +5303,9 @@ const loopCache = new Map();
 function getLoop(name, reverse, laneOffset){
   const key = name+(reverse?'R':'F')+laneOffset;
   if(!loopCache.has(key)){
-    const curve = loopCurve(TRAFFIC_LOOPS[name], reverse, laneOffset);
+    const corners = trafficLoops[name] || Object.values(trafficLoops)[0];
+    if(!corners) return null;
+    const curve = loopCurve(corners, reverse, laneOffset);
     loopCache.set(key, { curve, length:curve.getLength(), name, reverse });
   }
   return loopCache.get(key);
@@ -5415,59 +5407,116 @@ function placeRider(holder, v){
     v.pos.z - Math.cos(v.heading)*back);
   holder.rotation.set(0, v.heading, 0);
 }
-const RIDER_KEYS = ['char_woman','char_office','char_runner','char_worker','char_nurse','char_doctor'];
+async function _fetchBackendTraffic(){
+  const path = '/api/models/traffic?zone_key=yokohama_core&map_id=0';
+  if(window.__fdsNet && typeof window.__fdsNet.apiReq === 'function'){
+    const r = await window.__fdsNet.apiReq(path, { timeoutMs: 8000 });
+    if(r && r.ok && r.data && Array.isArray(r.data.instances)) return r.data;
+  }
+  const base = (window.__fdsNet && window.__fdsNet.state && window.__fdsNet.state.apiBase) || 'https://api.game.jpedu.asia';
+  const resp = await fetch(base.replace(/\/$/, '') + path);
+  if(!resp.ok) throw new Error('traffic HTTP ' + resp.status);
+  return await resp.json();
+}
+function _saveTrafficState(v){
+  if(!v || !v.instanceKey || !v.model) return;
+  const payload = {
+    instance_key: v.instanceKey, model_code: v.model, zone_key: 'yokohama_core',
+    state: v.state || 'parked', pos_x: v.pos.x, pos_y: v.pos.y || 0, pos_z: v.pos.z,
+    yaw: v.heading || 0, wear_pct: v.wearPct || 0
+  };
+  if(window.__fdsNet && typeof window.__fdsNet.apiReq === 'function'){
+    window.__fdsNet.apiReq('/api/models/traffic/state', { method:'POST', body: payload, timeoutMs: 5000 }).catch(()=>{});
+  } else {
+    const base = (window.__fdsNet && window.__fdsNet.state && window.__fdsNet.state.apiBase) || 'https://api.game.jpedu.asia';
+    fetch(base.replace(/\/$/, '') + '/api/models/traffic/state', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    }).catch(()=>{});
+  }
+}
 async function loadTraffic(){
   await heroReadyPromise;
+  const data = await _fetchBackendTraffic();
+  trafficLoops = data.loops || {};
+  loopCache.clear();
+  const urlByCode = {};
+  for(const m of (data.models || [])){
+    if(m && m.model_code && m.url) urlByCode[m.model_code] = m.url;
+  }
+  for(const it of (data.instances || [])){
+    if(it && it.model_code && it.url && !urlByCode[it.model_code]) urlByCode[it.model_code] = it.url;
+  }
   const templates = {};
-  await Promise.allSettled(Object.entries(VEH_MODELS).map(async ([k,v]) => {
-    try{ templates[k] = (await loader.loadAsync(v.url, null, { timeoutMs:12000, retries:1 })).scene; }catch(e){ (window.__modelLoadFailures ||= []).push(k); }
+  await Promise.allSettled(Object.entries(urlByCode).map(async ([k, url]) => {
+    try{ templates[k] = (await loader.loadAsync(url, null, { timeoutMs:12000, retries:1 })).scene; }
+    catch(e){ (window.__modelLoadFailures ||= []).push(k); }
   }));
   await charsPromise;
-  const carModels = ['veh_car','veh_taxi','kn_taxi','veh_kei_van','veh_truck','kn_truck_flat'];
-  const plan = [];
-  const add = (kind, model, loop, reverse, sFrac, speed) =>
-    plan.push({kind, model, loop, reverse, sFrac, speed});
-  // 汽车 12 辆：核心环线双向 + 外围 1 辆
-  [['A',0],['A',0],['A',0],['A',1],['A',1],['A',1],['B',0],['B',0],['B',1],['B',1],['C',0],['D',0]]
-    .forEach(([loop,rev],i) => add('car', carModels[i%carModels.length], loop, !!rev, (i*0.37)%1, 7.5+(i%3)*1.4));
-  // 单车 6 + 摩托 6（带骑手 NPC）
-  [['A',0],['A',0],['A',1],['B',0],['B',0],['B',1]]
-    .forEach(([loop,rev],i) => add('bike','pf_bicycle',loop,!!rev,(i*0.41+0.13)%1,7.2+(i%3)*0.4));
-  [['A',1],['A',1],['B',0],['B',0],['C',1],['D',1]]
-    .forEach(([loop,rev],i) => add('moped','pf_moped',loop,!!rev,(i*0.43+0.29)%1,11.8+(i%3)*1.1));
-  let riderIdx = 0;
-  for(const item of plan){
-    const lane = item.kind==='car' ? 1.8 : item.kind==='moped' ? 2.7 : 3.1;
-    const loop = getLoop(item.loop, item.reverse, lane);
-    const mesh = makeVehicleMesh(templates[item.model], VEH_MODELS[item.model].h);
-    const v = { ...item, loopObj:loop, s:item.sFrac*loop.length, cruise:item.speed,
-      speed:item.speed, heading:0, pos:new THREE.Vector3(), holder:mesh.holder,
-      len:mesh.len, wid:mesh.wid, state:'auto', pedal:Math.random()*6, rider:null, riderBones:null,
-      radius:item.kind==='car'?1.55:0.75,
-      maxSpeed:item.kind==='car'?22:item.kind==='moped'?14:11 };
-    if(item.kind !== 'car'){
-      const key = RIDER_KEYS[riderIdx++ % RIDER_KEYS.length];
-      v.rider = makeCharacter(key, 1.68);
-      v.riderKey = key;
+  for(const item of (data.instances || [])){
+    const tpl = templates[item.model_code];
+    if(!tpl) continue;
+    const lane = Number(item.lane_offset) || (item.kind==='car' ? 1.8 : item.kind==='moped' ? 2.7 : 3.1);
+    const loop = getLoop(item.loop, !!item.reverse, lane);
+    if(!loop) continue;
+    const mesh = makeVehicleMesh(tpl, Number(item.target_h) || 1.5);
+    const spd = Number(item.speed) || 8.0;
+    const v = {
+      instanceKey: item.instance_key || '',
+      kind: item.kind || 'car',
+      model: item.model_code,
+      loop: item.loop,
+      reverse: !!item.reverse,
+      sFrac: Number(item.s_frac) || 0,
+      loopObj: loop,
+      s: (Number(item.s_frac) || 0) * loop.length,
+      cruise: spd,
+      speed: item.state === 'parked' ? 0 : spd,
+      heading: Number(item.yaw) || 0,
+      pos: new THREE.Vector3(Number(item.pos_x)||0, Number(item.pos_y)||0, Number(item.pos_z)||0),
+      holder: mesh.holder,
+      len: mesh.len,
+      wid: mesh.wid,
+      state: item.state === 'parked' ? 'parked' : 'auto',
+      wearPct: Number(item.wear_pct) || 0,
+      pedal: ((Number(item.s_frac)||0) * 6.283),
+      rider: null,
+      riderBones: null,
+      riderKey: item.rider_model_code || '',
+      radius: Number(item.radius) || (item.kind==='car' ? 1.55 : 0.75),
+      maxSpeed: Number(item.max_speed) || (item.kind==='car' ? 22 : item.kind==='moped' ? 14 : 11)
+    };
+    if(v.riderKey){
+      v.rider = makeCharacter(v.riderKey, 1.68);
       v.riderBones = riderBones(v.rider.holder);
       v.rider.play('Idle', 0);
     }
     v.holder.visible = false; if(v.rider) v.rider.holder.visible = false;
     traffic.push(v);
-    placeVehicle(v, 0);
+    if(v.state === 'parked'){
+      v.holder.position.copy(v.pos);
+      v.holder.rotation.y = v.heading;
+    } else {
+      placeVehicle(v, 0);
+    }
   }
+  const cars = traffic.filter(v=>v.kind==='car').length;
+  const bikes = traffic.filter(v=>v.kind==='bike').length;
+  const mopeds = traffic.filter(v=>v.kind==='moped').length;
   window.__trafficReady = true;
   window.__trafficInfo = () => ({
-    total:traffic.length,
-    cars:traffic.filter(v=>v.kind==='car').length,
-    bikes:traffic.filter(v=>v.kind==='bike').length,
-    mopeds:traffic.filter(v=>v.kind==='moped').length,
-    riders:traffic.filter(v=>v.rider).length,
-    driving:driving ? driving.kind : null,
-    models:[...new Set(traffic.map(v=>v.model))],
+    total: traffic.length,
+    cars: traffic.filter(v=>v.kind==='car').length,
+    bikes: traffic.filter(v=>v.kind==='bike').length,
+    mopeds: traffic.filter(v=>v.kind==='moped').length,
+    riders: traffic.filter(v=>v.rider).length,
+    driving: driving ? driving.kind : null,
+    models: [...new Set(traffic.map(v=>v.model))],
+    source: 'backend:/api/models/traffic',
+    seed: data.generator ? data.generator.seed : null,
+    roadCount: data.generator ? data.generator.road_count : null
   });
   const stats = document.getElementById('stats');
-  stats.textContent += ' · 交通 汽车12/单车6/摩托6';
+  if(stats) stats.textContent += ` · 交通 汽车${cars}/单车${bikes}/摩托${mopeds}`;
 }
 const trafficPromise = loadTraffic().catch(err => {
   console.error('交通加载失败', err);
@@ -5542,7 +5591,7 @@ function exitVehicle(){
   if(!driving) return false;
   const v = driving;
   driving = null;
-  v.state = 'parked'; v.speed = 0;
+  v.state = 'parked'; v.speed = 0; _saveTrafficState(v);
   const sideDist = v.kind==='car' ? 1.9 : 1.0;
   heroState.pos.set(v.pos.x - Math.cos(v.heading)*sideDist, 0,
                     v.pos.z + Math.sin(v.heading)*sideDist);
