@@ -78,14 +78,12 @@
   #actBtns button[data-key]{position:relative}
   #actBtns button[data-key]::after{content:attr(data-key);position:absolute;right:1px;bottom:0;font-size:9px;line-height:1.1;padding:1px 3px;border-radius:4px;background:rgba(10,18,28,.72);color:#fff;font-weight:700;letter-spacing:-.2px;pointer-events:none}
   #actBtns button.key-flash{transform:scale(.92);box-shadow:0 0 0 2px #ffca28,0 4px 14px rgba(0,0,0,.32)}
-  #btnVehicle{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:9;display:none;
-    padding:13px 30px;font-size:16px;background:rgba(216,90,32,.94);box-shadow:0 8px 24px rgba(0,0,0,.28);touch-action:none;user-select:none;-webkit-user-select:none}
+  #actBtns #btnVehicle{background:rgba(216,90,32,.94);font-weight:700}
   @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:5px 6px}button{padding:7px 11px;font-size:12px}}
   @media(orientation:landscape){
     #joy{left:22px;bottom:22px;width:112px;height:112px}
     #actBtns{right:18px;bottom:18px;grid-template-columns:repeat(4,48px);gap:8px}
     #actBtns button{width:48px;height:48px;font-size:13px}
-    #btnVehicle{bottom:26px}
   }
   #actBtns button,.actions button,#btnVehicle{opacity:.8}
   #actBtns button.dragging{opacity:1;box-shadow:0 0 0 3px #ffca28,0 10px 26px rgba(0,0,0,.35);z-index:20;position:relative}
@@ -293,6 +291,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 </div>
 <div id="joy"><div id="joyKnob"></div></div>
 <div id="actBtns">
+  <button id="btnVehicle" type="button" data-key="E" title="开车 (E)：走近白色 SHUTO 车点此上车">开车</button>
   <button id="btnAttack" type="button" data-key="J" title="打击 (J / 1)">打击</button>
   <button id="btnPunch" type="button" data-key="U" title="挥拳 (U / 2)">挥拳</button>
   <button id="btnBlock" type="button" data-key="Q" title="格挡 (Q / 9)">格挡</button>
@@ -316,7 +315,6 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <span id="heroPickerList" style="display:contents"></span>
   <button class="hp-close" type="button" id="heroPickerClose">收起</button>
 </div>
-<button id="btnVehicle" type="button">上车 (E)</button>
 <div id="progressWrap" role="status" aria-live="polite">
   <div class="load-card">
     <div class="load-title">FDSGAME · 横滨大世界 × 长风云海</div>
@@ -5517,6 +5515,11 @@ async function loadTraffic(){
       placeVehicle(v, 0);
     }
   }
+  const _spawnCar = traffic.find(v=>v.model==='veh_shuto_kai_gt') || traffic.find(v=>String(v.model).startsWith('veh_shuto'));
+  if(_spawnCar){ _spawnCar.state='parked'; _spawnCar.speed=0; _spawnCar.heading=Math.PI/2;
+    _spawnCar.pos.set(-17.2,0,3.4); _spawnCar.holder.position.copy(_spawnCar.pos);
+    _spawnCar.holder.rotation.y=_spawnCar.heading; _spawnCar.holder.visible=true;
+    window.__spawnCar={model:_spawnCar.model,x:_spawnCar.pos.x,z:_spawnCar.pos.z}; }
   const cars = traffic.filter(v=>v.kind==='car').length;
   const bikes = traffic.filter(v=>v.kind==='bike').length;
   const mopeds = traffic.filter(v=>v.kind==='moped').length;
@@ -5602,7 +5605,7 @@ function enterVehicle(v){
   camDist = v.kind==='car' ? 9.5 : 7;
   camYaw = v.heading - Math.PI;
   snapCamera = true;
-  _setBtnVehicle('block', '下车 (E)');
+  _setBtnVehicle('block', '下车');
   window.__driveState = { kind:v.kind, model:v.model, speed:v.speed };
   return true;
 }
@@ -5620,13 +5623,13 @@ function exitVehicle(){
   if(hero){ hero.holder.visible = true; hero.holder.position.copy(heroState.pos);
     hero.holder.rotation.set(0, heroState.heading, 0); }
   camDist = 7; snapCamera = true;
-  _setBtnVehicle('none');
+  _setBtnVehicle('block', '开车');
   window.__driveState = null;
   return true;
 }
 btnVehicle.addEventListener('click', () => {
   if(driving) exitVehicle();
-  else { const near = nearestVehicle(); if(near) enterVehicle(near.v); }
+  else { const near = nearestVehicle(6); if(near) enterVehicle(near.v); else _setBtnVehicle('block','走近车'); }
 });
 window.__traffic = traffic;
 window.__updateTraffic = updateTraffic; // 确定性步进验证用
@@ -5905,9 +5908,9 @@ function updateTraffic(dt){
   if(!driving){
     const near = (hero && mode === 'follow') ? nearestVehicle() : null;
     if(near){
-      _setBtnVehicle('block', near.v.speed > 0.5 ? '抢车 (E)' : '上车 (E)');
+      _setBtnVehicle('block', near.v.speed > 0.5 ? '抢车' : '开车');
     } else {
-      _setBtnVehicle('none');
+      _setBtnVehicle('block', '开车');
     }
   }
 }
@@ -6450,7 +6453,7 @@ window.__updatePhysics = updatePhysics;
   const btns=[...document.querySelectorAll('#actBtns button'), document.getElementById('btnVehicle')];
   for(const btn of btns){
     const off=saved[btn.id]||{x:0,y:0};
-    const base=btn.id==='btnVehicle'?'translateX(-50%) ':''; btn.style.transform=`${base}translate(${off.x}px,${off.y}px)`;
+    const base=''; btn.style.transform=`${base}translate(${off.x}px,${off.y}px)`;
     let timer=null, dragging=false, sx=0, sy=0, ox=off.x, oy=off.y, moved=false;
     let baseLeft=0, baseTop=0, baseW=0, baseH=0;
     btn.addEventListener('pointerdown', e=>{
