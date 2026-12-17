@@ -1123,7 +1123,7 @@ export class ScriptZoneManager {
   async loadAndMount({ initialMode = 'ground', automatic = false, clean = false, unifiedPad = false, getGroundY = null, resolveFlightCollision = null, onCityTouchdown = null, onLandingState = null } = {}) {
     let zones = [];
     try {
-      const r = await Promise.race([this.api.fetchAuth('/api/script-zones?map_id=0', 2), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))]);
+      const r = await Promise.race([this.api.fetchAuth('/api/script-zones?map_id=0', 0), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1200))]);
       if (r.ok) {
         const d = await r.json();
         // Fixed backend key: API returns d.zones (keep fallback to d.script_zones for compatibility)
