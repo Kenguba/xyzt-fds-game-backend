@@ -57,7 +57,7 @@ S StageFromHp(int hp, int hpMax) {
 }
 }  // namespace
 
-void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
+void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
     auto rl = Policy::RateLimit, rp = Policy::ReadPull;
 
     // 1. GET /api/models?category=living|building|vehicle_object|all（公开只读，前后端同源）
@@ -260,6 +260,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         auto* s = db.Router().Route(DbRole::Meta);
         if (!s) return Err(fd, 503, "db_down");
         S zoneKey = QStr(r.query, "zone_key"), modelCode = QStr(r.query, "model_code");
+        S qCountry = QStr(r.query, "country"), qProv = QStr(r.query, "province"), qRegion = QStr(r.query, "region");
+        S qCx = QStr(r.query, "cx"), qCz = QStr(r.query, "cz"), qRad = QStr(r.query, "r");
         S minX = QStr(r.query, "min_x"), maxX = QStr(r.query, "max_x");
         S minZ = QStr(r.query, "min_z"), maxZ = QStr(r.query, "max_z");
         S chunkX = QStr(r.query, "chunk_x"), chunkZ = QStr(r.query, "chunk_z"), chunkSz = QStr(r.query, "chunk_size");
@@ -287,6 +289,15 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         };
         if (!zoneKey.empty()) addCond("zone_key=", zoneKey);
         if (!modelCode.empty()) addCond("model_code=", modelCode);
+        if (!qCountry.empty()) { params.push_back(qCountry); where += " AND region_id IN (SELECT id FROM world_regions WHERE country_code=$" + std::to_string(params.size()) + " AND deleted_at IS NULL)"; }
+        if (!qProv.empty()) { params.push_back(qProv); where += " AND region_id IN (SELECT id FROM world_regions WHERE subdivision_code=$" + std::to_string(params.size()) + " AND deleted_at IS NULL)"; }
+        if (!qRegion.empty()) { params.push_back(qRegion); where += " AND region_id IN (SELECT id FROM world_regions WHERE (region_code=$" + std::to_string(params.size()) + " OR id::text=$" + std::to_string(params.size()) + ") AND deleted_at IS NULL)"; }
+        if (!qCx.empty() && !qCz.empty() && !qRad.empty()) {
+            params.push_back(qCx); S cxR = "$" + std::to_string(params.size());
+            params.push_back(qCz); S czR = "$" + std::to_string(params.size());
+            params.push_back(qRad); S rR = "$" + std::to_string(params.size());
+            where += " AND ((pos_x-" + cxR + "::double precision)*(pos_x-" + cxR + "::double precision)+(pos_z-" + czR + "::double precision)*(pos_z-" + czR + "::double precision))<=(" + rR + "::double precision*" + rR + "::double precision)";
+        }
         if (!minX.empty() && !maxX.empty() && !minZ.empty() && !maxZ.empty()) {
             addCond("pos_x>=", minX);
             addCond("pos_x<=", maxX);
@@ -298,11 +309,20 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         params.push_back(std::to_string(offset));
         S offRef = "$" + std::to_string(params.size());
         std::lock_guard<std::mutex> g(s->Mutex());
+        S regMap = "{";
+        if (PGresult* rr = s->Query("SELECT id,region_code,country_code,subdivision_code,region_name,display_name FROM world_regions WHERE deleted_at IS NULL", {})) {
+            for (int i = 0; i < PQntuples(rr); ++i) {
+                if (i) regMap += ",";
+                regMap += "\"" + S(PQgetvalue(rr,i,0)) + "\":{\"code\":\"" + Esc(PQgetvalue(rr,i,1)) + "\",\"country\":\"" + Esc(PQgetvalue(rr,i,2)) + "\",\"province\":\"" + Esc(PQgetvalue(rr,i,3)) + "\",\"name\":\"" + Esc(PQgetvalue(rr,i,4)) + "\",\"display\":\"" + Esc(PQgetvalue(rr,i,5)) + "\"}";
+            }
+            PQclear(rr);
+        }
+        regMap += "}";
         PGresult* res = s->Query(
             ("SELECT id,instance_key,model_table,model_code,zone_key,owner_uid,pos_x,pos_y,pos_z,yaw,"
-            "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev "
+            "scale,hp,hp_max,life_state,collapse_stage,wear_pct,time_seed,attachments_json::text,state_json::text,rev,COALESCE(region_id,0) "
             "FROM model_instances " + where + " ORDER BY id ASC LIMIT " + limRef + " OFFSET " + offRef).c_str(), params);
-        S out = "{\"limit\":" + std::to_string(limit) + ",\"offset\":" + std::to_string(offset) + ",\"instances\":[";
+        S out = "{\"limit\":" + std::to_string(limit) + ",\"offset\":" + std::to_string(offset) + ",\"regions\":" + regMap + ",\"instances\":[";
         if (res) {
             for (int i = 0; i < PQntuples(res); ++i) {
                 if (i) out += ",";
@@ -315,7 +335,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                        ",\"hp_max\":" + G(12) + ",\"life_state\":\"" + Esc(G(13)) +
                        "\",\"collapse_stage\":\"" + Esc(G(14)) + "\",\"wear_pct\":" + G(15) +
                        ",\"time_seed\":" + G(16) + ",\"attachments\":" + G(17) +
-                       ",\"state\":" + G(18) + ",\"rev\":" + G(19) + "}";
+                       ",\"state\":" + G(18) + ",\"rev\":" + G(19) + ",\"region_id\":" + G(20) + "}";
             }
             PQclear(res);
         }
@@ -323,10 +343,10 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         HttpReply(fd, 200, kJ, out);
     }, rp);
 
-    // 4a. GET /api/models/events — 只读拉取区域/实例破坏与修复事件账本（用于刷新重放与审计）
+    // 4a. GET /api/models/events — 只读拉取破坏与修复事件账本（路由至 DbRole::Audit）
     http.Route("GET", "/api/models/events", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db_down");
-        auto* s = db.Router().Route(DbRole::Meta);
+        auto* s = db.Router().Route(DbRole::Audit);
         if (!s) return Err(fd, 503, "db_down");
         S zone = QStr(r.query, "zone_key"), tid = QStr(r.query, "target_instance_id");
         int lim = std::clamp(std::atoi(QStr(r.query, "limit").c_str()), 1, 500);
@@ -422,10 +442,10 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
                   ",\"post_state\":" + postState + "}");
     }, rl);
 
-    // 5. GET/POST /api/models/ledger — 追加式只增账本（按 ledger_key 幂等）
+    // 5. POST /api/models/ledger — 追加式只增账本（路由至 DbRole::Audit，按 ledger_key 幂等）
     http.Route("POST", "/api/models/ledger", false, [&db](int fd, const Request& r) {
         if (!db.Connected()) return Err(fd, 503, "db_down");
-        auto* s = db.Router().Route(DbRole::Meta);
+        auto* s = db.Router().Route(DbRole::Audit);
         if (!s) return Err(fd, 503, "db_down");
         S ledgerKey, modelCode, srcRef, dstRef, reason, eventRef;
         int64_t accountId = 0, instId = 0, delta = 0, balAfter = 0;
@@ -548,4 +568,177 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock&) {
         out += "]}";
         HttpReplyEx(fd, 200, kJ, out, "Cache-Control: public, max-age=30\r\n");
     }, rp);
+
+    // 8. POST /api/models/demolish — 原子拆楼写接口（鉴权 + FOR UPDATE + expected_rev CAS -> 409 + 稀疏快照 + Audit 账本）
+    http.Route("POST", "/api/models/demolish", false, [&db, &clock](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        AccountRecord me;
+        if (int rc = auth::Authenticate(db, r, me); rc != 0) return Err(fd, rc, "unauthorized");
+        auto* meta = db.Router().Route(DbRole::Meta);
+        auto* audit = db.Router().Route(DbRole::Audit);
+        if (!meta || !audit) return Err(fd, 503, "db_down");
+        S op = "hit", eventKey, toolCode = "sledgehammer", stage = "intact", maskHex, hpJson = "{}";
+        int64_t bid = 0, mapId = 0, expRev = 0, intactPct = 100, dmg = 0, hx = 0, hy = 0, hz = 0, revEvt = 0;
+        bool bad = false;
+        if (!FJ::Parse(r.body, [&](SV k, SV v, bool st) {
+            if (k == "op" && st) op = FJ::Str(v);
+            else if (k == "event_key" && st) eventKey = FJ::Str(v);
+            else if (k == "tool_code" && st) toolCode = FJ::Str(v);
+            else if (k == "stage" && st) stage = FJ::Str(v);
+            else if (k == "destroyed_mask_hex" && st) maskHex = FJ::Str(v);
+            else if (k == "hp_overrides" && !st && !v.empty() && v.front() == '{') hpJson = S(v);
+            else if (k == "building_id" && !st) { if (!FJ::StrictInt64(v, bid) || bid <= 0) bad = true; }
+            else if (k == "map_id" && !st) { if (!FJ::StrictInt64(v, mapId)) bad = true; }
+            else if (k == "expected_rev" && !st) { if (!FJ::StrictInt64(v, expRev) || expRev < 0) bad = true; }
+            else if (k == "intact_pct" && !st) { if (!FJ::StrictInt64(v, intactPct) || intactPct < 0 || intactPct > 100) bad = true; }
+            else if (k == "damage" && !st) { if (!FJ::StrictInt64(v, dmg) || dmg < 0) bad = true; }
+            else if (k == "hit_x_mm" && !st) FJ::StrictInt64(v, hx);
+            else if (k == "hit_y_mm" && !st) FJ::StrictInt64(v, hy);
+            else if (k == "hit_z_mm" && !st) FJ::StrictInt64(v, hz);
+            else if (k == "reverts_event_id" && !st) FJ::StrictInt64(v, revEvt);
+        }) || bad || bid <= 0 || !KeyOk(eventKey, 120)) return Err(fd, 400, "bad_demolish_body");
+        if (op != "hit" && op != "collapse" && op != "revert" && op != "reset") return Err(fd, 400, "bad_op");
+        if (op == "reset") { maskHex.clear(); hpJson = "{}"; stage = "intact"; intactPct = 100; }
+        const uint64_t tick = clock.NowTick();
+        int64_t curRev = 0, newRev = 1;
+        {
+            std::lock_guard<std::mutex> g(meta->Mutex());
+            if (!meta->BeginTx()) return Err(fd, 500, "tx_begin_err");
+            PGresult* cur = meta->Query("SELECT rev, encode(destroyed_mask,'hex'), hp_overrides::text, stage, intact_pct FROM building_damage_snapshots WHERE building_id=$1 FOR UPDATE", {std::to_string(bid)});
+            if (cur && PQntuples(cur) > 0) {
+                curRev = std::atoll(PQgetvalue(cur, 0, 0));
+                if (expRev > 0 && curRev != expRev) {
+                    S conflict = "{\"error\":\"rev_conflict\",\"current_rev\":" + std::to_string(curRev) +
+                                 ",\"destroyed_mask_hex\":\"" + PQgetvalue(cur,0,1) + "\",\"hp_overrides\":" + PQgetvalue(cur,0,2) +
+                                 ",\"stage\":\"" + Esc(PQgetvalue(cur,0,3)) + "\",\"intact_pct\":" + PQgetvalue(cur,0,4) + "}";
+                    PQclear(cur); meta->EndTx(0);
+                    return HttpReply(fd, 409, kJ, conflict);
+                }
+                PQclear(cur);
+            } else if (cur) { PQclear(cur); }
+            newRev = curRev + 1;
+            S byteaParam = "\\x" + maskHex;
+            bool ok = meta->ExecOk(
+                "INSERT INTO building_damage_snapshots(building_id,map_id,rev,destroyed_mask,hp_overrides,stage,intact_pct,updated_at) "
+                "VALUES($1,$2,$3,$4::bytea,$5::jsonb,$6,$7,NOW()) "
+                "ON CONFLICT(building_id) DO UPDATE SET rev=EXCLUDED.rev,destroyed_mask=EXCLUDED.destroyed_mask,"
+                "hp_overrides=EXCLUDED.hp_overrides,stage=EXCLUDED.stage,intact_pct=EXCLUDED.intact_pct,updated_at=NOW()",
+                {std::to_string(bid), std::to_string(mapId), std::to_string(newRev), byteaParam, hpJson, stage, std::to_string(intactPct)});
+            if (meta->EndTx(ok ? 1 : 0) != (ok ? 1 : 0) || !ok) return Err(fd, 500, "demolish_save_err");
+        }
+        {
+            std::lock_guard<std::mutex> g(audit->Mutex());
+            S evType = (op == "hit") ? "destroy" : op;
+            if (PGresult* er = audit->Query(
+                "INSERT INTO model_events(event_key,event_type,tick,actor_uid,building_id,model_code,tool_code,hit_x_mm,hit_y_mm,hit_z_mm,pre_rev,post_rev,reverts_event_id,source_zone_key,damage) "
+                "VALUES($1,$2,$3,$4,$5,'bld_demo_waterfront_2f',$6,$7,$8,$9,$10,$11,$12,'demo_demolition',$13) ON CONFLICT(event_key) DO NOTHING",
+                {eventKey, evType, std::to_string(tick), std::to_string(me.uid), std::to_string(bid), toolCode,
+                 std::to_string(hx), std::to_string(hy), std::to_string(hz), std::to_string(curRev), std::to_string(newRev), std::to_string(revEvt), std::to_string(dmg)})) PQclear(er);
+            if (PGresult* lr = audit->Query(
+                "INSERT INTO model_ledger(ledger_key,account_id,instance_id,model_code,delta,balance_after,reason,event_ref,tick,building_id) "
+                "VALUES($1,$2,$3,'bld_demo_waterfront_2f',$4,$5,$6,$7,$8,$3) ON CONFLICT(ledger_key) DO NOTHING",
+                {"ldg_" + eventKey, std::to_string(me.uid), std::to_string(bid), std::to_string(op == "reset" || op == "revert" ? dmg : -dmg),
+                 std::to_string(intactPct), toolCode, eventKey, std::to_string(tick)})) PQclear(lr);
+        }
+        HttpReply(fd, 200, kJ, "{\"ok\":true,\"building_id\":" + std::to_string(bid) + ",\"rev\":" + std::to_string(newRev) +
+                  ",\"tick\":" + std::to_string(tick) + ",\"stage\":\"" + Esc(stage) + "\",\"intact_pct\":" + std::to_string(intactPct) + "}");
+    }, rl);
+
+    // 9. GET/POST/DELETE /api/scene/placements — 场景模型选型与摆放持久化（刷新不丢，驱动 /game 与 /map 渲染）
+    http.Route("GET", "/api/scene/placements", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S qRegion = QStr(r.query, "region"), qModel = QStr(r.query, "model_code");
+        std::vector<S> params; S where = "WHERE deleted_at IS NULL";
+        if (!qRegion.empty()) { params.push_back(qRegion); where += " AND region_id IN (SELECT id FROM world_regions WHERE (region_code=$" + std::to_string(params.size()) + " OR id::text=$" + std::to_string(params.size()) + ") AND deleted_at IS NULL)"; }
+        if (!qModel.empty()) { params.push_back(qModel); where += " AND model_code=$" + std::to_string(params.size()); }
+        std::lock_guard<std::mutex> g(s->Mutex());
+        S regMap = "{";
+        if (PGresult* rr = s->Query("SELECT id,region_code,country_code,subdivision_code,region_name,display_name FROM world_regions WHERE deleted_at IS NULL", {})) {
+            for (int i = 0; i < PQntuples(rr); ++i) {
+                if (i) regMap += ",";
+                regMap += "\"" + S(PQgetvalue(rr,i,0)) + "\":{\"code\":\"" + Esc(PQgetvalue(rr,i,1)) + "\",\"country\":\"" + Esc(PQgetvalue(rr,i,2)) + "\",\"province\":\"" + Esc(PQgetvalue(rr,i,3)) + "\",\"name\":\"" + Esc(PQgetvalue(rr,i,4)) + "\",\"display\":\"" + Esc(PQgetvalue(rr,i,5)) + "\"}";
+            }
+            PQclear(rr);
+        }
+        regMap += "}";
+        S arr = "[";
+        if (PGresult* res = s->Query(("SELECT id,placement_key,map_id,region_id,model_table,model_code,style_variant,season_override,pos_x_mm,pos_y_mm,pos_z_mm,yaw_mdeg,scale_permille,params_json::text,rev FROM scene_model_placements " + where + " ORDER BY id ASC LIMIT 500").c_str(), params)) {
+            for (int i = 0; i < PQntuples(res); ++i) {
+                if (i) arr += ",";
+                auto G = [&](int c){ return S(PQgetvalue(res,i,c)); };
+                arr += "{\"id\":" + G(0) + ",\"placement_key\":\"" + Esc(G(1)) + "\",\"map_id\":" + G(2) + ",\"region_id\":" + G(3) +
+                       ",\"model_table\":\"" + Esc(G(4)) + "\",\"model_code\":\"" + Esc(G(5)) + "\",\"style_variant\":\"" + Esc(G(6)) +
+                       "\",\"season_override\":\"" + Esc(G(7)) + "\",\"pos_x_mm\":" + G(8) + ",\"pos_y_mm\":" + G(9) + ",\"pos_z_mm\":" + G(10) +
+                       ",\"yaw_mdeg\":" + G(11) + ",\"scale_permille\":" + G(12) + ",\"params\":" + G(13) + ",\"rev\":" + G(14) + "}";
+            }
+            PQclear(res);
+        }
+        arr += "]";
+        HttpReply(fd, 200, kJ, "{\"regions\":" + regMap + ",\"placements\":" + arr + "}");
+    }, rp);
+
+    http.Route("POST", "/api/scene/placements", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        AccountRecord me; int64_t uid = 0;
+        if (auth::Authenticate(db, r, me) == 0) uid = me.uid;
+        S pkey, mtable = "vehicle_object_models", mcode, styleVar = "camp_lush", seasonOv, rcode, paramsJson = "{}";
+        int64_t mid = 0, rid = 0, px = 0, py = 0, pz = 0, yaw = 0, sc = 1000;
+        bool bad = false;
+        if (!FJ::Parse(r.body, [&](SV k, SV v, bool st) {
+            if (k == "placement_key" && st) pkey = FJ::Str(v);
+            else if (k == "model_table" && st) mtable = FJ::Str(v);
+            else if (k == "model_code" && st) mcode = FJ::Str(v);
+            else if (k == "style_variant" && st) styleVar = FJ::Str(v);
+            else if (k == "season_override" && st) seasonOv = FJ::Str(v);
+            else if (k == "region_code" && st) rcode = FJ::Str(v);
+            else if (k == "params" && !st && !v.empty() && v.front() == '{') paramsJson = S(v);
+            else if (k == "map_id" && !st) FJ::StrictInt64(v, mid);
+            else if (k == "region_id" && !st) FJ::StrictInt64(v, rid);
+            else if (k == "pos_x_mm" && !st) FJ::StrictInt64(v, px);
+            else if (k == "pos_y_mm" && !st) FJ::StrictInt64(v, py);
+            else if (k == "pos_z_mm" && !st) FJ::StrictInt64(v, pz);
+            else if (k == "yaw_mdeg" && !st) FJ::StrictInt64(v, yaw);
+            else if (k == "scale_permille" && !st) FJ::StrictInt64(v, sc);
+        }) || bad || !KeyOk(mcode, 64)) return Err(fd, 400, "bad_placement_body");
+        if (pkey.empty()) pkey = "plc_" + mcode + "_" + std::to_string((long long)std::time(nullptr));
+        if (yaw < 0 || yaw >= 360000) yaw = 0;
+        if (sc < 50 || sc > 20000) sc = 1000;
+        std::lock_guard<std::mutex> g(s->Mutex());
+        if (rid == 0 && !rcode.empty()) {
+            if (PGresult* rr = s->Query("SELECT id FROM world_regions WHERE region_code=$1 AND deleted_at IS NULL", {rcode})) {
+                if (PQntuples(rr) > 0) rid = std::atoll(PQgetvalue(rr, 0, 0));
+                PQclear(rr);
+            }
+        }
+        S outId = "0", outRev = "1";
+        PGresult* res = s->Query(
+            "INSERT INTO scene_model_placements(placement_key,map_id,region_id,model_table,model_code,style_variant,season_override,pos_x_mm,pos_y_mm,pos_z_mm,yaw_mdeg,scale_permille,params_json,updated_by_uid) "
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14) "
+            "ON CONFLICT(placement_key) DO UPDATE SET region_id=EXCLUDED.region_id,model_code=EXCLUDED.model_code,style_variant=EXCLUDED.style_variant,"
+            "season_override=EXCLUDED.season_override,pos_x_mm=EXCLUDED.pos_x_mm,pos_y_mm=EXCLUDED.pos_y_mm,pos_z_mm=EXCLUDED.pos_z_mm,"
+            "yaw_mdeg=EXCLUDED.yaw_mdeg,scale_permille=EXCLUDED.scale_permille,params_json=EXCLUDED.params_json,updated_by_uid=EXCLUDED.updated_by_uid,"
+            "rev=scene_model_placements.rev+1,deleted_at=NULL,updated_at=NOW() RETURNING id,rev",
+            {pkey, std::to_string(mid), std::to_string(rid), mtable, mcode, styleVar, seasonOv,
+             std::to_string(px), std::to_string(py), std::to_string(pz), std::to_string(yaw), std::to_string(sc), paramsJson, std::to_string(uid)});
+        if (!res || PQntuples(res) == 0) { if (res) PQclear(res); return Err(fd, 500, "placement_save_err"); }
+        outId = PQgetvalue(res, 0, 0); outRev = PQgetvalue(res, 0, 1); PQclear(res);
+        HttpReply(fd, 200, kJ, "{\"ok\":true,\"id\":" + outId + ",\"placement_key\":\"" + Esc(pkey) + "\",\"region_id\":" + std::to_string(rid) +
+                  ",\"model_code\":\"" + Esc(mcode) + "\",\"style_variant\":\"" + Esc(styleVar) + "\",\"rev\":" + outRev + "}");
+    }, rl);
+
+    http.Route("DELETE", "/api/scene/placements", false, [&db](int fd, const Request& r) {
+        if (!db.Connected()) return Err(fd, 503, "db_down");
+        auto* s = db.Router().Route(DbRole::Meta);
+        if (!s) return Err(fd, 503, "db_down");
+        S pkey = QStr(r.query, "placement_key");
+        if (pkey.empty()) return Err(fd, 400, "missing_placement_key");
+        std::lock_guard<std::mutex> g(s->Mutex());
+        PGresult* res = s->Query("UPDATE scene_model_placements SET deleted_at=NOW() WHERE placement_key=$1 AND deleted_at IS NULL RETURNING id", {pkey});
+        int n = res ? PQntuples(res) : 0; if (res) PQclear(res);
+        HttpReply(fd, 200, kJ, "{\"ok\":true,\"deleted\":" + std::to_string(n) + "}");
+    }, rl);
 }
