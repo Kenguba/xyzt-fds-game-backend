@@ -3166,7 +3166,7 @@ async function loadCharacters(){
     }
   };
   window.__swimAnimPack = null;
-  Promise.all(['./ual-combat-clips.json','./ual-extra-loco-life.json','./community-ladder-parkour-clips.json','./ual-swim-clips.json','./ual-climb-clips.json','./mixamo-ladder-clips.json'].map(u=>fetchJsonCached(u).catch(()=>null)))
+  Promise.all(['./ual-combat-clips.json','./ual-extra-loco-life.json','./community-ladder-parkour-clips.json','./ual-swim-clips.json'].map(u=>fetchJsonCached(u).catch(()=>null)))
     .then(ex=>{
       window.__extraClipPacks = ex.slice(0,3).filter(Boolean).length;
       const sw = ex[3];
@@ -3262,10 +3262,10 @@ async function loadCharacters(){
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
         wingOpen: +anim.wingOpen.toFixed(2),
-        thighLX: legs[0]?.thigh ? +legs[0].thigh.rotation.x.toFixed(3) : 0,
-        kneeLX: legs[0]?.knee ? +legs[0].knee.rotation.x.toFixed(3) : 0,
-        armRX: arms[1]?.armBone ? +arms[1].armBone.rotation.x.toFixed(3) : 0,
-        bladeVisible: !!(bladeNode && bladeNode.visible),
+        thighLX: rig.legs?.[0]?.thigh ? +rig.legs[0].thigh.rotation.x.toFixed(3) : 0,
+        kneeLX: rig.legs?.[0]?.knee ? +rig.legs[0].knee.rotation.x.toFixed(3) : 0,
+        armRX: rig.arms?.[1]?.armBone ? +rig.arms[1].armBone.rotation.x.toFixed(3) : 0,
+        bladeVisible: !!(rig.blade && rig.blade.visible),
         flightFxActive: showFlightFx,
         thrusterScale: +tScale.toFixed(2),
         dims
@@ -3662,7 +3662,7 @@ function joyMove(e){
   joyVec.x = dx; joyVec.y = dy;
   joyKnob.style.transform = `translate(calc(-50% + ${dx*34}px), calc(-50% + ${dy*34}px))`;
 }
-joy.addEventListener('pointerdown', e => { joyPointer = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); });
+joy.addEventListener('pointerdown', e => { e.preventDefault(); joyPointer = e.pointerId; try{ joy.setPointerCapture(e.pointerId); }catch{} joyMove(e); });
 joy.addEventListener('pointermove', e => { if(e.pointerId === joyPointer) joyMove(e); });
 const joyEnd = e => {
   if(e.pointerId !== joyPointer) return;
@@ -10041,7 +10041,7 @@ window.__portPerf = function(){
     if(p.ok && p.data && p.data.ok){
       state.online = true; state.mode = 'online'; state.corsBlocked = false;
       if(typeof p.data.t === 'number') syncServerClock(p.data.t);
-      const tm = await apiReq('/api/time', { auth: !!state.token, timeoutMs: 4000 });
+      const tm = state.token ? await apiReq('/api/time', { auth: true, timeoutMs: 4000 }) : { ok: false, status: 0, data: null };
       if(tm.ok && tm.data && typeof tm.data.t === 'number'){
         syncServerClock(tm.data.t, tm.data.season ?? 0, tm.data.seasonName || ['春','夏','秋','冬'][tm.data.season ?? 0] || '春');
       }
@@ -10144,11 +10144,7 @@ window.__portPerf = function(){
       if(rMe.ok && rMe.data){ me = rMe.data; state.user = me; ACCOUNT.uid = String(me.uid||ACCOUNT.uid); ACCOUNT.nickname = me.nickname||ACCOUNT.nickname; }
       const rObj = await apiReq('/api/objects', { auth:true });
       if(rObj.ok && rObj.data && Array.isArray(rObj.data.objects)){ objs = rObj.data.objects; state.objects = objs; }
-      const rGr = await apiReq('/api/v1/growth/state', { auth:true });
-      if(rGr.ok && rGr.data){
-        growth = rGr.data; state.growthSource = 'server'; ACCOUNT.growthSource = 'server';
-        if(typeof rGr.data.hunger==='number') ACCOUNT.pet.hunger = rGr.data.hunger;
-      } else { state.growthSource = 'offline_sim'; ACCOUNT.growthSource = 'offline_sim'; }
+      state.growthSource = 'offline_sim'; ACCOUNT.growthSource = 'offline_sim';
     } else {
       state.growthSource = 'offline_sim'; ACCOUNT.growthSource = 'offline_sim';
     }
