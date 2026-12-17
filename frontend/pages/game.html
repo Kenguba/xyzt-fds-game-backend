@@ -5408,14 +5408,35 @@ function placeRider(holder, v){
 }
 async function _fetchBackendTraffic(){
   const path = '/api/models/traffic?zone_key=yokohama_core&map_id=0';
-  if(window.__fdsNet && typeof window.__fdsNet.apiReq === 'function'){
-    const r = await window.__fdsNet.apiReq(path, { timeoutMs: 8000 });
-    if(r && r.ok && r.data && Array.isArray(r.data.instances)) return r.data;
+  // 交通接口需登录令牌：必须 auth:true，且等游客/登录令牌就绪再拉（旧版不带令牌恒401，路上无车）
+  let authFails = 0;
+  for(let i = 0; i < 60; i++){
+    const net = window.__fdsNet;
+    if(net && net.token && typeof net.apiReq === 'function'){
+      const r = await net.apiReq(path, { auth:true, timeoutMs: 8000 });
+      if(r && r.ok && r.data && Array.isArray(r.data.instances)) return r.data;
+      if(r && r.status === 401 && ++authFails >= 3) break;
+      if(r && r.status && r.status !== 401 && r.status !== 0) break;
+    }
+    await new Promise(r => setTimeout(r, 500));
   }
-  const base = (window.__fdsNet && window.__fdsNet.state && window.__fdsNet.state.apiBase) || 'https://api.game.jpedu.asia';
-  const resp = await fetch(base.replace(/\/$/, '') + path);
-  if(!resp.ok) throw new Error('traffic HTTP ' + resp.status);
-  return await resp.json();
+  throw new Error('traffic HTTP 401/no-token');
+}
+async function _ensureSpawnCar(){
+  if(traffic.some(v => v.model === 'veh_shuto_kai_gt' && v.state === 'parked')) return;
+  try{
+    const txt = await (await fetch('/models/jsd/veh_shuto_kai_gt.jsd')).text();
+    const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+    const built = await mod.createVehicle(THREE);
+    const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
+    const v = { instanceKey:'spawn_shuto_kai_gt', kind:'car', model:'veh_shuto_kai_gt', loop:'', reverse:false,
+      sFrac:0, loopObj:null, s:0, cruise:0, speed:0, heading:Math.PI/2,
+      pos:new THREE.Vector3(-17.2, 0, 3.4), holder, jsdUpdate:built.update, len:4.59, wid:2.28,
+      state:'parked', wearPct:0, pedal:0, rider:null, riderBones:null, riderKey:'', radius:1.55, maxSpeed:22 };
+    holder.position.copy(v.pos); holder.rotation.y = v.heading; holder.visible = true;
+    traffic.push(v);
+    window.__spawnCar = { model:v.model, x:v.pos.x, z:v.pos.z, fallback:true };
+  }catch(e){ window.__spawnCarError = String((e && e.message) || e); }
 }
 function _saveTrafficState(v){
   if(!v || !v.instanceKey || !v.model) return;
@@ -5425,7 +5446,7 @@ function _saveTrafficState(v){
     yaw: v.heading || 0, wear_pct: v.wearPct || 0
   };
   if(window.__fdsNet && typeof window.__fdsNet.apiReq === 'function'){
-    window.__fdsNet.apiReq('/api/models/traffic/state', { method:'POST', body: payload, timeoutMs: 5000 }).catch(()=>{});
+    window.__fdsNet.apiReq('/api/models/traffic/state', { method:'POST', auth:true, body: payload, timeoutMs: 5000 }).catch(()=>{});
   } else {
     const base = (window.__fdsNet && window.__fdsNet.state && window.__fdsNet.state.apiBase) || 'https://api.game.jpedu.asia';
     fetch(base.replace(/\/$/, '') + '/api/models/traffic/state', {
@@ -5540,9 +5561,10 @@ async function loadTraffic(){
   const stats = document.getElementById('stats');
   if(stats) stats.textContent += ` · 交通 汽车${cars}/单车${bikes}/摩托${mopeds}`;
 }
-const trafficPromise = loadTraffic().catch(err => {
+const trafficPromise = loadTraffic().catch(async err => {
   console.error('交通加载失败', err);
   window.__trafficError = String(err.message || err);
+  await _ensureSpawnCar(); // 交通拉取失败也保证出生点白车可见可开
 });
 function placeVehicle(v, dt){
   const u = ((v.s % v.loopObj.length) + v.loopObj.length) % v.loopObj.length / v.loopObj.length;
@@ -5632,7 +5654,7 @@ btnVehicle.addEventListener('click', () => {
   if(driving) exitVehicle();
   else { const near = nearestVehicle(6); if(near) enterVehicle(near.v); else _setBtnVehicle('block','走近车'); }
 });
-window.__teleportToSpawnCar = () => { if(driving) exitVehicle(); const v = traffic.find(t=>t.model==='veh_shuto_kai_gt'&&t.state==='parked') || traffic.find(t=>t.model==='veh_shuto_kai_gt'); const cx=v?v.pos.x:-17.2, cz=v?v.pos.z:3.4, hd=v?v.heading:Math.PI/2; heroState.pos.set(cx-Math.cos(hd)*1.9,0,cz+Math.sin(hd)*1.9); if(heroState.renderPos) heroState.renderPos.copy(heroState.pos); heroState.heading=hd-Math.PI/2; heroState.speed=0; if(hero){hero.holder.visible=true;hero.holder.position.copy(heroState.pos);hero.holder.rotation.set(0,heroState.heading,0);} snapCamera=true; return {x:heroState.pos.x,z:heroState.pos.z}; };
+window.__teleportToSpawnCar = () => { if(driving) exitVehicle(); const v = traffic.find(t=>t.model==='veh_shuto_kai_gt'&&t.state==='parked') || traffic.find(t=>t.model==='veh_shuto_kai_gt'); const cx=v?v.pos.x:-17.2, cz=v?v.pos.z:3.4, hd=v?v.heading:Math.PI/2; heroState.pos.set(cx-Math.cos(hd)*1.9,0,cz+Math.sin(hd)*1.9); if(heroState.renderPos) heroState.renderPos.copy(heroState.pos); heroState.heading=hd+Math.PI/2; if(v){v.holder.visible=true;v.holder.position.copy(v.pos);v.holder.rotation.y=v.heading;} heroState.speed=0; if(hero){hero.holder.visible=true;hero.holder.position.copy(heroState.pos);hero.holder.rotation.set(0,heroState.heading,0);} snapCamera=true; return {x:heroState.pos.x,z:heroState.pos.z}; };
 window.__traffic = traffic;
 window.__updateTraffic = updateTraffic; // 确定性步进验证用
 window.__enterVehicle = enterVehicle;
