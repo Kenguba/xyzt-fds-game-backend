@@ -548,7 +548,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         {
             std::lock_guard<std::mutex> g(s->Mutex());
             if (PGresult* vr = s->Query(
-                "SELECT model_code, name, COALESCE(resource_manifest->>'glb',''), "
+                "SELECT model_code, name, COALESCE(NULLIF(resource_manifest->>'glb',''), resource_manifest->>'jsd', ''), "
                 "COALESCE(draw_spec->>'kind','car'), COALESCE((draw_spec->>'target_h')::double precision, 1.5), "
                 "COALESCE((draw_spec->>'max_speed')::double precision, 22), "
                 "COALESCE((draw_spec->>'cruise_min')::double precision, 7.5), "

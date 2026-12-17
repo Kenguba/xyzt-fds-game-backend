@@ -5448,7 +5448,15 @@ async function loadTraffic(){
   }
   const templates = {};
   await Promise.allSettled(Object.entries(urlByCode).map(async ([k, url]) => {
-    try{ templates[k] = (await loader.loadAsync(url, null, { timeoutMs:12000, retries:1 })).scene; }
+    try{
+      if(String(url).endsWith('.jsd')){
+        const txt = await (await fetch('/' + String(url).replace(/^\//,''))).text();
+        const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+        templates[k] = { isJsd:true, mod };
+      } else {
+        templates[k] = (await loader.loadAsync(url, null, { timeoutMs:12000, retries:1 })).scene;
+      }
+    }
     catch(e){ (window.__modelLoadFailures ||= []).push(k); }
   }));
   await charsPromise;
@@ -5458,7 +5466,16 @@ async function loadTraffic(){
     const lane = Number(item.lane_offset) || (item.kind==='car' ? 1.8 : item.kind==='moped' ? 2.7 : 3.1);
     const loop = getLoop(item.loop, !!item.reverse, lane);
     if(!loop) continue;
-    const mesh = makeVehicleMesh(tpl, Number(item.target_h) || 1.5);
+    let mesh, jsdUpdate = null;
+    if(tpl.isJsd){
+      const built = await tpl.mod.createVehicle(THREE);
+      jsdUpdate = built.update;
+      const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
+      const bb = tpl.mod.model?.space || {};
+      mesh = { holder, len: Number(bb.length_m) || 4.6, wid: Number(bb.width_m) || 2.28 };
+    } else {
+      mesh = makeVehicleMesh(tpl, Number(item.target_h) || 1.5);
+    }
     const spd = Number(item.speed) || 8.0;
     const v = {
       instanceKey: item.instance_key || '',
@@ -5474,6 +5491,7 @@ async function loadTraffic(){
       heading: Number(item.yaw) || 0,
       pos: new THREE.Vector3(Number(item.pos_x)||0, Number(item.pos_y)||0, Number(item.pos_z)||0),
       holder: mesh.holder,
+      jsdUpdate,
       len: mesh.len,
       wid: mesh.wid,
       state: item.state === 'parked' ? 'parked' : 'auto',
@@ -5536,6 +5554,7 @@ function placeVehicle(v, dt){
   } else v.heading = targetHeading;
   v.holder.position.copy(v.pos);
   v.holder.rotation.y = v.heading;
+  if(v.jsdUpdate) v.jsdUpdate(Math.max(dt, 0.016), v.speed);
 }
 function syncRider(v, dt){
   if(!v.rider) return;

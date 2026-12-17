@@ -84,7 +84,7 @@ import {
   bindAnimationsFromManifest,
 } from '/shared/world-core.js';
 
-const TYPE = { jsd_terrain:'地形草地(.jsd)', jsd_scene:'场景模型(.jsd)', player:'玩家', npc:'NPC', hostile_zombie_fast:'敌对·快丧尸', hostile_zombie_slow:'敌对·慢丧尸', hostile_zombie_ability:'敌对·能力丧尸', animal:'动物', plant:'植物' };
+const TYPE = { jsd_terrain:'地形草地(.jsd)', jsd_scene:'场景模型(.jsd)', jsd_vehicle:'车辆(.jsd)', player:'玩家', npc:'NPC', hostile_zombie_fast:'敌对·快丧尸', hostile_zombie_slow:'敌对·慢丧尸', hostile_zombie_ability:'敌对·能力丧尸', animal:'动物', plant:'植物' };
 let grassModPromise = null;
 const loadGrassMod = () => grassModPromise || (grassModPromise = import('/models/jsd/grass_macro_north.jsd'));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
@@ -158,6 +158,7 @@ function makeViewer(el, m, { withActions = false } = {}) {
       holder.rotation.y = yaw;
       if (v.baseDist) cam.position.z = v.baseDist * (activeState === 'fly' && v.mechaFx ? 1.38 : 1) / zoom;
       if (mixer) mixer.update(dt);
+      if (v.jsdVehicleUpdate) v.jsdVehicleUpdate(dt, 6);
       if (v.mechaFx) { const mm = activeState === 'fly' ? 'flight' : (/^(walk|run|sprint|push)$/.test(activeState) ? 'ground' : 'preview'); v.mechaFx({ action: activeState, mode: mm, time: performance.now() * 0.001, speed: mm === 'flight' ? 28 : (activeState === 'sprint' ? 14 : (mm === 'ground' ? 6 : 0)), boost: mm === 'flight' || activeState === 'sprint', alive: activeState !== 'death' }); }
       const w = el.clientWidth, h = el.clientHeight;
       if (w && h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -169,13 +170,24 @@ function makeViewer(el, m, { withActions = false } = {}) {
   (async () => {
     try {
       const isJsdGrass = m.code === 'terrain_grassland_north';
-      const isJsdProp = m.sub_type === 'jsd_scene' || m.model_format === 'jsd';
+      const isJsdVehicle = m.sub_type === 'jsd_vehicle';
+      const isJsdProp = m.sub_type === 'jsd_scene' || (m.model_format === 'jsd' && !isJsdVehicle);
       if (isJsdGrass) {
         const gm = await loadGrassMod();
         const gInst = gm.createGrasslandGround(THREE, { mode: 'preview', style: m.style_variant || 'camp_lush', season: m.season || 'summer' });
         holder.add(gInst.group);
         cam.fov = 40; cam.position.set(16, 13, 18); cam.lookAt(0, 0.5, 0); cam.updateProjectionMatrix();
         v.grassCtrl = gInst; v.grassMod = gm; v.cam = cam;
+        el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
+      }
+      if (isJsdVehicle && m.model_asset) {
+        const txt = await (await fetch(m.model_asset)).text();
+        const mod = await import(URL.createObjectURL(new Blob([txt], { type: 'text/javascript' })));
+        const built = await mod.createVehicle(THREE);
+        built.root.rotation.y = 0.6;
+        holder.add(built.root);
+        v.jsdVehicleUpdate = built.update;
+        cam.position.set(4.6, 2.2, 5.4); cam.lookAt(0, 0.55, 0);
         el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
       }
       if (isJsdProp && !m.model_asset) {
@@ -409,6 +421,11 @@ try {
   if (mr && mr.ok) {
     const md = await mr.json();
     const seen = new Set(players.map(p => p.code));
+    (md.vehicle_object_models || []).filter(m => m.model_format === 'jsd' && m.jsd_path).forEach(m => {
+      allItems.push({ code: m.model_code, name: m.name, sub_type: 'jsd_vehicle', model_format: 'jsd',
+        model_table: 'vehicle_object_models', height_m: m.spatial_spec?.height_m || m.bbox_spec?.h || 1.3,
+        hp_max: m.durability_max || 300, model_asset: '/' + String(m.jsd_path).replace(/^\//, '') });
+    });
     (md.living_models || []).forEach(m => {
       if (!seen.has(m.model_code) && (m.resource_manifest?.glb)) {
         allItems.push({ code: m.model_code, name: m.name, sub_type: m.sub_type, height_m: m.height_m, hp_max: m.hp_max, model_asset: m.resource_manifest.glb, animation_mounts: m.animation_mounts || [] });
@@ -417,7 +434,7 @@ try {
   }
   const counts = {};
   allItems.forEach(x => { counts[x.sub_type] = (counts[x.sub_type] || 0) + 1; });
-  const tabList = [['jsd_terrain', '地形草地(.jsd)'], ['jsd_scene', '场景模型(.jsd)'], ['player', '玩家'], ...Object.keys(counts).filter(k => !['jsd_terrain','jsd_scene','player'].includes(k)).map(k => [k, TYPE[k] || k]), ['all', '全部']];
+  const tabList = [['jsd_terrain', '地形草地(.jsd)'], ['jsd_scene', '场景模型(.jsd)'], ['jsd_vehicle', '车辆(.jsd)'], ['player', '玩家'], ...Object.keys(counts).filter(k => !['jsd_terrain','jsd_scene','jsd_vehicle','player'].includes(k)).map(k => [k, TYPE[k] || k]), ['all', '全部']];
   document.getElementById('tabs').innerHTML = tabList.map(([k, l]) =>
     `<button class="tab${k === curTab ? ' active' : ''}" data-k="${k}">${l} (${k === 'all' ? allItems.length : (counts[k] || 0)})</button>`
   ).join('');
