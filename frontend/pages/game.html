@@ -75,6 +75,9 @@
   body.follow #actBtns{display:grid}
   #actBtns button{width:52px;height:52px;border-radius:50%;padding:0;font-size:14px;background:rgba(23,105,170,.88);box-shadow:0 6px 20px rgba(0,0,0,.22);touch-action:none;user-select:none;-webkit-user-select:none}
   #actBtns button:disabled{background:rgba(120,135,150,.55)}
+  #actBtns button[data-key]{position:relative}
+  #actBtns button[data-key]::after{content:attr(data-key);position:absolute;right:1px;bottom:0;font-size:9px;line-height:1.1;padding:1px 3px;border-radius:4px;background:rgba(10,18,28,.72);color:#fff;font-weight:700;letter-spacing:-.2px;pointer-events:none}
+  #actBtns button.key-flash{transform:scale(.92);box-shadow:0 0 0 2px #ffca28,0 4px 14px rgba(0,0,0,.32)}
   #btnVehicle{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:9;display:none;
     padding:13px 30px;font-size:16px;background:rgba(216,90,32,.94);box-shadow:0 8px 24px rgba(0,0,0,.28);touch-action:none;user-select:none;-webkit-user-select:none}
   @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:5px 6px}button{padding:7px 11px;font-size:12px}}
@@ -290,19 +293,19 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 </div>
 <div id="joy"><div id="joyKnob"></div></div>
 <div id="actBtns">
-  <button id="btnAttack" type="button" title="打击 (1 / J)">打击</button>
-  <button id="btnPunch" type="button" title="挥拳 (2 / U)">挥拳</button>
-  <button id="btnBlock" type="button" title="格挡 (9 / Q)">格挡</button>
-  <button id="btnBow" type="button" title="射箭 (3 / K)">射箭</button>
-  <button id="btnJump" type="button" title="跳跃 (Space / 4 / L)">跳跃</button>
-  <button id="btnClimb" type="button" title="攀爬 (5)">攀爬</button>
-  <button id="btnHit" type="button" title="受击 (6)">受击</button>
-  <button id="btnLie" type="button" title="躺下 (7)">躺下</button>
-  <button id="btnStand" type="button" disabled title="站起来 (8)">站起来</button>
-  <button id="btnKick" type="button" title="脚踢 (F)">脚踢</button>
-  <button id="btnFish" type="button" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
-  <button id="btnFishLeave" type="button" style="display:none" title="起身离开">起身离开</button>
-  <button id="btnHero" type="button" title="选择/切换主角 (H)">主角: 长风机甲</button>
+  <button id="btnAttack" type="button" data-key="J" title="打击 (J / 1)">打击</button>
+  <button id="btnPunch" type="button" data-key="U" title="挥拳 (U / 2)">挥拳</button>
+  <button id="btnBlock" type="button" data-key="Q" title="格挡 (Q / 9)">格挡</button>
+  <button id="btnBow" type="button" data-key="K" title="射箭 (K / 3)">射箭</button>
+  <button id="btnJump" type="button" data-key="Space" title="跳跃 (Space 空格 / 4 / L)">跳跃</button>
+  <button id="btnClimb" type="button" data-key="5" title="攀爬 (5 / C)">攀爬</button>
+  <button id="btnHit" type="button" data-key="6" title="受击 (6)">受击</button>
+  <button id="btnLie" type="button" data-key="7" title="躺下 (7 / Z)">躺下</button>
+  <button id="btnStand" type="button" disabled data-key="8" title="站起来 (8 / X)">站起来</button>
+  <button id="btnKick" type="button" data-key="F" title="脚踢 (F)">脚踢</button>
+  <button id="btnFish" type="button" data-key="G" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
+  <button id="btnFishLeave" type="button" style="display:none" data-key="X" title="起身离开 (X)">起身离开</button>
+  <button id="btnHero" type="button" data-key="H" title="选择/切换主角 (H)">主角: 长风机甲</button>
   <button id="btnFlyUp" class="fly-keep fly-only" type="button" title="上升 (E)">上升 E</button>
   <button id="btnFlyDown" class="fly-keep fly-only" type="button" title="下降 (Q)">下降 Q</button>
   <button id="btnFlyBoost" class="fly-keep fly-only" type="button" title="加速 (R / Shift)">加速 R</button>
@@ -11855,6 +11858,7 @@ if(_btnFlyToggle){
 // 飞行按钮键盘字母映射：E=上升, Q=下降, R/Shift=加速, C/Space=悬停, V(及飞行中F)=起飞/着陆
 const _FLY_KEY_HOLD_MAP = { KeyE: 'up', KeyQ: 'down', KeyR: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'hover', Space: 'hover' };
 window.__flyKeyMap = { up: 'E', down: 'Q', boost: 'R (Shift)', hover: 'C (Space)', toggle: 'V (飞行中兼F)' };
+window.__actionKeyMap = { attack:'J / 1', punch:'U / 2', block:'Q / 9', bow:'K / 3', jump:'Space / 4 / L', climb:'5 / C', hit:'6', lie:'7 / Z', stand:'8 / X', kick:'F', fish:'G', fishLeave:'X', hero:'H', fly:'V' };
 function _isTypingInInput(ev){
   const t = ev && ev.target;
   return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
@@ -11872,9 +11876,15 @@ window.addEventListener('keydown', (ev) => {
   }
   if(_skyManager.mode !== 'flight'){
     if(ev.repeat) return;
-    const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', Digit2:'punch', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', Digit6:'hit', Digit7:'lie', Digit8:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
+    const _flashBtn = (id) => { const el = document.getElementById(id); if(!el) return; el.classList.add('key-flash'); clearTimeout(el._kfT); el._kfT = setTimeout(()=>el.classList.remove('key-flash'), 140); };
+    if(code === 'KeyG' && typeof toggleFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFish'); toggleFishing(); return; }
+    if(code === 'KeyH' && typeof window.__toggleHeroPicker === 'function'){ ev.preventDefault(); _flashBtn('btnHero'); window.__toggleHeroPicker(); return; }
+    if(code === 'KeyX' && typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFishLeave'); stopFishing(); return; }
+    const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', Digit2:'punch', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', KeyC:'climb', Digit6:'hit', Digit7:'lie', KeyZ:'lie', Digit8:'stand', KeyX:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
     if(_gAct && typeof heroDoAction === 'function'){
       if(code === 'Space') ev.preventDefault();
+      const _aBtn = { attack:'btnAttack', punch:'btnPunch', block:'btnBlock', bow:'btnBow', jump:'btnJump', climb:'btnClimb', hit:'btnHit', lie:'btnLie', stand:'btnStand', kick:'btnKick' }[_gAct];
+      if(_aBtn) _flashBtn(_aBtn);
       heroDoAction(_gAct);
     }
     return;
