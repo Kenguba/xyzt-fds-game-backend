@@ -58,34 +58,162 @@
     <div id="ledger">加载中…</div>
   </div>
 </div>
-<script>
+<script type="module">
+import { resolveApiBase } from '/shared/world-core.js';
+
+const API_BASE = (typeof resolveApiBase === 'function' ? resolveApiBase() : '') || '';
+const STORAGE_KEY = 'xyzt_home_ledger_v1';
+const SEASONS = ['春', '夏', '秋', '冬'];
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const WORLD = 100;                 // 世界边长 100 米：x,z ∈ [-50, 50]
 const PX = cv.width / WORLD;       // 每米多少像素
-let objects = [], selected = null, serverT = 0, seasonName = '—';
+let objects = [], selected = null, serverT = 0, seasonName = '春';
 let speed = 1, dragId = null;
+let serverObjMode = 'probe';       // 'live' | 'fallback'
+let timeOriginMs = null, lastTickMs = performance.now();
+let timeSource = '服务器统一时钟';
+let ledgerSource = '实时账本';
 
 const toPx = (x, z) => [(x + 50) * PX, (z + 50) * PX];
 const toWorld = (px, py) => [px / PX - 50, py / PX - 50];
 const ICON = {tree:'🌲', house:'🏠', rock:'🪨', sakura:'🌸'};
 const SEASON_LEAF = {'春':'#7ec850','夏':'#2e8b3a','秋':'#d88f2e','冬':'#cfd4d8'};
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
+function authHeaders(extra = {}) {
+  const tok = localStorage.getItem('fds_token') || '';
+  return tok ? { ...extra, Authorization: 'Bearer ' + tok } : extra;
+}
+
+async function api(path, opts = {}) {
+  const url = path.startsWith('http') ? path : (API_BASE + path);
+  const headers = authHeaders(opts.headers || {});
+  const r = await fetch(url, { ...opts, headers, cache: 'no-store' });
+  const ct = (r.headers.get('content-type') || '').toLowerCase();
+  if (!r.ok || !ct.includes('application/json')) {
+    const err = new Error(`HTTP ${r.status}`);
+    err.status = r.status;
+    throw err;
+  }
   return r.json();
 }
-async function refresh() {
-  const data = await api('/api/objects');
-  objects = data.objects; serverT = data.t;
-  const tm = await api('/api/time');
-  seasonName = tm.seasonName;
-  document.getElementById('clock').textContent = 't = ' + tm.t.toFixed(1) + ' 秒';
-  document.getElementById('season').textContent = '季节：' + tm.seasonName + '（服务器统一时钟）';
+
+function saveLocalObjects() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(objects)); } catch {}
+}
+
+function loadLocalObjects() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (Array.isArray(raw) && raw.length) return raw;
+  } catch {}
+  return null;
+}
+
+async function seedFallbackObjects() {
+  const saved = loadLocalObjects();
+  if (saved) {
+    ledgerSource = '本地持久账本（后端 /api/objects 未开放，已保留编辑）';
+    return saved;
+  }
+  const preset = [
+    { id: 1, type: 'sakura', x: -18, y: 0, z: -12, rot: 0, scale: 1.2, state: 'bloom', t: serverT },
+    { id: 2, type: 'house',  x: 12,  y: 0, z: -10, rot: 0, scale: 1.1, state: 'normal', t: serverT },
+    { id: 3, type: 'tree',   x: -14, y: 0, z: 16,  rot: 30, scale: 1.0, state: 'normal', t: serverT },
+    { id: 4, type: 'rock',   x: 20,  y: 0, z: 14,  rot: 15, scale: 1.0, state: 'normal', t: serverT }
+  ];
+  try {
+    const m = await api('/api/models');
+    const list = [
+      ...(m.building_models || []).slice(0, 3).map((b, i) => ({
+        id: i + 1, type: 'house', name: b.name || b.model_code,
+        x: -22 + i * 22, y: 0, z: -14 + (i % 2) * 10, rot: (i * 90) % 360, scale: 1.1, state: b.model_code || 'ready', t: serverT
+      })),
+      ...(m.living_models || []).slice(0, 2).map((l, i) => ({
+        id: 10 + i, type: i === 0 ? 'sakura' : 'tree', name: l.name || l.model_code,
+        x: -16 + i * 32, y: 0, z: 16, rot: 0, scale: 1.15, state: l.model_code || 'alive', t: serverT
+      })),
+      ...(m.vehicle_object_models || []).slice(0, 1).map((v) => ({
+        id: 20, type: 'rock', name: v.name || v.model_code,
+        x: 6, y: 0, z: 22, rot: 0, scale: 1.0, state: v.model_code || 'ready', t: serverT
+      }))
+    ];
+    if (list.length) {
+      ledgerSource = `后端模型库同步（/api/models 共 ${list.length} 项）`;
+      objects = list;
+      saveLocalObjects();
+      return list;
+    }
+  } catch {}
+  ledgerSource = '本地演示账本（离线兜底）';
+  objects = preset;
+  saveLocalObjects();
+  return preset;
+}
+
+async function syncTime() {
+  try {
+    const tm = await api('/api/time');
+    if (typeof tm.t === 'number') {
+      serverT = tm.t;
+      seasonName = tm.seasonName || SEASONS[Math.floor(serverT / 60) % 4];
+      timeSource = '服务器统一时钟 /api/time';
+      return;
+    }
+  } catch {}
+  try {
+    const ping = await api('/api/ping');
+    if (ping && typeof ping.t === 'number') {
+      if (timeOriginMs === null) { timeOriginMs = ping.t; serverT = (ping.t / 1000) % 240; }
+      else {
+        const dt = Math.max(0, (ping.t - timeOriginMs) / 1000);
+        timeOriginMs = ping.t;
+        serverT += dt * speed;
+      }
+      seasonName = SEASONS[Math.floor(serverT / 60) % 4];
+      timeSource = '服务器时钟 /api/ping';
+      return;
+    }
+  } catch {}
+  const now = performance.now();
+  serverT += ((now - lastTickMs) / 1000) * speed;
+  lastTickMs = now;
+  seasonName = SEASONS[Math.floor(serverT / 60) % 4];
+  timeSource = '本地时钟兜底';
+}
+
+function renderUI() {
+  document.getElementById('clock').textContent = 't = ' + serverT.toFixed(1) + ' 秒';
+  document.getElementById('season').textContent = '季节：' + seasonName + '（' + timeSource + '）';
+  const rows = objects.map(o =>
+    `#${o.id} ${o.name ? o.name + '(' + o.type + ')' : o.type}  x=${o.x.toFixed(1)} y=${(o.y||0).toFixed(1)} z=${o.z.toFixed(1)} 朝向=${o.rot||0} 大小=${o.scale||1} 状态=${o.state||'normal'} t=${(o.t||0).toFixed(1)}`
+  );
   document.getElementById('ledger').textContent =
-    objects.map(o => `#${o.id} ${o.type}  x=${o.x.toFixed(1)} y=${o.y.toFixed(1)} z=${o.z.toFixed(1)} 朝向=${o.rot} 大小=${o.scale} 状态=${o.state} t=${o.t.toFixed(1)}`).join('\n') || '（账本是空的，先放点东西）';
+    (rows.length ? `[${ledgerSource}]\n` + rows.join('\n') : '（账本是空的，先放点东西）');
   if (selected) selected = objects.find(o => o.id === selected.id) || null;
   draw(); showSel();
 }
+
+async function refresh() {
+  await syncTime();
+  if (serverObjMode !== 'fallback') {
+    try {
+      const data = await api('/api/objects');
+      if (data && Array.isArray(data.objects)) {
+        objects = data.objects;
+        if (typeof data.t === 'number') serverT = data.t;
+        serverObjMode = 'live';
+        ledgerSource = '服务器实时账本 /api/objects';
+        renderUI();
+        return;
+      }
+    } catch {
+      serverObjMode = 'fallback';
+    }
+  }
+  if (!objects.length) objects = await seedFallbackObjects();
+  renderUI();
+}
+
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.strokeStyle = '#33502f'; ctx.lineWidth = 1;
@@ -93,7 +221,6 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(i * PX, 0); ctx.lineTo(i * PX, cv.height); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i * PX); ctx.lineTo(cv.width, i * PX); ctx.stroke();
   }
-  // 原点 (0,0) 标记
   const [ox, oy] = toPx(0, 0);
   ctx.strokeStyle = '#e8c832'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(ox - 10, oy); ctx.lineTo(ox + 10, oy); ctx.stroke();
@@ -103,43 +230,64 @@ function draw() {
   ctx.fillStyle = '#6af'; ctx.fillText('Z ↓', ox + 12, cv.height - 8);
   for (const o of objects) {
     const [x, y] = toPx(o.x, o.z);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot * Math.PI / 180);
-    ctx.font = `${26 * o.scale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.save(); ctx.translate(x, y); ctx.rotate((o.rot || 0) * Math.PI / 180);
+    ctx.font = `${26 * (o.scale || 1)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (o.type === 'tree' || o.type === 'sakura') {
       ctx.fillStyle = o.type === 'sakura' ? '#f2a7bb' : (SEASON_LEAF[seasonName] || '#2e8b3a');
-      ctx.beginPath(); ctx.arc(0, 0, 13 * o.scale, 0, 7); ctx.fill();
-      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-2, 6 * o.scale, 4, 9 * o.scale);
+      ctx.beginPath(); ctx.arc(0, 0, 13 * (o.scale || 1), 0, 7); ctx.fill();
+      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-2, 6 * (o.scale || 1), 4, 9 * (o.scale || 1));
     } else ctx.fillText(ICON[o.type] || '❓', 0, 0);
     ctx.restore();
     if (selected && o.id === selected.id) {
       ctx.strokeStyle = '#ffd83d'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x, y, 20 * o.scale, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 20 * (o.scale || 1), 0, 7); ctx.stroke();
     }
     ctx.fillStyle = '#cde'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('#' + o.id, x, y + 24 * o.scale);
+    ctx.fillText(o.name ? `#${o.id} ${o.name}` : '#' + o.id, x, y + 24 * (o.scale || 1));
   }
 }
+
 function showSel() {
   const el = document.getElementById('sel');
   if (!selected) { el.textContent = '（还没选）'; return; }
-  el.textContent = `#${selected.id} ${selected.type}：x=${selected.x.toFixed(1)}，y=${selected.y.toFixed(1)}，z=${selected.z.toFixed(1)}，朝向=${selected.rot}°，大小=${selected.scale}，状态=${selected.state}，最后修改 t=${selected.t.toFixed(1)}`;
+  el.textContent = `#${selected.id} ${selected.name || selected.type}：x=${selected.x.toFixed(1)}，y=${(selected.y||0).toFixed(1)}，z=${selected.z.toFixed(1)}，朝向=${selected.rot||0}°，大小=${selected.scale||1}，状态=${selected.state||'normal'}，最后修改 t=${(selected.t||0).toFixed(1)}`;
 }
+
 async function addObj(type) {
-  const o = await api('/api/objects', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({type, x: Math.random()*40-20, y: 0, z: Math.random()*40-20, rot: 0, scale: 1, state:'normal'})});
-  selected = o; refresh();
+  const payload = { type, x: +(Math.random()*40-20).toFixed(1), y: 0, z: +(Math.random()*40-20).toFixed(1), rot: 0, scale: 1, state: 'normal' };
+  if (serverObjMode === 'live') {
+    try {
+      const o = await api('/api/objects', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      selected = o; refresh(); return;
+    } catch {}
+  }
+  const nextId = objects.reduce((m, o) => Math.max(m, Number(o.id) || 0), 0) + 1;
+  const o = { id: nextId, ...payload, t: serverT };
+  objects.push(o); selected = o; saveLocalObjects(); renderUI();
 }
+
 async function delObj() {
   if (!selected) return;
-  await api('/api/objects/' + selected.id, {method:'DELETE'});
-  selected = null; refresh();
+  if (serverObjMode === 'live') {
+    try {
+      await api('/api/objects/' + selected.id, { method:'DELETE' });
+      selected = null; refresh(); return;
+    } catch {}
+  }
+  objects = objects.filter(o => o.id !== selected.id);
+  selected = null; saveLocalObjects(); renderUI();
 }
+
+window.addObj = addObj;
+window.delObj = delObj;
+
 function posOf(e) {
   const r = cv.getBoundingClientRect();
   const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
   const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
   return [cx * cv.width / r.width, cy * cv.height / r.height];
 }
+
 cv.addEventListener('pointerdown', e => {
   const [px, py] = posOf(e);
   const [wx, wz] = toWorld(px, py);
@@ -149,46 +297,64 @@ cv.addEventListener('pointerdown', e => {
   else selected = null;
   draw(); showSel();
 });
+
 let lastPost = 0;
 cv.addEventListener('pointermove', async e => {
   if (dragId == null) return;
   const [px, py] = posOf(e);
   const [wx, wz] = toWorld(px, py);
   const o = objects.find(o => o.id === dragId);
-  if (o) { o.x = Math.max(-50, Math.min(50, wx)); o.z = Math.max(-50, Math.min(50, wz)); draw(); showSel(); }
+  if (o) { o.x = Math.max(-50, Math.min(50, wx)); o.z = Math.max(-50, Math.min(50, wz)); o.t = serverT; draw(); showSel(); }
   const now = performance.now();
-  if (now - lastPost > 120) {  // 拖动中节流上报，别把服务器打爆
+  if (serverObjMode === 'live' && o && now - lastPost > 120) {
     lastPost = now;
-    api('/api/objects/' + dragId, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({x: o.x, z: o.z})});
+    api('/api/objects/' + dragId, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ x: o.x, z: o.z }) }).catch(() => {});
   }
 });
+
 cv.addEventListener('pointerup', async () => {
   if (dragId != null) {
     const o = objects.find(o => o.id === dragId);
-    if (o) await api('/api/objects/' + dragId, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({x: o.x, z: o.z})});
+    if (o) {
+      o.t = serverT;
+      if (serverObjMode === 'live') {
+        await api('/api/objects/' + dragId, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ x: o.x, z: o.z }) }).catch(() => {});
+      } else {
+        saveLocalObjects();
+      }
+    }
   }
   dragId = null; refresh();
 });
+
 document.getElementById('scale').addEventListener('input', async e => {
   if (!selected) return;
-  await api('/api/objects/' + selected.id, {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({scale: parseFloat(e.target.value)})});
-  refresh();
+  const val = parseFloat(e.target.value);
+  selected.scale = val; selected.t = serverT;
+  if (serverObjMode === 'live') {
+    await api('/api/objects/' + selected.id, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ scale: val }) }).catch(() => {});
+  } else saveLocalObjects();
+  renderUI();
 });
+
 document.getElementById('rot').addEventListener('input', async e => {
   if (!selected) return;
-  await api('/api/objects/' + selected.id, {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({rot: parseFloat(e.target.value)})});
-  refresh();
+  const val = parseFloat(e.target.value);
+  selected.rot = val; selected.t = serverT;
+  if (serverObjMode === 'live') {
+    await api('/api/objects/' + selected.id, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ rot: val }) }).catch(() => {});
+  } else saveLocalObjects();
+  renderUI();
 });
+
 document.getElementById('speed').addEventListener('input', e => {
   speed = parseFloat(e.target.value);
   document.getElementById('speedv').textContent = '×' + speed;
 });
+
+draw();
 refresh();
-setInterval(refresh, 2000);  // 每 2 秒跟服务器对一次账（别的客户端改了也会同步过来）
+setInterval(refresh, 2000);
 </script>
 </body>
 </html>

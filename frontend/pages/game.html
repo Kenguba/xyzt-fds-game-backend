@@ -363,7 +363,8 @@ const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.35, 2
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias:!_isMob, alpha:true, premultipliedAlpha:true, powerPreference:'high-performance', preserveDrawingBuffer:false });
-renderer.setClearColor(0x000000, 0);
+renderer.setClearColor(0x8fc3e8, 1);
+renderer.autoClear = true;
 } catch(_e1) {
   try { renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:'default' }); }
   catch(_e2) { renderer = new THREE.WebGLRenderer(); }
@@ -3605,7 +3606,9 @@ async function loadCharacters(){
     npc.play(speed > 2 ? 'Run' : 'Walk', 0);
     if(npc.current) npc.current.setEffectiveTimeScale(speed > 2 ? speed/6.2 : speed/3.2);
     npc.holder.visible = false;
-    npcs.push({ ...npc, key, z:npc.holder.position.z, x0, x1, speed, dir:Math.sign(x1 - x0), state:'walk', stateT:0, fall:0 });
+    resolveCollision(npc.holder.position, 0.36, 1.72, { skipChars: true });
+    npc.holder.position.y = groundHeightAt(npc.holder.position.x, npc.holder.position.z, 1.2);
+    npcs.push({ ...npc, key, z:npc.holder.position.z, baseZ:z, avoidZ:0, stuckT:0, prevX:npc.holder.position.x, prevY:npc.holder.position.y, prevZ:npc.holder.position.z, simX:npc.holder.position.x, simY:npc.holder.position.y, simZ:npc.holder.position.z, x0, x1, speed, dir:Math.sign(x1 - x0), state:'walk', stateT:0, fall:0 });
   }
   for(const [key, x, z, anim] of NPC_STAND){
     if(!charTemplates.has(key)) continue;
@@ -3614,7 +3617,9 @@ async function loadCharacters(){
     npc.holder.rotation.y = Math.random() * Math.PI * 2;
     npc.play(npc.actions[anim] ? anim : 'Idle', 0);
     npc.holder.visible = false;
-    npcs.push({ ...npc, key, stand:true, standAnim:anim, state:'stand', stateT:0, fall:0 });
+    resolveCollision(npc.holder.position, 0.36, 1.72, { skipChars: true });
+    npc.holder.position.y = groundHeightAt(npc.holder.position.x, npc.holder.position.z, 1.2);
+    npcs.push({ ...npc, key, stand:true, standAnim:anim, prevX:npc.holder.position.x, prevY:npc.holder.position.y, prevZ:npc.holder.position.z, simX:npc.holder.position.x, simY:npc.holder.position.y, simZ:npc.holder.position.z, state:'stand', stateT:0, fall:0 });
   }
   window.__applyBackendNpcSpeeds = function applyBackendNpcSpeeds(catalog){
     const list = catalog && Array.isArray(catalog.living_models) ? catalog.living_models.filter(m => m && m.sub_type === 'npc') : [];
@@ -3648,6 +3653,47 @@ async function loadCharacters(){
     return true;
   };
   if(window.__unifiedModelsCatalog) window.__applyBackendNpcSpeeds(window.__unifiedModelsCatalog);
+  if(npcs.length && !window.__npcFarLod){
+    const _dotGeo = new THREE.CylinderGeometry(0.24, 0.20, 1.55, 6);
+    const _dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const _dotIm = new THREE.InstancedMesh(_dotGeo, _dotMat, npcs.length);
+    _dotIm.frustumCulled = false;
+    _dotIm.name = 'npc_far_dot_lod';
+    const _pal = [0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899];
+    const _dm = new THREE.Matrix4().makeScale(0, 0, 0), _dc = new THREE.Color();
+    for(let _i = 0; _i < npcs.length; _i++){
+      _dotIm.setMatrixAt(_i, _dm);
+      _dotIm.setColorAt(_i, _dc.setHex(_pal[_i % _pal.length]));
+    }
+    _dotIm.instanceMatrix.needsUpdate = true;
+    if(_dotIm.instanceColor) _dotIm.instanceColor.needsUpdate = true;
+    scene.add(_dotIm);
+    window.__npcFarLod = { im: _dotIm, mat4: new THREE.Matrix4(), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scl: new THREE.Vector3(), zero: new THREE.Vector3(0,0,0), one: new THREE.Vector3(1,1,1) };
+  }
+  window.__regroundNpcs = () => {
+    for(let _i = 0; _i < npcs.length; _i++){
+      const _n = npcs[_i]; if(!_n || !_n.holder) continue;
+      const _p = { x: _n.simX ?? _n.holder.position.x, y: _n.simY ?? _n.holder.position.y, z: _n.simZ ?? _n.holder.position.z };
+      resolveCollision(_p, 0.36, 1.72, { skipChars: true });
+      _p.y = groundHeightAt(_p.x, _p.z, _p.y + 0.55);
+      _n.simX = _n.prevX = _p.x; _n.simY = _n.prevY = _p.y; _n.simZ = _n.prevZ = _p.z;
+      _n.holder.position.set(_p.x, _p.y, _p.z);
+    }
+  };
+  window.__npcNavAudit = () => {
+    let steeringActive = 0, maxGroundDelta = 0, anyInCollider = 0;
+    for(let _i = 0; _i < npcs.length; _i++){
+      const _n = npcs[_i]; if(!_n || !_n.holder) continue;
+      if(Math.abs(_n.avoidZ || 0) > 0.05) steeringActive++;
+      const _p = _n.holder.position;
+      const _gy = groundHeightAt(_p.x, _p.z, _p.y + 0.55);
+      maxGroundDelta = Math.max(maxGroundDelta, Math.abs(_p.y - _gy));
+      const _t = { x: _p.x, y: _p.y, z: _p.z };
+      resolveCollision(_t, 0.30, 1.7, { skipChars: true, skipVehicles: true });
+      if(Math.hypot(_t.x - _p.x, _t.z - _p.z) > 0.08) anyInCollider++;
+    }
+    return { total: npcs.length, patrol: npcs.filter(n => !n.stand).length, stand: npcs.filter(n => n.stand).length, steeringActive, maxGroundDelta: +maxGroundDelta.toFixed(3), anyInCollider };
+  };
   window.__charsReady = true;
   window.__npcCount = npcs.length;
   setFollowMode();
@@ -3813,8 +3859,8 @@ const clock = new THREE.Clock();
 let _breathT = 0;
 const _breathQ = new THREE.Quaternion(), _breathE = new THREE.Euler();
 function updateCharacters(dt, stepMode = false){
-  // R32 根因修抖(RC-1B)：NPC 先更 mixer，主角改在速度/动画/timeScale 锁定后同帧推进，消除 1 帧滑步与相位滞后
-  for(const m of mixers) if((!hero || m !== hero.mixer) && (!m._holder || (m._holder.visible && ((m._holder.position.x-heroState.pos.x)**2+(m._holder.position.z-heroState.pos.z)**2)<2025))) m.update(dt);
+  // R17 无拖影优化：非主角 mixer 移至 renderLoop 每视觉帧单次更新，避免固定步长 while 循环 0次/多次更新导致双影抖动
+  if(!stepMode) for(const m of mixers) if((!hero || m !== hero.mixer) && (!m._holder || m._holder.visible)) m.update(dt);
   // R32 根因修抖(RC-1A)：呼吸微动仅在真正静立时生效，跑动/攀爬/跳跃零叠加防骨骼打架
   const _heroIdleStill = hero && !heroAct.lying && !driving && !heroAct.climb && !heroAct.jump && heroState.speed < 0.22 && heroAct.busyLeft <= 0;
   if(_heroIdleStill){ _breathT += dt;
@@ -3836,31 +3882,82 @@ function updateCharacters(dt, stepMode = false){
       m[15] = ph < 0.22 ? Math.sin(ph/0.22*Math.PI) : 0;
       for(let i=0;i<15;i++) m[i] = Math.max(0, Math.sin(_breathT*2.3 + i*1.7)) * 0.55 * idleW;
     } }
-  for(const npc of npcs){
+  for(let _ni = 0; _ni < npcs.length; _ni++){
+    const npc = npcs[_ni];
     const _vis = !npc._r40Culled;
+    const _inFarLod = !!npc._r17FarDot;
     npc.holder.visible = _vis;
-    if(!_vis && npc.state === 'walk') continue;
-    if(updateNpcKnock(npc, dt)) continue;
-    if(driving){ // NPC 不穿玩家驾驶车辆：胶囊外推（慢速/停住也挡，高速撞倒另走 knockPedestrianByVehicle）
-      const cap=vehCapsule(driving), p0=npc.holder.position;
+    if(!_vis && !_inFarLod && npc.state === 'walk') continue;
+    if(npc.simX === undefined){ npc.simX = npc.prevX = npc.holder.position.x; npc.simY = npc.prevY = npc.holder.position.y; npc.simZ = npc.prevZ = npc.holder.position.z; }
+    npc.prevX = npc.simX; npc.prevY = npc.simY; npc.prevZ = npc.simZ;
+    if(updateNpcKnock(npc, dt)){ npc.simX = npc.holder.position.x; npc.simY = npc.holder.position.y; npc.simZ = npc.holder.position.z; continue; }
+    const p = { x: npc.simX, y: npc.simY, z: npc.simZ };
+    if(driving){ // NPC 不穿玩家驾驶车辆：胶囊外推
+      const cap=vehCapsule(driving);
       const dx=cap.bx-cap.ax, dz=cap.bz-cap.az, L2=dx*dx+dz*dz||1;
-      const t=Math.max(0,Math.min(1,((p0.x-cap.ax)*dx+(p0.z-cap.az)*dz)/L2));
+      const t=Math.max(0,Math.min(1,((p.x-cap.ax)*dx+(p.z-cap.az)*dz)/L2));
       const cx=cap.ax+dx*t, cz=cap.az+dz*t;
-      let ox=p0.x-cx, oz=p0.z-cz; const od=Math.hypot(ox,oz), minD=cap.r+0.34;
+      let ox=p.x-cx, oz=p.z-cz; const od=Math.hypot(ox,oz), minD=cap.r+0.36;
       if(od<minD){ if(od<0.01){ ox=Math.cos(driving.heading); oz=-Math.sin(driving.heading); }
         else { ox/=od; oz/=od; }
-        p0.x=cx+ox*minD; p0.z=cz+oz*minD; }
+        p.x=cx+ox*minD; p.z=cz+oz*minD; }
     }
-    if(npc.stand) continue;
-    const p = npc.holder.position;
-    p.x += npc.dir * npc.speed * dt;
+    if(npc.stand){
+      resolveCollision(p, 0.36, 1.72, { skipChars: true });
+      p.y = groundHeightAt(p.x, p.z, p.y + 0.55);
+      if(window.__stairSystem && window.__stairSystem.applyEntityStairAlignment) window.__stairSystem.applyEntityStairAlignment('npc_' + _ni, p);
+      npc.simX = p.x; npc.simY = p.y; npc.simZ = p.z;
+      npc.holder.position.set(p.x, p.y, p.z);
+      continue;
+    }
+    // R17 自动寻路 + 预测性避障（探测前方建筑/车辆/主角/行人，平滑绕行并在死角掉头）
+    const oldX = p.x, oldZ = p.z;
+    const lookDist = Math.min(2.0, Math.max(1.1, npc.speed * 0.45));
+    const probe = { x: p.x + npc.dir * lookDist, y: p.y, z: p.z };
+    const probeCopyX = probe.x, probeCopyZ = probe.z;
+    resolveCollision(probe, 0.42, 1.72, { skipChars: true });
+    let blockedAhead = Math.hypot(probe.x - probeCopyX, probe.z - probeCopyZ) > 0.06;
+    if(!blockedAhead && heroState && Math.hypot(probe.x - heroState.pos.x, probe.z - heroState.pos.z) < 0.95) blockedAhead = true;
+    const baseZ = npc.baseZ !== undefined ? npc.baseZ : npc.z;
+    if(blockedAhead){
+      const prefSide = (p.z >= baseZ ? 1 : -1);
+      const testA = { x: probeCopyX, y: p.y, z: p.z + prefSide * 1.1 };
+      const testB = { x: probeCopyX, y: p.y, z: p.z - prefSide * 1.1 };
+      const a0x = testA.x, a0z = testA.z, b0x = testB.x, b0z = testB.z;
+      resolveCollision(testA, 0.40, 1.72, { skipChars: true });
+      resolveCollision(testB, 0.40, 1.72, { skipChars: true });
+      const errA = Math.hypot(testA.x - a0x, testA.z - a0z);
+      const errB = Math.hypot(testB.x - b0x, testB.z - b0z);
+      const steerDir = errA <= errB ? prefSide : -prefSide;
+      npc.avoidZ = THREE.MathUtils.clamp((npc.avoidZ || 0) + steerDir * 2.4 * dt, -1.6, 1.6);
+    } else {
+      npc.avoidZ = (npc.avoidZ || 0) * Math.max(0, 1 - dt * 1.8);
+    }
+    const targetZ = baseZ + (npc.avoidZ || 0);
+    const vx = npc.dir * npc.speed;
+    const vz = THREE.MathUtils.clamp((targetZ - p.z) * 2.5, -npc.speed * 0.65, npc.speed * 0.65);
+    p.x += vx * dt;
+    p.z += vz * dt;
     if((npc.dir > 0 && p.x >= npc.x1) || (npc.dir < 0 && p.x <= npc.x0)){
       npc.dir *= -1;
+      npc.avoidZ = 0;
       p.x = THREE.MathUtils.clamp(p.x, Math.min(npc.x0, npc.x1), Math.max(npc.x0, npc.x1));
     }
-    resolveCollision(p, 0.34, 1.7, { skipChars: true });
-    const targetHeading = npc.dir > 0 ? Math.PI/2 : -Math.PI/2;
-    npc.holder.rotation.y += (targetHeading - npc.holder.rotation.y) * Math.min(1, dt*6);
+    resolveCollision(p, 0.36, 1.72, { skipChars: true });
+    // 防卡死：若连续 0.9s 几乎未前进，平滑掉头脱困
+    const moved = Math.hypot(p.x - oldX, p.z - oldZ);
+    if(moved < npc.speed * dt * 0.15){ npc.stuckT = (npc.stuckT || 0) + dt; if(npc.stuckT > 0.9){ npc.dir *= -1; npc.avoidZ = 0; npc.stuckT = 0; } }
+    else npc.stuckT = 0;
+    p.y = groundHeightAt(p.x, p.z, p.y + 0.55);
+    if(window.__stairSystem && window.__stairSystem.applyEntityStairAlignment) window.__stairSystem.applyEntityStairAlignment('npc_' + _ni, p);
+    npc.simX = p.x; npc.simY = p.y; npc.simZ = p.z;
+    if(!stepMode) npc.holder.position.set(p.x, p.y, p.z);
+    const moveDx = p.x - oldX, moveDz = p.z - oldZ;
+    const targetHeading = Math.hypot(moveDx, moveDz) > 0.002 ? Math.atan2(moveDx, moveDz) : (npc.dir > 0 ? Math.PI/2 : -Math.PI/2);
+    let dh = targetHeading - npc.holder.rotation.y;
+    while(dh > Math.PI) dh -= Math.PI * 2;
+    while(dh < -Math.PI) dh += Math.PI * 2;
+    npc.holder.rotation.y += dh * Math.min(1, dt * 8);
   }
   // 行人两两分离防重叠穿模
   for(let i = 0; i < npcs.length; i++){
@@ -4342,9 +4439,12 @@ function groundHeightAt(x, z, curY = Infinity){
   for(const h of roofZones) if(curY > h.y - 0.6 && x>=h.minX&&x<=h.maxX&&z>=h.minZ&&z<=h.maxZ) y = Math.max(y, h.y);
   for(const r of stairRamps) if(x>=r.minX&&x<=r.maxX&&z>=r.minZ&&z<=r.maxZ){
     const t = r.axis==='z' ? (z-r.minZ)/(r.maxZ-r.minZ) : (x-r.minX)/(r.maxX-r.minX);
-    const raw = r.y0 + (r.y1-r.y0)*THREE.MathUtils.clamp(t,0,1);
-    const stepY = Math.min(Math.max(r.y0, r.y1), raw);
-    if(curY > stepY - 0.55) y = Math.max(y, stepY);
+    const lowY = Math.min(r.y0, r.y1), highY = Math.max(r.y0, r.y1), totalH = highY - lowY;
+    const sc = Math.max(2, Math.round(totalH / (r.stepH || 0.2625)));
+    const fracUp = r.y0 > r.y1 ? (1 - THREE.MathUtils.clamp(t, 0, 1)) : THREE.MathUtils.clamp(t, 0, 1);
+    const sIdx = Math.min(sc - 1, Math.max(0, Math.floor(fracUp * sc)));
+    const stepY = Math.min(highY, lowY + (sIdx + 1) * (totalH / sc));
+    if(curY > stepY - 0.65) y = Math.max(y, stepY);
   }
   if(window.__roadNetwork && window.__roadNetwork.getSurfaceHeightAt){
     const ry = window.__roadNetwork.getSurfaceHeightAt(x, z, curY);
@@ -4779,7 +4879,7 @@ window.__stairSystem = (function(){
       const sIdx = Math.min(hit.desc.stepCount - 1, Math.max(0, Math.floor(hit.stepFloat)));
       const loIdx = Math.max(0, sIdx - 1);
       const stepTop = hit.desc.steps[sIdx].centerY;
-      posObj.y = posObj.y * 0.4 + stepTop * 0.6;
+      posObj.y = stepTop;
       return bindEntityLegs(entId, hit.desc, sIdx, loIdx, 'entity_stair');
     },
     // R39: 真实 3D 世界坐标逐级验模（把主角放到每级台阶上/下/停步，更新骨骼矩阵读取真实 Foot_L/Foot_R 世界坐标并做台阶 AABB 穿模检测，杜绝同义反复）
@@ -4886,7 +4986,20 @@ function updateStairPose(dt){
     window.__stairSystem.unbindEntity('hero');
     if(wBlend < 0.02){ window.__stairPose = { active:false, mode:'off', blend:+wBlend.toFixed(2) }; return; }
   }
-  const b = heroBones(); if(!b.UpperArm_R) return;
+  const b = heroBones();
+  if(!b.UpperArm_R){
+    if(hit){
+      const _mIdx = THREE.MathUtils.clamp(Math.floor(hit.stepFloat), 0, hit.desc.stepCount - 1);
+      const _mLo = Math.max(0, _mIdx - 1);
+      const _mTop = hit.desc.steps[_mIdx].centerY;
+      heroState.pos.y = _mTop;
+      hero.holder.position.y = _mTop;
+      const _mMode = (heroState.speed || 0) > 0.25 ? (dy >= -0.002 ? 'stair_up' : 'stair_down') : 'stair_idle';
+      window.__stairSystem.bindEntityLegs('hero', hit.desc, _mIdx, _mLo, _mMode);
+      window.__stairPose = { active:true, mode:_mMode, blend:+wBlend.toFixed(2), leftStep:_mIdx, rightStep:_mLo, stairId:hit.desc.id, soleLevel:true, mechaAdapted:true, treadY:_mTop };
+    }
+    return;
+  }
   let mode = 'off', leftIK, rightIK, spineX = 0.08, chestX = 0.05, armL = -0.12, armR = -0.12, pelvDrop = 0, contactRec = null;
 
   if(hit){
@@ -4963,7 +5076,7 @@ function updateStairPose(dt){
     applyBone(b[n], T[n][0], T[n][1], T[n][2]);
     b[n].quaternion.slerpQuaternions(cur, b[n].quaternion, wBlend);
   }
-  hero.holder.position.y += pelvDrop * wBlend;
+  if(hit){ const _stTop = hit.desc.steps[THREE.MathUtils.clamp(Math.floor(hit.stepFloat), 0, hit.desc.stepCount - 1)].centerY; hero.holder.position.y = Math.max(_stTop, hero.holder.position.y + Math.max(0, pelvDrop) * wBlend); } else { hero.holder.position.y += pelvDrop * wBlend; }
   window.__stairPose = {
     active: onStair, mode, blend: +wBlend.toFixed(2),
     leftStep: contactRec ? contactRec.leftStep : -1,
@@ -7229,8 +7342,19 @@ function renderLoop(){
     window.__physAccum -= FIXED_DT;
   }
   if(window.__syncPlatformVisual) window.__syncPlatformVisual();
+  const _alpha = Math.min(1, Math.max(0, (window.__physAccum || 0) / FIXED_DT));
+  for(let _ni = 0; _ni < npcs.length; _ni++){
+    const _n = npcs[_ni]; if(!_n || !_n.holder || _n.simX === undefined) continue;
+    if(!_n.stand && _n.state === 'walk'){
+      _n.holder.position.set(
+        _n.prevX + (_n.simX - _n.prevX) * _alpha,
+        _n.prevY + (_n.simY - _n.prevY) * _alpha,
+        _n.prevZ + (_n.simZ - _n.prevZ) * _alpha
+      );
+    }
+    if(_n.holder.visible && _n.mixer) _n.mixer.update(dt);
+  }
   if(hero && !_isAirborne){
-    const _alpha = Math.min(1, Math.max(0, (window.__physAccum || 0) / FIXED_DT));
     heroState.renderPos.lerpVectors(heroState.prevPos, heroState.pos, _alpha);
     hero.holder.position.copy(heroState.renderPos);
     if(heroState.landCushion > 0 && heroState.landCushionDur > 0){
@@ -10691,7 +10815,8 @@ window.__cullingSystem = (function(){
     // R42: 镜头位移/旋转缓存，未显著变动且非6帧周期直接复用上次剔除结果，砍掉80%+剔除CPU开销
     const _cx = cam.position.x, _cz = cam.position.z, _cy = cam.rotation.y;
     const _camMoved = Math.abs(_cx - _lastCamX) > 0.6 || Math.abs(_cz - _lastCamZ) > 0.6 || Math.abs(_cy - _lastCamYaw) > 0.035;
-    if(!_camMoved && (frameIdx % 6 !== 0) && (frustumCulledCount + visibleCount) > 0){ cacheHits++; return; }
+    const _npcNeedInit = typeof npcs !== 'undefined' && npcs.length > 0 && (!window.__npcLodStats || (window.__npcLodStats.nearFull + window.__npcLodStats.farDot + window.__npcLodStats.hidden) !== npcs.length);
+    if(!_camMoved && !_npcNeedInit && (frameIdx % 6 !== 0) && (frustumCulledCount + visibleCount) > 0){ cacheHits++; return; }
     _lastCamX = _cx; _lastCamZ = _cz; _lastCamYaw = _cy;
     cam.updateMatrixWorld();
     _projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -10713,29 +10838,47 @@ window.__cullingSystem = (function(){
       if(inFrust) visibleCount++; else frustumCulledCount++;
     }
 
-    // 2. Unified NPC visibility (torso sphere + distance hysteresis, zero competing toggles)
+    // 2. Unified NPC LOD0 (0-46m/54m 完整人物) + LOD1 远距点状/低模占位 (54m-260m 地面 / 420m 巡航, 1 DrawCall)
     if(typeof npcs !== 'undefined'){
+      const _farLod = window.__npcFarLod || null;
+      const _isAir = !!(window.__skyFlight && window.__skyFlight.isActive());
+      const _farMax2 = (_isAir ? 420 : 260) ** 2;
+      let _nearFull = 0, _farDot = 0, _hiddenN = 0;
       for(let i = 0; i < npcs.length; i++){
         const n = npcs[i];
         if(!n || !n.holder) continue;
-        const p = n.holder.position;
-        const dx = p.x - heroPos.x, dz = p.z - heroPos.z, d2 = dx*dx + dz*dz;
+        const px = n.simX !== undefined ? n.simX : n.holder.position.x;
+        const py = n.simY !== undefined ? n.simY : n.holder.position.y;
+        const pz = n.simZ !== undefined ? n.simZ : n.holder.position.z;
+        const dx = px - heroPos.x, dz = pz - heroPos.z, d2 = dx*dx + dz*dz;
         const wasVis = !n._r40Culled;
         const distLim2 = wasVis ? 2916 : 2116; // 54m hide / 46m show hysteresis
-        _sph.center.set(p.x, (p.y || 0) + 1.0, p.z);
+        _sph.center.set(px, py + 1.0, pz);
         _sph.radius = wasVis ? 3.2 : 2.4;
         const inFrust = d2 < (wasVis ? 30*30 : 24*24) || _frustum.intersectsSphere(_sph);
-        const shouldDownclock = !inFrust || d2 > FAR_DOWNCLOCK_R2;
-        n._r40Downclocked = shouldDownclock;
-        n._r40Culled = !(inFrust && d2 <= distLim2);
-        n.holder.visible = !n._r40Culled;
-        if(shouldDownclock){
-          downclockedCount++;
-          if((frameIdx & 3) !== (i & 3)) stationarySkipped++;
-        } else {
-          visibleCount++;
+        const showFull = inFrust && d2 <= distLim2;
+        const showDot = !showFull && inFrust && d2 <= _farMax2;
+        n._r40Downclocked = !showFull;
+        n._r40Culled = !showFull;
+        n._r17FarDot = showDot;
+        n.holder.visible = showFull;
+        if(_farLod && _farLod.im && i < _farLod.im.count){
+          if(showDot){
+            _farLod.pos.set(px, py + 0.85, pz);
+            const _s = Math.min(1.8, Math.max(0.95, Math.sqrt(d2) / 95));
+            _farLod.scl.set(_s, _s, _s);
+            _farLod.mat4.compose(_farLod.pos, _farLod.quat, _farLod.scl);
+          } else {
+            _farLod.mat4.compose(_farLod.zero, _farLod.quat, _farLod.zero);
+          }
+          _farLod.im.setMatrixAt(i, _farLod.mat4);
         }
+        if(showFull){ _nearFull++; visibleCount++; }
+        else if(showDot){ _farDot++; visibleCount++; downclockedCount++; }
+        else { _hiddenN++; downclockedCount++; if((frameIdx & 3) !== (i & 3)) stationarySkipped++; }
       }
+      if(_farLod && _farLod.im) _farLod.im.instanceMatrix.needsUpdate = true;
+      window.__npcLodStats = { nearFull: _nearFull, farDot: _farDot, hidden: _hiddenN, drawCalls: _farLod ? 1 : 0, nearShowM: 46, nearHideM: 54, farMaxM: _isAir ? 420 : 260 };
     }
     // 3. R50+R16: 空间分块视口 + 滞回防闪烁 + LOD0近精/LOD1远低模 + 视野外整块剔除
     const bgGrp = window.__backendSync && window.__backendSync.getGroup ? window.__backendSync.getGroup() : null;
@@ -11474,6 +11617,7 @@ window.__backendSync = (function(){
         }
         window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
         if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+        if(typeof window.__regroundNpcs === 'function') window.__regroundNpcs();
         window.__colliderAudit = () => ({
           total: colliders.length,
           localFallbackRemaining: colliders.filter(c => c && c.localFallback).length,
