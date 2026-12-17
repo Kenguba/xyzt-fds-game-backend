@@ -3854,8 +3854,8 @@ function resolveCollision(pos, radius, height, opts){
       if(od < minD && od > 1e-5){ const p = (minD - od) * 0.65; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
     }
   }
-  pos.x = THREE.MathUtils.clamp(pos.x, -505, 505);
-  pos.z = THREE.MathUtils.clamp(pos.z, -355, 560);
+  pos.x = THREE.MathUtils.clamp(pos.x, -1130, 970);
+  pos.z = THREE.MathUtils.clamp(pos.z, -1520, 580);
 }
 
 const clock = new THREE.Clock();
@@ -14308,6 +14308,30 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
   };
   timer = setTimeout(cycle, 2500);
   window.__dragonEyeBlink = { active:true, frames:3, dwellMs:2500, closeMs:120, openMs:380 };
+})();
+// 右上角小地图：纯2D投射，4Hz重绘，不占主帧
+(function initMinimap(){
+  const cv=document.createElement('canvas'); cv.width=cv.height=132;
+  cv.style.cssText='position:fixed;top:64px;right:10px;width:132px;height:132px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:rgba(20,32,24,.72);z-index:60';
+  cv.title='小地图，点开大地图'; cv.onclick=()=>{location.href='/map';};
+  document.body.appendChild(cv);
+  const ctx=cv.getContext('2d'), R=300;
+  const zones=[['c',-80,-470,1050,0,'rgba(96,168,72,.55)'],['r',-25,-8,923,675,'rgba(210,200,180,.5)'],
+    ['r',326,-84,300,340,'rgba(70,130,200,.65)'],['c',-80,-470,75,0,'rgba(60,140,70,.8)'],
+    ['r',-620,0,160,670,'rgba(120,150,90,.55)']];
+  function draw(){
+    const px=heroState.pos.x, pz=heroState.pos.z, k=66/R;
+    ctx.clearRect(0,0,132,132); ctx.save(); ctx.beginPath(); ctx.arc(66,66,64,0,7); ctx.clip();
+    for(const [t,cx,cz,w,d,col] of zones){ ctx.fillStyle=col; ctx.beginPath();
+      if(t==='c') ctx.arc(66+(cx-px)*k,66+(cz-pz)*k,w*k,0,7);
+      else ctx.rect(66+(cx-w/2-px)*k,66+(cz-d/2-pz)*k,w*k,d*k);
+      ctx.fill(); }
+    ctx.fillStyle='#fff'; ctx.font='bold 11px sans-serif'; ctx.fillText('N',62,14);
+    ctx.translate(66,66); ctx.rotate(-heroState.heading+Math.PI/2);
+    ctx.fillStyle='#ffd23f'; ctx.beginPath(); ctx.moveTo(0,-8); ctx.lineTo(5,6); ctx.lineTo(-5,6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  draw(); setInterval(draw,250);
 })();
 </script>
 </body>
