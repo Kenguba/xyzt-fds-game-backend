@@ -250,12 +250,12 @@ export async function mountSkyZone(ctx = {}) {
       stage.auto?.stop?.();
       // 原地连续起飞：严格保持当前街道坐标与朝向，不瞬移不跳高，由静止柔和离地渐升
       stage.s.p.set(opts.x, startY - yOffset + 0.05, opts.z);
-      stage.s.v.set(0, 3.6, 0);
+      stage.s.v.set(0, 3.2, 0);
       if (Number.isFinite(opts.yaw)) { stage.s.yaw = opts.yaw; stage.s.stableYaw = opts.yaw; }
-      stage.s.pitch = 0.06;
-      stage.s.throttle = 0.16;
-      stage.s.forward = 1.2;
-      stage.s.takeoff = 1.25;
+      stage.s.pitch = 0;
+      stage.s.throttle = 0;
+      stage.s.forward = 0;
+      stage.s.takeoff = 0.85;
       stage.s.landed = false;
       stage.s.approach = null;
       stage.s.braking = false;
@@ -311,6 +311,9 @@ export async function mountSkyZone(ctx = {}) {
     if (mode === 'flight') {
       const bayActive = !!stage.hangar?.active;
       const skyVis = computeSkyVis();
+      const skyCanvasOp = bayActive ? 1 : skyVis;
+      const cfGameCv = root.querySelector('#game');
+      if (cfGameCv) cfGameCv.style.opacity = skyCanvasOp.toFixed(3);
       if (stage.P?.u?.bay?.value) {
         stage.P.u.bay.value.x = (bayActive || !useMecha) ? 0 : 1;
         if (!bayActive) stage.P.u.bay.value.y = skyVis;
@@ -325,6 +328,23 @@ export async function mountSkyZone(ctx = {}) {
       const stepDt = Math.min(0.125, Math.max(0, dt || 0));
       if (_takeoffBlend > 0) _takeoffBlend = Math.max(0, _takeoffBlend - stepDt / 0.85);
       stage.update(stepDt);
+      // 无油门输入时平滑阻尼悬停，防止起飞/松手后自动巡航漂移出城
+      const hasGas = Math.abs(effInput?.gas || 0) > 0.05 || !!effInput?.boost;
+      if (!bayActive && !stage.auto?.active && !cityLanding && !hasGas && stepDt > 0) {
+        const dT = Math.exp(-stepDt * 3.6), dV = Math.exp(-stepDt * 2.5);
+        stage.s.throttle *= dT;
+        if (stage.s.throttle < 0.005) stage.s.throttle = 0;
+        stage.s.v.x *= dV; stage.s.v.z *= dV; stage.s.forward *= dV;
+        if (Math.abs(effInput?.lift || 0) < 0.05 && stage.s.takeoff <= 0) stage.s.v.y *= Math.exp(-stepDt * 3.0);
+        stage.s.speed = Math.hypot(stage.s.v.x, stage.s.v.y, stage.s.v.z);
+      }
+      // 城市与昆仑空域柔边界，防止飞离城区落入白虚空回不来
+      if (!bayActive) {
+        if (stage.s.p.x < -220) { stage.s.p.x = -220; if (stage.s.v.x < 0) stage.s.v.x = 0; }
+        else if (stage.s.p.x > 240) { stage.s.p.x = 240; if (stage.s.v.x > 0) stage.s.v.x = 0; }
+        if (stage.s.p.z < -220) { stage.s.p.z = -220; if (stage.s.v.z < 0) stage.s.v.z = 0; }
+        else if (stage.s.p.z > 330) { stage.s.p.z = 330; if (stage.s.v.z > 0) stage.s.v.z = 0; }
+      }
       // 低空建筑与屋顶防穿模（复用主场景统一碰撞体积）
       if (typeof ctx.resolveFlightCollision === 'function' && !bayActive) {
         const pw0 = getPilotWorld();
@@ -366,6 +386,7 @@ export async function mountSkyZone(ctx = {}) {
         mode: 'flight',
         hangarActive: bayActive,
         cityLanding,
+        skyVis: skyCanvasOp,
         takeoffBlend: _takeoffBlend,
         pilotWorld: pw,
         cameraWorld: { x: camX, y: camY, z: camZ },

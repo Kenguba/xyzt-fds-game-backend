@@ -294,8 +294,8 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <button id="btnPunch" type="button" title="挥拳 (2 / U)">挥拳</button>
   <button id="btnBlock" type="button" title="格挡 (9 / Q)">格挡</button>
   <button id="btnBow" type="button" title="射箭 (3 / K)">射箭</button>
-  <button id="btnJump" type="button" title="跳跃 (4 / L)">跳跃</button>
-  <button id="btnClimb" type="button" title="攀爬 (5 / Space)">攀爬</button>
+  <button id="btnJump" type="button" title="跳跃 (Space / 4 / L)">跳跃</button>
+  <button id="btnClimb" type="button" title="攀爬 (5)">攀爬</button>
   <button id="btnHit" type="button" title="受击 (6)">受击</button>
   <button id="btnLie" type="button" title="躺下 (7)">躺下</button>
   <button id="btnStand" type="button" disabled title="站起来 (8)">站起来</button>
@@ -7232,6 +7232,7 @@ function renderLoop(){
     else controls.update();
     if(window.__skyManager) window.__skyManager.update(dt, camera);
   }
+  if(window.__tickPets) window.__tickPets(dt, clock.elapsedTime);
   if(_frameIdx % 6 === 0 && (!window.__cpuBudget || window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) > 0.2)){
     _t = _g ? _g.beginPhase('bgPreload') : 0;
     if(window.__updateCoreCulling) window.__updateCoreCulling();
@@ -11620,7 +11621,15 @@ window.addEventListener('keydown', (ev) => {
     else window.__skyFlight.enter();
     return;
   }
-  if(_skyManager.mode !== 'flight') return;
+  if(_skyManager.mode !== 'flight'){
+    if(ev.repeat) return;
+    const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', Digit2:'punch', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', Digit6:'hit', Digit7:'lie', Digit8:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
+    if(_gAct && typeof heroDoAction === 'function'){
+      if(code === 'Space') ev.preventDefault();
+      heroDoAction(_gAct);
+    }
+    return;
+  }
   const action = _FLY_KEY_HOLD_MAP[code];
   if(action){
     ev.preventDefault();
@@ -11648,9 +11657,9 @@ const _skyManager = new ScriptZoneManager({
     controls.enabled = !isFlight;
     if(isFlight){
       _skySavedFov = camera.fov;
-      // 透明前景画布(z-index:2)绘制城市建筑与飞行主角，后景天空与远山画布(z-index:1)永远在建筑之后，彻底消除远山遮挡前景建筑的物理错位
+      // 低空保持晴空底色(alpha=1)并随高度 skyVis 平滑透出后景云海，彻底消除起飞即现深蓝锯齿倒山
       scene.background = null;
-      renderer.setClearColor(0x000000, 0);
+      renderer.setClearColor(0x9bc4e2, 1);
       if(hero && hero.holder) hero.holder.visible = true;
     } else {
       scene.background = new THREE.Color(0x9bc4e2);
@@ -11743,14 +11752,20 @@ window.__skyMountPromise = _skyManager.loadAndMount({
   let pvSelected = 'sky_flyer', pvAct = 'Idle', pvYaw = 0.35, pvDrag = false, pvLastX = 0, pvRaf = 0, pvClock = 0, onEnterCb = null;
   let pvMechaAnim = null;
 
+  let pvLastW = 0, pvLastH = 0;
   function ensurePreviewRenderer(){
     if(pvRenderer) return;
-    pvRenderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+    pvRenderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false, preserveDrawingBuffer:true, powerPreference:'default' });
     pvRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const cw = canvas.clientWidth || 660, ch = canvas.clientHeight || 420;
     pvRenderer.setSize(cw, ch, false);
+    pvLastW = cw; pvLastH = ch;
+    pvRenderer.setClearColor(0x1e293b, 1);
     pvRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); }, false);
+    canvas.addEventListener('webglcontextrestored', () => { if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam); }, false);
     pvScene = new THREE.Scene();
+    pvScene.background = new THREE.Color(0x1e293b);
     pvCam = new THREE.PerspectiveCamera(38, cw / ch, 0.1, 40);
     pvCam.position.set(0, 1.72, 5.55);
     pvCam.lookAt(0, 1.08, 0);
@@ -11812,6 +11827,7 @@ window.__skyMountPromise = _skyManager.loadAndMount({
       pvRoot.rotation.y = pvYaw;
       pvRoot.add(obj);
       pvModel = obj;
+      if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam);
     }
   }
 
@@ -11856,7 +11872,15 @@ window.__skyMountPromise = _skyManager.loadAndMount({
         pvModel.userData._pvChar.mixer.update(dt);
       }
     }
-    if(pvRenderer && pvScene && pvCam) pvRenderer.render(pvScene, pvCam);
+    if(pvRenderer && pvScene && pvCam){
+      const cw = canvas.clientWidth, ch = canvas.clientHeight;
+      if(cw > 0 && ch > 0 && (cw !== pvLastW || ch !== pvLastH)){
+        pvLastW = cw; pvLastH = ch;
+        pvCam.aspect = cw / ch; pvCam.updateProjectionMatrix();
+        pvRenderer.setSize(cw, ch, false);
+      }
+      pvRenderer.render(pvScene, pvCam);
+    }
   }
 
   canvas.addEventListener('pointerdown', e => { pvDrag = true; pvLastX = e.clientX; });
@@ -11990,6 +12014,10 @@ window.__skyFlight = {
     _flyExtInput.brake = !!_flyPad.hover;
     _flyExtInput.boost = !!_flyPad.boost;
     const res = _skyManager.update(dt, null, _flyExtInput);
+    if(res && typeof res.skyVis === 'number'){
+      const bgAlpha = Math.max(0, Math.min(1, 1 - res.skyVis));
+      renderer.setClearColor(0x9bc4e2, bgAlpha);
+    }
     if(res && res.pilotWorld && hero && hero.holder){
       const pw = res.pilotWorld;
       const isMecha = window.__heroKind === 'sky_flyer';
@@ -12948,7 +12976,8 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const h=Math.max(0.01,box.max.y-box.min.y);
       const sc=(pet.height_m||0.45)/h; obj.scale.setScalar(sc);
       obj.position.y=-box.min.y*sc;
-      const holder=new THREE.Group(); holder.add(obj); scene.add(holder);
+      obj.traverse(m => { if(m.isMesh || m.isSkinnedMesh) m.frustumCulled = false; });
+      const holder=new THREE.Group(); holder.frustumCulled = false; holder.add(obj); scene.add(holder);
       let mixer=null;
       const acts={};
       const anims=gltf.animations||[];
@@ -12964,38 +12993,50 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         acts.idle.play();
       }
       const meta={code:codes[i],name:pet.name,source:'backend',state:'idle',hasRunClip:!!acts.hasRunClip,clips:anims.map(a=>a.name)};
-      pets.push({holder,obj,mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,pz:heroState.pos.z,phase:i*1.3});
+      pets.push({holder,obj,mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,py:heroState.pos.y,pz:heroState.pos.z,phase:i*1.3});
       window.__petFollow.push(meta);
     }
-    const clock=new THREE.Clock();
-    (function tickPets(){
-      requestAnimationFrame(tickPets);
-      const dt=Math.min(0.05,clock.getDelta()), t=clock.elapsedTime;
+    window.__tickPets = function tickPets(rawDt, elapsed){
+      const dt = Math.min(0.05, Math.max(0.001, rawDt || 0.016));
+      const t = elapsed || 0;
+      const isFly = !!(window.__skyFlight && window.__skyFlight.isActive());
+      const hPos = (isFly && hero && hero.holder) ? hero.holder.position : heroState.pos;
+      const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
       for(const p of pets){
-        const back=p.off[0], side=p.off[1];
-        const tx=heroState.pos.x-Math.sin(heroState.heading)*back+Math.cos(heroState.heading)*side;
-        const tz=heroState.pos.z-Math.cos(heroState.heading)*back-Math.sin(heroState.heading)*side;
-        const prevX=p.px, prevZ=p.pz;
-        const k=1-Math.pow(heroState.speed>4.2?0.00025:0.0015,dt);
-        p.px+=(tx-p.px)*k; p.pz+=(tz-p.pz)*k;
-        const petSpd=dt>0.001?Math.hypot(p.px-prevX,p.pz-prevZ)/dt:0;
-        const nextState=(heroState.speed>4.2||petSpd>3.6)?'run':((heroState.speed>0.3||petSpd>0.25)?'walk':'idle');
-        if(p.state!==nextState){
-          const prevAct=p.acts[p.state], nextAct=p.acts[nextState];
-          if(prevAct&&nextAct&&prevAct!==nextAct){ nextAct.reset().fadeIn(0.18).play(); prevAct.fadeOut(0.18); }
-          p.state=nextState; p.meta.state=nextState;
+        p.holder.visible = true;
+        const back = isFly ? (p.off[0] + 0.6) : p.off[0];
+        const side = isFly ? (p.off[1] * 1.4) : p.off[1];
+        const tx = hPos.x - Math.sin(hYaw) * back + Math.cos(hYaw) * side;
+        const ty = hPos.y + (isFly ? 0.55 : 0);
+        const tz = hPos.z - Math.cos(hYaw) * back - Math.sin(hYaw) * side;
+        const prevX = p.px, prevZ = p.pz;
+        const distSq = (tx - p.px) ** 2 + (ty - p.py) ** 2 + (tz - p.pz) ** 2;
+        if(distSq > 324){ p.px = tx; p.py = ty; p.pz = tz; }
+        else {
+          const k = 1 - Math.exp(-dt * (isFly ? 12 : (heroState.speed > 4.2 ? 8.3 : 6.5)));
+          p.px += (tx - p.px) * k;
+          p.py += (ty - p.py) * k;
+          p.pz += (tz - p.pz) * k;
         }
-        const hop=nextState==='run'?Math.abs(Math.sin(t*14+p.phase))*0.09:(nextState==='walk'?Math.abs(Math.sin(t*6.5+p.phase))*0.03:0);
-        p.holder.position.set(p.px,heroState.pos.y+hop,p.pz);
-        p.obj.rotation.x=nextState==='run'&&!p.acts.hasRunClip?Math.sin(t*14+p.phase)*0.14:0;
-        const dx=tx-p.px,dz=tz-p.pz;
-        if(dx*dx+dz*dz>0.002) p.holder.rotation.y=Math.atan2(dx,dz);
+        const petSpd = Math.hypot(p.px - prevX, p.pz - prevZ) / dt;
+        const nextState = isFly ? 'idle' : ((heroState.speed > 4.2 || petSpd > 3.6) ? 'run' : ((heroState.speed > 0.3 || petSpd > 0.25) ? 'walk' : 'idle'));
+        if(p.state !== nextState){
+          const prevAct = p.acts[p.state], nextAct = p.acts[nextState];
+          if(prevAct && nextAct && prevAct !== nextAct){ nextAct.reset().fadeIn(0.18).play(); prevAct.fadeOut(0.18); }
+          p.state = nextState; p.meta.state = isFly ? 'fly_follow' : nextState;
+        }
+        const bob = isFly ? Math.sin(t * 2.4 + p.phase) * 0.06 : (nextState === 'run' ? Math.abs(Math.sin(t * 14 + p.phase)) * 0.09 : (nextState === 'walk' ? Math.abs(Math.sin(t * 6.5 + p.phase)) * 0.03 : 0));
+        p.holder.position.set(p.px, p.py + bob, p.pz);
+        p.obj.rotation.x = (!isFly && nextState === 'run' && !p.acts.hasRunClip) ? Math.sin(t * 14 + p.phase) * 0.14 : 0;
+        const dx = tx - p.px, dz = tz - p.pz;
+        if(isFly) p.holder.rotation.y = hYaw;
+        else if(dx * dx + dz * dz > 0.002) p.holder.rotation.y = Math.atan2(dx, dz);
         if(p.mixer){
-          const rate=nextState==='run'?(p.acts.hasRunClip?1.35:2.05):(nextState==='walk'?1.2:0.75);
-          p.mixer.update(dt*rate);
+          const rate = isFly ? 0.85 : (nextState === 'run' ? (p.acts.hasRunClip ? 1.35 : 2.05) : (nextState === 'walk' ? 1.2 : 0.75));
+          p.mixer.update(dt * rate);
         }
       }
-    })();
+    };
   }catch(e){ console.warn('跟随宠物加载失败',e); window.__petFollow={source:'offline-fallback',error:String(e)}; }
 })();
 window.__renderStats = () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, fps: window.__fps || 0 });
