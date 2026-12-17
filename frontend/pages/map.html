@@ -10,7 +10,11 @@
 #info{position:fixed;left:12px;right:12px;bottom:12px;z-index:8;pointer-events:none;background:rgba(16,28,52,.94);color:#fff;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.5}
 #btnLegend{position:fixed;right:12px;bottom:74px;z-index:9;border:1px solid rgba(157,180,221,.45);background:rgba(10,17,32,.9);color:#e8eefc;padding:5px 10px;border-radius:9px;font-size:12px;cursor:pointer;display:none}
 #legend{position:fixed;right:12px;bottom:108px;z-index:8;pointer-events:auto;display:none;max-width:min(280px,68vw);max-height:26vh;overflow-y:auto;background:rgba(10,17,32,.9);color:#e8eefc;border-radius:10px;padding:7px 10px;font-size:11px;line-height:1.5}
-body.embed #bar{display:none!important}body.embed #info{bottom:8px;left:8px;right:8px;padding:7px 10px;font-size:12px}body.embed #btnLegend{bottom:46px}body.embed #legend{bottom:80px}
+body.embed #bar,body.embed #hierBar{display:none!important}body.embed #info{bottom:8px;left:8px;right:8px;padding:7px 10px;font-size:12px}body.embed #btnLegend{bottom:46px}body.embed #legend{bottom:80px}
+#hierBar{position:fixed;top:62px;left:12px;right:12px;z-index:8;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:auto}
+.hbtn{border:1px solid rgba(157,180,221,.35);background:rgba(10,17,32,.88);color:#d7e5ff;padding:4px 9px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap}
+.hbtn.active{background:#3b82f6;border-color:#60a5fa;color:#fff;font-weight:600}
+.hsep{color:#6f86b2;font-size:11px}
 #legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}</style>
 <div id=bar>
  <div class=meta><b>服务器真实模型地图</b> <span id=st>连接后端…</span><br>
@@ -18,6 +22,7 @@ body.embed #bar{display:none!important}body.embed #info{bottom:8px;left:8px;righ
  <button id=btnFlight type=button>☁️ 云海飞行 (长风)</button>
 </div>
 <button id=btnLegend type=button>图例 ▾</button>
+<div id=hierBar></div>
 <div id=legend></div>
 <div id=info>点任意建筑看 id / template_id / 坐标</div>
 <script type=importmap>{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
@@ -74,7 +79,7 @@ sun.position.set(-280, 420, -440); // aligned with Changfeng warm sun (-0.51, 0.
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(3600, 2800),
+  new THREE.PlaneGeometry(5200, 4800),
   new THREE.MeshStandardMaterial({color: 0x6f9e5f})
 );
 ground.rotation.x = -Math.PI / 2;
@@ -182,6 +187,83 @@ ren.setAnimationLoop(() => {
 skyManager.loadAndMount({ initialMode: 'ground', clean: false });
 await worldMap.loadAll({ showTerrainOverlays: true, showPreviewLabels: true });
 
+// 世界地图层级缩放与区域注册表联动（World -> JP -> JP-14 -> 9位哈希区域 -> 实例）
+const hierBar = document.getElementById("hierBar");
+const regionGroup = new THREE.Group(); regionGroup.name = "WorldRegionOverlays"; scene.add(regionGroup);
+let worldRegions = [], regionById = new Map(), geoAnchor = { origin_lat_udeg: 35454954, origin_lng_udeg: 139631386, north_sign: -1 };
+function localToLatLng(xm, zm) {
+  const oLat = geoAnchor.origin_lat_udeg / 1e6, oLng = geoAnchor.origin_lng_udeg / 1e6;
+  const mLat = 111320, mLng = 111320 * Math.cos(oLat * Math.PI / 180);
+  return [(oLat + ((geoAnchor.north_sign || -1) * zm) / mLat).toFixed(6), (oLng + xm / mLng).toFixed(6)];
+}
+function focusCamera(tx, tz, dist, y) {
+  ctl.target.set(tx, 0, tz);
+  cam.position.set(tx, y, tz + dist);
+  cam.far = Math.max(4200, dist * 3.5); cam.updateProjectionMatrix();
+  scene.fog.far = Math.max(3800, dist * 3.2); ctl.maxDistance = Math.max(3200, dist * 1.6); ctl.update();
+}
+function drawRegionOverlays(regs) {
+  regionGroup.clear();
+  const colors = { GRS: 0x4caf50, CTY: 0x3b82f6, HIL: 0x9ccc65, HAR: 0x0288d1, SKY: 0xf59e0b, SUB: 0x8bc34a };
+  regs.forEach(rg => {
+    const col = colors[rg.prefix] || 0x94a3b8;
+    const cx = rg.center_x_mm / 1000, cz = rg.center_z_mm / 1000;
+    if (rg.shape === "circle" && rg.radius_mm > 0) {
+      const r = rg.radius_mm / 1000;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(Math.max(1, r - 6), r + 6, 72), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.35, cz); regionGroup.add(ring);
+      if (rg.prefix === "GRS") {
+        const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 72), new THREE.MeshBasicMaterial({ color: 0x5c9e45, transparent: true, opacity: 0.28, depthWrite: false }));
+        fill.rotation.x = -Math.PI / 2; fill.position.set(cx, -0.12, cz); regionGroup.add(fill);
+      }
+    } else if (rg.width_mm > 0 && rg.depth_mm > 0) {
+      const w = rg.width_mm / 1000, d = rg.depth_mm / 1000;
+      const pts = [new THREE.Vector3(-w/2,0,-d/2), new THREE.Vector3(w/2,0,-d/2), new THREE.Vector3(w/2,0,d/2), new THREE.Vector3(-w/2,0,d/2), new THREE.Vector3(-w/2,0,-d/2)];
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: col }));
+      ln.position.set(cx, rg.prefix === "SKY" ? 85 : 0.45, cz); regionGroup.add(ln);
+    }
+  });
+}
+function renderHierBar(activeCode = "JP-14") {
+  const crumbs = [
+    { code: "WORLD", label: "🌍 世界", fn: () => { focusCamera(-40, -280, 2100, 1450); info.innerHTML = "层级：世界 (World) · 锚点：横滨港未来21 (35.454954°N, 139.631386°E) · 已登记 " + worldRegions.length + " 个区域"; renderHierBar("WORLD"); } },
+    { code: "JP", label: "日本 (JP)", fn: () => { focusCamera(-40, -280, 1650, 1150); info.innerHTML = "层级：世界 → 日本 (ISO 3166-1: JP) · 含神奈川县 (JP-14)"; renderHierBar("JP"); } },
+    { code: "JP-14", label: "神奈川 (JP-14)", fn: () => { focusCamera(-40, -180, 1150, 720); info.innerHTML = "层级：世界 → JP → 神奈川县 (ISO 3166-2: JP-14) · 城(62万㎡) + 北郊大草地(346万㎡, 5.56×)"; renderHierBar("JP-14"); } },
+  ];
+  hierBar.innerHTML = "";
+  crumbs.forEach((c, idx) => {
+    if (idx) { const sp = document.createElement("span"); sp.className = "hsep"; sp.textContent = "›"; hierBar.appendChild(sp); }
+    const b = document.createElement("button"); b.className = "hbtn" + (activeCode === c.code ? " active" : ""); b.textContent = c.label; b.onclick = c.fn; hierBar.appendChild(b);
+  });
+  const sp = document.createElement("span"); sp.className = "hsep"; sp.textContent = "|"; hierBar.appendChild(sp);
+  worldRegions.forEach(rg => {
+    const b = document.createElement("button"); b.className = "hbtn" + (activeCode === rg.region_code ? " active" : "");
+    b.textContent = `${rg.region_code} ${rg.display_name}`;
+    b.onclick = () => {
+      const cx = rg.center_x_mm / 1000, cz = rg.center_z_mm / 1000;
+      const span = rg.radius_mm > 0 ? (rg.radius_mm / 1000) : Math.max(rg.width_mm, rg.depth_mm) / 2000;
+      focusCamera(cx, cz, Math.max(160, span * 1.15), Math.max(110, span * 0.78));
+      const areaTxt = rg.params?.area_m2 ? ` · 面积约 ${(rg.params.area_m2 / 10000).toFixed(1)}万㎡` : "";
+      const ratioTxt = rg.params?.city_ratio ? ` (${rg.params.city_ratio}×城市)` : "";
+      info.innerHTML = `区域 <b>${rg.region_code}</b> · ${rg.display_name} (${rg.region_name})<br>层级：World → ${rg.country_code} → ${rg.subdivision_code} → ${rg.region_code}${areaTxt}${ratioTxt}<br>地理坐标：${(rg.center_lat_udeg/1e6).toFixed(6)}°N, ${(rg.center_lng_udeg/1e6).toFixed(6)}°E · 中心 (${cx.toFixed(0)}, ${cz.toFixed(0)}) m · 建筑 ${rg.building_count || 0} · 摆放 ${rg.placement_count || 0}`;
+      renderHierBar(rg.region_code);
+    };
+    hierBar.appendChild(b);
+  });
+}
+try {
+  const rr = await fetch(`${resolveApiBase()}/api/regions?map_id=0`);
+  if (rr.ok) {
+    const rd = await rr.json();
+    if (rd.geo_anchor) geoAnchor = rd.geo_anchor;
+    worldRegions = rd.regions || [];
+  }
+} catch (_e) {}
+worldRegions.forEach(rg => regionById.set(rg.id, rg));
+drawRegionOverlays(worldRegions);
+renderHierBar("JP-14");
+window.__mapRegions = () => ({ geoAnchor, count: worldRegions.length, regions: worldRegions });
+
 const ray = new THREE.Raycaster();
 let down = null;
 ren.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
@@ -192,7 +274,10 @@ ren.domElement.addEventListener('pointerup', (e) => {
   const b = worldMap.raycastBuilding(ray);
   if (b) {
     const { w, h, d } = buildingDims(b);
-    info.innerHTML = `建筑 id=${b.id} · template_id=${b.template_id}<br>坐标 x=${(b.anchor_x_mm / 1000).toFixed(1)} m，z=${(b.anchor_z_mm / 1000).toFixed(1)} m（anchor ${b.anchor_x_mm} / ${b.anchor_y_mm} / ${b.anchor_z_mm} mm）<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m · yaw ${((b.yaw_mdeg || 0) / 1000).toFixed(1)}° · scale ${((b.scale_permille || 1000) / 1000).toFixed(2)}x`;
+    const rg = regionById.get(b.region_id);
+    const [lat, lng] = localToLatLng(b.anchor_x_mm / 1000, b.anchor_z_mm / 1000);
+    const regTag = rg ? `${rg.country_code}/${rg.subdivision_code}/${rg.region_code} (${rg.display_name})` : `region_id=${b.region_id || 0}`;
+    info.innerHTML = `建筑 id=${b.id} · model_code=<b>${b.model_code || b.template_id}</b> · 区域 <b>${regTag}</b><br>坐标 x=${(b.anchor_x_mm / 1000).toFixed(1)} m, z=${(b.anchor_z_mm / 1000).toFixed(1)} m (${lat}°N, ${lng}°E)<br>包围盒约 ${w.toFixed(1)}×${d.toFixed(1)} m，高 ${h.toFixed(1)} m · yaw ${((b.yaw_mdeg || 0) / 1000).toFixed(1)}° · scale ${((b.scale_permille || 1000) / 1000).toFixed(2)}x`;
   }
 });
 
