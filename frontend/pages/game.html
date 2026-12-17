@@ -14332,7 +14332,20 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
 (function initMinimap(){
   const cv=document.createElement('canvas'); cv.width=cv.height=132;
   cv.style.cssText='position:fixed;top:64px;right:10px;width:132px;height:132px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:rgba(20,32,24,.72);z-index:60';
-  cv.title='小地图，点开大地图'; cv.onclick=()=>{location.href='/map';};
+  cv.title='小地图，点开大地图弹窗';
+  let pop=null,popTimer=0;
+  cv.onclick=()=>{
+    if(pop){pop.remove();pop=null;clearInterval(popTimer);return;}
+    pop=document.createElement('div');
+    pop.style.cssText='position:fixed;inset:0;background:rgba(8,12,16,.72);z-index:90;display:flex;align-items:center;justify-content:center';
+    pop.innerHTML='<div style="background:#16201a;border:2px solid rgba(255,255,255,.65);border-radius:16px;padding:10px;max-width:96vw;max-height:94vh;box-sizing:border-box">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;color:#fff;font:bold 16px sans-serif;padding:2px 4px 8px"><span>大地图</span><button id="mmClose" style="width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;line-height:1">×</button></div>'
+      +'<canvas id="mmBig" width="720" height="720" style="display:block;width:min(92vw,72vh);height:min(92vw,72vh);border-radius:10px;background:#223528"></canvas>'
+      +'<div id="mmPos" style="color:#d7e6d2;font:13px sans-serif;padding:8px 4px 2px"></div></div>';
+    document.body.appendChild(pop);
+    pop.onclick=e=>{if(e.target===pop||e.target.id==='mmClose'){pop.remove();pop=null;clearInterval(popTimer);}};
+    drawBig(); popTimer=setInterval(drawBig,250);
+  };
   document.body.appendChild(cv);
   const ctx=cv.getContext('2d'), R=300;
   const zones=[['c',-80,-470,1050,0,'rgba(96,168,72,.55)'],['r',-25,-8,923,675,'rgba(210,200,180,.5)'],
@@ -14349,6 +14362,24 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     ctx.translate(66,66); ctx.rotate(-heroState.heading+Math.PI/2);
     ctx.fillStyle='#ffd23f'; ctx.beginPath(); ctx.moveTo(0,-8); ctx.lineTo(5,6); ctx.lineTo(-5,6); ctx.closePath(); ctx.fill();
     ctx.restore();
+  }
+  function drawBig(){
+    if(!pop) return;
+    const bc=pop.querySelector('#mmBig'), b=bc.getContext('2d'), k=720/2100;
+    const X=x=>(x+1130)*k, Z=z=>(z+1520)*k;
+    b.clearRect(0,0,720,720);
+    for(const [t,cx,cz,w,d,col] of zones){ b.fillStyle=col; b.beginPath();
+      if(t==='c') b.arc(X(cx),Z(cz),w*k,0,7); else b.rect(X(cx-w/2),Z(cz-d/2),w*k,d*k); b.fill(); }
+    b.strokeStyle='rgba(255,255,255,.14)'; b.lineWidth=1; b.beginPath();
+    for(let g=-1000;g<=900;g+=200){ b.moveTo(X(g),0); b.lineTo(X(g),720); }
+    for(let g=-1400;g<=400;g+=200){ b.moveTo(0,Z(g)); b.lineTo(720,Z(g)); } b.stroke();
+    b.fillStyle='rgba(240,235,220,.9)';
+    for(const bd of BUILDINGS){ const cx=bd.relMm[0]/1000, cz=bd.relMm[2]/1000, w=Math.max(2,bd.sizeMm[0]/1000*k), d=Math.max(2,bd.sizeMm[2]/1000*k);
+      b.fillRect(X(cx)-w/2,Z(cz)-d/2,w,d); }
+    b.fillStyle='#fff'; b.font='bold 20px sans-serif'; b.fillText('N',348,26);
+    b.save(); b.translate(X(heroState.pos.x),Z(heroState.pos.z)); b.rotate(-heroState.heading+Math.PI/2);
+    b.fillStyle='#ffd23f'; b.strokeStyle='#7a5b00'; b.beginPath(); b.moveTo(0,-14); b.lineTo(9,10); b.lineTo(-9,10); b.closePath(); b.fill(); b.stroke(); b.restore();
+    pop.querySelector('#mmPos').textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
   }
   draw(); setInterval(draw,250);
 })();
