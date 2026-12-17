@@ -5537,6 +5537,7 @@ async function loadTraffic(){
       placeVehicle(v, 0);
     }
   }
+  for(let i=traffic.length-1;i>=0;i--){ if(traffic[i].instanceKey==='spawn_shuto_kai_gt'){ scene.remove(traffic[i].holder); traffic.splice(i,1); } }
   const _spawnCar = traffic.find(v=>v.model==='veh_shuto_kai_gt') || traffic.find(v=>String(v.model).startsWith('veh_shuto'));
   if(_spawnCar){ _spawnCar.state='parked'; _spawnCar.speed=0; _spawnCar.heading=Math.PI/2;
     _spawnCar.pos.set(-17.2,0,3.4); _spawnCar.holder.position.copy(_spawnCar.pos);
@@ -5561,6 +5562,7 @@ async function loadTraffic(){
   const stats = document.getElementById('stats');
   if(stats) stats.textContent += ` · 交通 汽车${cars}/单车${bikes}/摩托${mopeds}`;
 }
+setTimeout(() => { _ensureSpawnCar(); }, 12000); // 不等主角/交通：12秒内无停放白车就先兜底生成，真交通到达时自动撤下
 const trafficPromise = loadTraffic().catch(async err => {
   console.error('交通加载失败', err);
   window.__trafficError = String(err.message || err);
