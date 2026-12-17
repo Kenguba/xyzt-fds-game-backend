@@ -38,6 +38,7 @@ struct BuildingEntry {
     uint64_t home_chunk = 0;
     std::vector<uint64_t> covered_chunks;  // 升序去重 ChunkKey
     std::string model_code;
+    int32_t region_id = 0;
 };
 
 struct ChunkBuildingRef {
