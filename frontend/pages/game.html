@@ -1996,7 +1996,7 @@ function addPlacements(key, template, placements){
       let cz = -p.z - 50;
       if(key === 'utility_pole') cz += (p.rot === 0 ? -3.43 : 3.43) * (p.h / 7);
       const r = POLE_RADIUS[key];
-      colliders.push({ key, minX:p.x-r, maxX:p.x+r, minZ:cz-r, maxZ:cz+r });
+      colliders.push({ key, localFallback:true, minX:p.x-r, maxX:p.x+r, minZ:cz-r, maxZ:cz+r });
     } else if(p.h >= 2.4 || SMALL_SOLID_KEYS.has(key) || key.startsWith('veh_') || key === 'kn_taxi' || key === 'kn_truck_flat'){
       const sx = size.x*scale, sz = size.z*scale, sy = size.y*scale;
       const rad = THREE.MathUtils.degToRad(-p.rot), ca = Math.cos(rad), sa = Math.sin(rad);
@@ -2009,7 +2009,7 @@ function addPlacements(key, template, placements){
         obb = { cx:p.x, cz:pz, ux:ca, uz:-sa, vx:sa, vz:ca, hx:Math.max(0.05,sx/2-inset), hz:Math.max(0.05,sz/2-inset) };
       }
       if(sy > 0.7 && wb.max.x - wb.min.x > inset*2 + 0.25 && wb.max.z - wb.min.z > inset*2 + 0.25){
-        colliders.push({ key, minX:wb.min.x+inset, maxX:wb.max.x-inset, minZ:wb.min.z+inset, maxZ:wb.max.z-inset, maxY:wb.max.y, ...(obb||{}) });
+        colliders.push({ key, localFallback:true, minX:wb.min.x+inset, maxX:wb.max.x-inset, minZ:wb.min.z+inset, maxZ:wb.max.z-inset, maxY:wb.max.y, ...(obb||{}) });
         if(p.h >= 2.4) registerBuilding(key, (wb.min.x+wb.max.x)/2, (wb.min.z+wb.max.z)/2,
           wb.max.x-wb.min.x-inset*2, wb.max.y, wb.max.z-wb.min.z-inset*2);
         if(p.h >= 2.4) roofZones.push({ minX:wb.min.x+inset, maxX:wb.max.x-inset, minZ:wb.min.z+inset, maxZ:wb.max.z-inset, y:wb.max.y });
@@ -2388,7 +2388,7 @@ function makeCharacter(key, height = 1.72, castShadow = false){
   obj.traverse(o => { if(o.isBone){ o.getWorldPosition(tmpV); maxBoneY = Math.max(maxBoneY, tmpV.y); } });
   const scale = height / Math.max(maxBoneY + 0.28, 0.001);
   obj.scale.setScalar(scale);
-  obj.traverse(o => { if(o.isMesh){ o.castShadow = castShadow; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh && o.geometry.boundingSphere) o.geometry.boundingSphere.radius = Math.max(o.geometry.boundingSphere.radius, 3.5); } o.frustumCulled = true; } });
+  obj.traverse(o => { if(o.isMesh){ o.castShadow = castShadow; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh && o.geometry.boundingSphere) o.geometry.boundingSphere.radius = Math.max(o.geometry.boundingSphere.radius, 3.5); } o.frustumCulled = false; } });
   const holder = new THREE.Group();
   holder.rotation.order = 'YXZ'; // 先朝向再前倾/后倒，程序倒地用
   holder.add(obj);
@@ -3412,6 +3412,7 @@ async function loadCharacters(){
       if(mr && mr.ok){
         window.__unifiedModelsCatalog = await mr.json();
         await window.__fdsAssetCache.set('models_catalog', window.__unifiedModelsCatalog);
+        if(typeof window.__applyBackendNpcSpeeds === 'function') window.__applyBackendNpcSpeeds(window.__unifiedModelsCatalog);
       }
     }catch(_e){
       window.__charFetchTelemetry = { status: 0, source: cached.hit ? 'cache' : 'offline', ms: +(performance.now()-t0).toFixed(1) };
@@ -3615,6 +3616,38 @@ async function loadCharacters(){
     npc.holder.visible = false;
     npcs.push({ ...npc, key, stand:true, standAnim:anim, state:'stand', stateT:0, fall:0 });
   }
+  window.__applyBackendNpcSpeeds = function applyBackendNpcSpeeds(catalog){
+    const list = catalog && Array.isArray(catalog.living_models) ? catalog.living_models.filter(m => m && m.sub_type === 'npc') : [];
+    if(!list.length || !npcs.length) return false;
+    const patrolNpcs = npcs.filter(n => !n.stand);
+    const manifest = [];
+    for(let i = 0; i < patrolNpcs.length; i++){
+      const npc = patrolNpcs[i];
+      const row = list[i % list.length];
+      const rb = (row && row.role_behavior && typeof row.role_behavior === 'object') ? row.role_behavior : {};
+      const mv = Number(row.move_speed) > 0 ? Number(row.move_speed) : npc.speed;
+      const rn = Number(row.run_speed) > 0 ? Number(row.run_speed) : Math.max(mv * 1.9, 3.6);
+      const isRunnerName = /跑者|runner/i.test(String(row.name || ''));
+      const slotMod = i % 5;
+      const mode = rb.initial_mode || (isRunnerName || slotMod === 0 ? 'run' : (slotMod === 1 || slotMod === 3 ? 'jog' : (slotMod === 4 ? 'patrol' : 'walk')));
+      const spd = Number(rb.initial_speed) > 0 ? Number(rb.initial_speed)
+        : (mode === 'run' ? rn : (mode === 'jog' ? +((mv + rn) * 0.45).toFixed(2) : (mode === 'patrol' ? +(mv * 0.78).toFixed(2) : mv)));
+      npc.modelCode = row.model_code || npc.key;
+      npc.displayName = row.name || npc.key;
+      npc.initialMode = mode;
+      npc.moveSpeed = +mv.toFixed(2);
+      npc.runSpeed = +rn.toFixed(2);
+      npc.speed = +Math.max(1.1, Math.min(7.2, spd)).toFixed(2);
+      npc.speedSource = rb.initial_speed ? 'backend_role_behavior' : 'backend_living_models';
+      const clipName = (mode === 'run' || mode === 'jog' || npc.speed >= 2.6) ? 'Run' : 'Walk';
+      npc.play(clipName, 0);
+      if(npc.current) npc.current.setEffectiveTimeScale(clipName === 'Run' ? npc.speed / 5.4 : npc.speed / 2.8);
+      manifest.push({ model_code: npc.modelCode, name: npc.displayName, key: npc.key, initial_mode: mode, speed: npc.speed, move_speed: npc.moveSpeed, run_speed: npc.runSpeed, source: npc.speedSource });
+    }
+    window.__npcManifest = manifest;
+    return true;
+  };
+  if(window.__unifiedModelsCatalog) window.__applyBackendNpcSpeeds(window.__unifiedModelsCatalog);
   window.__charsReady = true;
   window.__npcCount = npcs.length;
   setFollowMode();
@@ -3685,6 +3718,7 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
 // v5嫁接：碰撞空间网格粗筛（16m格，查询只扫邻格；盒数变化自动重建）
 let _colGrid=null,_colGridN=-1; const _colSeen=new Set(); const _colOut=[]; // 预分配复用，调用方勿保留引用
+window.__invalidateColliderGrid = () => { _colGridN = -1; };
 const _colQueryObj = { total:0, near:0 };
 const HERO_CAPSULE = Object.freeze({ radius: 0.34, height: 1.65 });
 const MECHA_CAPSULE = Object.freeze({ radius: 0.82, height: 2.45, spanFolded: 1.64, spanOpen: 2.96 });
@@ -3803,8 +3837,7 @@ function updateCharacters(dt, stepMode = false){
       for(let i=0;i<15;i++) m[i] = Math.max(0, Math.sin(_breathT*2.3 + i*1.7)) * 0.55 * idleW;
     } }
   for(const npc of npcs){
-    const _cdx=npc.holder.position.x-camera.position.x, _cdz=npc.holder.position.z-camera.position.z;
-    const _vis = (_cdx*_cdx+_cdz*_cdz) < 2025 && !npc._r40Culled;
+    const _vis = !npc._r40Culled;
     npc.holder.visible = _vis;
     if(!_vis && npc.state === 'walk') continue;
     if(updateNpcKnock(npc, dt)) continue;
@@ -5665,8 +5698,8 @@ function updateTraffic(dt){
   }
   for(const v of traffic){
     const _dx=v.pos.x-camera.position.x, _dz=v.pos.z-camera.position.z, _d2=_dx*_dx+_dz*_dz;
-    v.holder.visible = v.state==='hero' || _d2 < 961;
-    if(v.rider) v.rider.holder.visible = _d2 < 784;
+    v.holder.visible = v.state==='hero' || _d2 < (v.holder.visible ? 1600 : 1156);
+    if(v.rider) v.rider.holder.visible = _d2 < (v.rider.holder.visible ? 1156 : 784);
   }
   // R40: updateDriving(dt) moved out of half-rate updateTraffic into 60Hz renderLoop
   if(!driving){
@@ -5817,7 +5850,7 @@ async function loadScene(){
       const px = pl.x, pz = -pl.z - 50, h = pl.h || 0;
       if(isFar && !NO_COLLIDE_KEYS.has(e.key) && !POLE_RADIUS[e.key] && (pl.y || 0) <= 1 && h >= 2.4){
         const hw = Math.min(8, Math.max(1.2, h * 0.28));
-        colliders.push({ key:e.key, bgProxy:e.key, minX:px-hw, maxX:px+hw, minZ:pz-hw, maxZ:pz+hw, minY:0, maxY:h });
+        colliders.push({ key:e.key, bgProxy:e.key, localFallback:true, minX:px-hw, maxX:px+hw, minZ:pz-hw, maxZ:pz+hw, minY:0, maxY:h });
       }
       if(h >= 10){
         const bw = Math.min(14, Math.max(4.5, h * 0.36));
@@ -5917,6 +5950,10 @@ async function loadScene(){
   if(window.__backendBuildingsActive && window.__backendSync && window.__backendSync.status().source === 'live_backend_db'){
     coreVisualRecords.forEach(rec => { const os = Array.isArray(rec) ? rec : (rec && (rec.objs || rec.meshes) ? (rec.objs || rec.meshes) : [rec]); os.forEach(o => { if(o && o.visible !== undefined) o.visible = false; }); });
     if(window.__skylineProxy && window.__skylineProxy.im) window.__skylineProxy.im.visible = false;
+    let _purged = 0;
+    for(let _ci = colliders.length - 1; _ci >= 0; _ci--){ if(colliders[_ci] && colliders[_ci].localFallback){ colliders.splice(_ci, 1); _purged++; } }
+    window.__purgedLocalColliders = (window.__purgedLocalColliders || 0) + _purged;
+    if(_purged && window.__invalidateColliderGrid) window.__invalidateColliderGrid();
   }
   window.__previewReady = true;
   window.__previewFailures = failures;
@@ -6474,7 +6511,7 @@ const petCat=(()=>{
   const st={ g, holder, bounce:0, mixer:null, actions:{}, cur:null, ready:false };
   if(false) loader.load('models/pet_tiger.glb', gltf=>{ // 已停用：只留pet_001绑定跟随
     const obj=gltf.scene;
-    obj.traverse(o=>{ if(o.isMesh){ o.castShadow=true; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh&&o.geometry.boundingSphere) o.geometry.boundingSphere.radius=Math.max(o.geometry.boundingSphere.radius,2.5); } o.frustumCulled=true; } });
+    obj.traverse(o=>{ if(o.isMesh){ o.castShadow=true; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh&&o.geometry.boundingSphere) o.geometry.boundingSphere.radius=Math.max(o.geometry.boundingSphere.radius,2.5); } o.frustumCulled=false; } });
     holder.add(obj);
     st.mixer=new THREE.AnimationMixer(obj);
     for(const clip of gltf.animations) st.actions[clip.name]=st.mixer.clipAction(clip);
@@ -7101,7 +7138,7 @@ function updateWater(dt){
 const whaleTrial={g:new THREE.Group(),ready:false,t:0,breach:0,uTime:{value:0}}; window.__generators.invoke('animal_fish_whale_humpback', { group: whaleTrial.g, stage: 'init' });
 whaleTrial.g.userData.dynamic=true; whaleTrial.g.position.set(144,-0.15,0); scene.add(whaleTrial.g);
 loader.load('models/whale_humpback_lod0.glb',gltf=>{
-  gltf.scene.traverse(o=>{ if(o.isMesh){ o.castShadow=!_isMob; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh&&o.geometry.boundingSphere) o.geometry.boundingSphere.radius=Math.max(o.geometry.boundingSphere.radius,18); } o.frustumCulled=true;
+  gltf.scene.traverse(o=>{ if(o.isMesh){ o.castShadow=!_isMob; if(o.geometry){ o.geometry.computeBoundingSphere(); if(o.isSkinnedMesh&&o.geometry.boundingSphere) o.geometry.boundingSphere.radius=Math.max(o.geometry.boundingSphere.radius,18); } o.frustumCulled=false;
     o.material.roughness=0.32; // 湿皮肤高光
     new THREE.TextureLoader().load('models/whale_albedo_original.png',tx=>{ tx.colorSpace=THREE.SRGBColorSpace; tx.flipY=false; tx.anisotropy=8; o.material.map=tx; o.material.needsUpdate=true; }); // 原图4096x2048不压缩,外置避单文件5MB限
     o.material.onBeforeCompile=sh=>{ sh.uniforms.uWhaleTime=whaleTrial.uTime;
@@ -8337,6 +8374,7 @@ window.__realMonsterLoader = (function(){
         const key = _pickArchetypeFor(z); if(!key) continue;
         const tpl = templates.get(key);
         const clone = SkeletonUtils.clone(tpl.root);
+        clone.traverse(o => { if(o.isMesh) o.frustumCulled = false; });
         clone.userData.dynamic = true;
         scene.add(clone);
         const mixer = tpl.clips.length ? new THREE.AnimationMixer(clone) : null;
@@ -10660,30 +10698,36 @@ window.__cullingSystem = (function(){
     _frustum.setFromProjectionMatrix(_projScreen);
     frustumCulledCount = 0; visibleCount = 0; downclockedCount = 0; stationarySkipped = 0;
 
-    // 1. Frustum cull foliage chunks (respecting camera view)
+    // 1. Frustum cull foliage chunks (bounding sphere + hysteresis)
+    const _sph = window.__cullSph || (window.__cullSph = new THREE.Sphere());
     const fChunks = window.__foliageChunks || [];
     for(let i = 0; i < fChunks.length; i++){
       const fc = fChunks[i];
       if(!fc || !fc.im) continue;
-      _pt.set(fc.cx, 2, fc.cz);
       const dx = fc.cx - heroPos.x, dz = fc.cz - heroPos.z;
-      const inNear = (dx*dx + dz*dz) < 32*32;
-      const inFrust = inNear || _frustum.containsPoint(_pt);
+      const inNear = (dx*dx + dz*dz) < (fc.im.visible ? 44*44 : 34*34);
+      _sph.center.set(fc.cx, 2, fc.cz);
+      _sph.radius = 48;
+      const inFrust = inNear || _frustum.intersectsSphere(_sph);
       fc.im.visible = inFrust;
       if(inFrust) visibleCount++; else frustumCulledCount++;
     }
 
-    // 2. Invisible/far entity downclocking (1/4 rate outside frustum or >65m; zero near-field impact)
+    // 2. Unified NPC visibility (torso sphere + distance hysteresis, zero competing toggles)
     if(typeof npcs !== 'undefined'){
       for(let i = 0; i < npcs.length; i++){
         const n = npcs[i];
         if(!n || !n.holder) continue;
         const p = n.holder.position;
         const dx = p.x - heroPos.x, dz = p.z - heroPos.z, d2 = dx*dx + dz*dz;
-        const inFrust = d2 < 24*24 || _frustum.containsPoint(p);
+        const wasVis = !n._r40Culled;
+        const distLim2 = wasVis ? 2916 : 2116; // 54m hide / 46m show hysteresis
+        _sph.center.set(p.x, (p.y || 0) + 1.0, p.z);
+        _sph.radius = wasVis ? 3.2 : 2.4;
+        const inFrust = d2 < (wasVis ? 30*30 : 24*24) || _frustum.intersectsSphere(_sph);
         const shouldDownclock = !inFrust || d2 > FAR_DOWNCLOCK_R2;
         n._r40Downclocked = shouldDownclock;
-        n._r40Culled = !(inFrust && d2 <= 1225);
+        n._r40Culled = !(inFrust && d2 <= distLim2);
         n.holder.visible = !n._r40Culled;
         if(shouldDownclock){
           downclockedCount++;
@@ -10693,38 +10737,44 @@ window.__cullingSystem = (function(){
         }
       }
     }
-    // 3. R50: 空间分块视口 + 飞天只加载附近 + LOD0近精/LOD1远低模 + 视野外整块剔除
+    // 3. R50+R16: 空间分块视口 + 滞回防闪烁 + LOD0近精/LOD1远低模 + 视野外整块剔除
     const bgGrp = window.__backendSync && window.__backendSync.getGroup ? window.__backendSync.getGroup() : null;
     let glbVis = 0, glbCulled = 0, lod1Vis = 0, lod1Culled = 0;
     if(bgGrp && bgGrp.children.length){
       const isCruise = !!(window.__skyFlight && window.__skyFlight.isActive());
       const nearR = isCruise ? 220 : (_isMob ? ((typeof driving !== 'undefined' && driving) ? 115 : 88) : 110);
       const farR = isCruise ? 440 : 260;
-      const NEAR_R2 = nearR * nearR, FAR_R2 = farR * farR;
-      const landR2 = (isCruise ? 320 : 210) ** 2;
+      const landR = isCruise ? 320 : 210;
       const refX = isCruise ? cam.position.x : heroPos.x;
       const refZ = isCruise ? cam.position.z : heroPos.z;
-      const _stadVis = Math.hypot(-152 - refX, -84 - refZ) < (isCruise ? 280 : 135);
-      if(window.__stadiumObjs){ for(const _so of window.__stadiumObjs) if(_so) _so.visible = _stadVis; }
-      if(window.__poolObjs){ const _pv = Math.hypot(-196 - refX, -84 - refZ) < (isCruise ? 280 : 135); for(const _po of window.__poolObjs) if(_po) _po.visible = _pv; }
+      if(window.__stadiumObjs && window.__stadiumObjs.length){
+        const _curS = !!window.__stadiumObjs[0]?.visible;
+        const _stadVis = Math.hypot(-152 - refX, -84 - refZ) < ((isCruise ? 280 : 135) + (_curS ? 18 : 0));
+        for(const _so of window.__stadiumObjs) if(_so) _so.visible = _stadVis;
+      }
+      if(window.__poolObjs && window.__poolObjs.length){
+        const _curP = !!window.__poolObjs[0]?.visible;
+        const _pv = Math.hypot(-196 - refX, -84 - refZ) < ((isCruise ? 280 : 135) + (_curP ? 18 : 0));
+        for(const _po of window.__poolObjs) if(_po) _po.visible = _pv;
+      }
       if(window.__skylineProxy && window.__skylineProxy.im && window.__backendBuildingsActive) window.__skylineProxy.im.visible = false;
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup){
-        mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < (isCruise ? 320 : 175);
+        mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < ((isCruise ? 320 : 175) + (mainShipGroup.visible ? 18 : 0));
       }
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD){
-        portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < (isCruise ? 340 : 170);
+        portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < ((isCruise ? 340 : 170) + (portYardHLOD.visible ? 18 : 0));
       }
-      const _sph = window.__cullSph || (window.__cullSph = new THREE.Sphere());
       const _lod0ActiveChunks = new Set();
       for(let i = 0; i < bgGrp.children.length; i++){
         const o = bgGrp.children[i];
         if(!o || !o.userData || !o.userData.backendChunkInst) continue;
         const dx = o.userData.cx - refX, dz = o.userData.cz - refZ, d2 = dx*dx + dz*dz;
-        const lim2 = o.userData.isLandmark ? landR2 : NEAR_R2;
-        if(d2 > lim2){ o.visible = false; frustumCulledCount++; glbCulled++; continue; }
+        const baseLim = o.userData.isLandmark ? landR : nearR;
+        const effLim = baseLim + (o.visible ? 18 : 0);
+        if(d2 > effLim * effLim){ o.visible = false; frustumCulledCount++; glbCulled++; continue; }
         _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
-        _sph.radius = o.userData.radius || 72;
-        const vis = d2 < 3600 || _frustum.intersectsSphere(_sph);
+        _sph.radius = (o.userData.radius || 72) + (o.visible ? 12 : 0);
+        const vis = d2 < 4225 || _frustum.intersectsSphere(_sph);
         o.visible = vis;
         if(vis){ _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++; }
         else { frustumCulledCount++; glbCulled++; }
@@ -10734,9 +10784,10 @@ window.__cullingSystem = (function(){
         if(!o || !o.userData || !o.userData.backendChunkLod) continue;
         if(_lod0ActiveChunks.has(o.userData.chunkKey)){ o.visible = false; lod1Culled++; continue; }
         const dx = o.userData.cx - refX, dz = o.userData.cz - refZ, d2 = dx*dx + dz*dz;
-        if(d2 > FAR_R2){ o.visible = false; frustumCulledCount++; lod1Culled++; continue; }
+        const effFar = farR + (o.visible ? 18 : 0);
+        if(d2 > effFar * effFar){ o.visible = false; frustumCulledCount++; lod1Culled++; continue; }
         _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
-        _sph.radius = o.userData.radius || 96;
+        _sph.radius = (o.userData.radius || 96) + (o.visible ? 12 : 0);
         const vis = _frustum.intersectsSphere(_sph);
         o.visible = vis;
         if(vis){ visibleCount++; lod1Vis++; } else { frustumCulledCount++; lod1Culled++; }
@@ -11099,6 +11150,14 @@ window.__backendSync = (function(){
       if(window.__skylineProxy && window.__skylineProxy.im){
         window.__skylineProxy.im.visible = false;
       }
+      if(typeof colliders !== 'undefined' && Array.isArray(colliders)){
+        let _purged = 0;
+        for(let _ci = colliders.length - 1; _ci >= 0; _ci--){
+          if(colliders[_ci] && colliders[_ci].localFallback){ colliders.splice(_ci, 1); _purged++; }
+        }
+        window.__purgedLocalColliders = (window.__purgedLocalColliders || 0) + _purged;
+        if(_purged && window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+      }
     } catch(_e){}
   }
 
@@ -11309,6 +11368,24 @@ window.__backendSync = (function(){
           _instM0.compose(_instV0, _instQ0, _instV1);
           _instM1.multiplyMatrices(_instM0, sub.localMatrix);
           inst.setMatrixAt(i, _instM1);
+          if(sub === mergedSubs[0]){
+            const _c = colliders.find(cc => cc && cc.backendId === b.id);
+            if(_c && !_c.glbTightened){
+              const _rw = Math.max(0.4, baseSize.x * k - 0.16), _rd = Math.max(0.4, baseSize.z * k - 0.16), _rh = Math.max(1.0, baseSize.y * k);
+              const _ca = Math.cos(yawRad), _sa = Math.sin(yawRad);
+              const _wx = Math.abs(_ca) * _rw + Math.abs(_sa) * _rd, _wz = Math.abs(_sa) * _rw + Math.abs(_ca) * _rd;
+              _c.minX = ax - _wx * 0.5; _c.maxX = ax + _wx * 0.5;
+              _c.minZ = az - _wz * 0.5; _c.maxZ = az + _wz * 0.5;
+              _c.minY = ay; _c.maxY = ay + _rh;
+              const _degMod = Math.abs(((b.yaw_mdeg || 0) / 1000) % 90);
+              if(_degMod > 1 && _degMod < 89){
+                _c.cx = ax; _c.cz = az; _c.ux = _ca; _c.uz = -_sa; _c.vx = _sa; _c.vz = _ca; _c.hx = _rw * 0.5; _c.hz = _rd * 0.5;
+              } else { delete _c.ux; }
+              _c.glbTightened = true;
+              if(window.__colliderStatsR16) window.__colliderStatsR16.glbTightened++;
+              if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+            }
+          }
         }
         inst.instanceMatrix.needsUpdate = true;
         inst.computeBoundingBox();
@@ -11377,7 +11454,35 @@ window.__backendSync = (function(){
         // 同步 Portal 房间列表（复用现有 Portal 系统）
         syncedCount = window.__portalSystem ? window.__portalSystem.applyBackendBuildings(list) : list.length;
         for(let _ci = colliders.length - 1; _ci >= 0; _ci--){ if(colliders[_ci] && colliders[_ci].backendId) colliders.splice(_ci, 1); }
-        for(let _bi = 0; _bi < list.length; _bi++){ const _bb = list[_bi]; if(!_bb || !_bb.aabb) continue; colliders.push({ backendId:_bb.id, key:'backend_'+_bb.template_id, minX:_bb.aabb.min_x/1000, maxX:_bb.aabb.max_x/1000, minY:_bb.aabb.min_y/1000, maxY:_bb.aabb.max_y/1000, minZ:_bb.aabb.min_z/1000, maxZ:_bb.aabb.max_z/1000 }); }
+        let _procAligned = 0, _phSkipped = 0;
+        for(let _bi = 0; _bi < list.length; _bi++){
+          const _bb = list[_bi]; if(!_bb || !_bb.aabb) continue;
+          // 跳过无可见模型的占位记录(template_id<=1, 如原点附近 id=1/2)，消除空气墙
+          if((_bb.template_id || 0) <= 1){ _phSkipped++; continue; }
+          if(_bb.template_id === 1051 || _bb.template_id === 1011){
+            // 程序化住宅 1051/1011 仅对实体房屋墙体生成碰撞盒，庭院草坪与车道保持可通行
+            const { w, h, d } = dims(_bb);
+            const x = (_bb.anchor_x_mm || 0) / 1000, z = (_bb.anchor_z_mm || 0) / 1000;
+            const bw = Math.max(w * 0.6, 4), bd = Math.max(d * 0.55, 4);
+            const wallH = Math.max(6.2, Math.min(h * 0.66, 10));
+            const hx = x - w * 0.08, hz = z - d * 0.14;
+            colliders.push({ backendId:_bb.id, key:'backend_'+_bb.template_id, procAligned:true, minX:hx-bw/2, maxX:hx+bw/2, minY:0, maxY:wallH, minZ:hz-bd/2, maxZ:hz+bd/2 });
+            _procAligned++;
+          } else {
+            colliders.push({ backendId:_bb.id, key:'backend_'+_bb.template_id, minX:_bb.aabb.min_x/1000, maxX:_bb.aabb.max_x/1000, minY:_bb.aabb.min_y/1000, maxY:_bb.aabb.max_y/1000, minZ:_bb.aabb.min_z/1000, maxZ:_bb.aabb.max_z/1000 });
+          }
+        }
+        window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
+        if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+        window.__colliderAudit = () => ({
+          total: colliders.length,
+          localFallbackRemaining: colliders.filter(c => c && c.localFallback).length,
+          purgedLocalColliders: window.__purgedLocalColliders || 0,
+          backendCount: colliders.filter(c => c && c.backendId).length,
+          procAligned: window.__colliderStatsR16 ? window.__colliderStatsR16.procAligned : 0,
+          glbTightened: window.__colliderStatsR16 ? window.__colliderStatsR16.glbTightened : 0,
+          placeholderSkipped: window.__colliderStatsR16 ? window.__colliderStatsR16.placeholderSkipped : 0
+        });
         // 生成程序化 modular(1051) + enterable(1011) 合并网格 + 128m 分块 LOD1 远景低模代理(每块 1 DrawCall)
         buildProceduralHouses(list);
         {
@@ -13024,6 +13129,12 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
           const prevAct = p.acts[p.state], nextAct = p.acts[nextState];
           if(prevAct && nextAct && prevAct !== nextAct){ nextAct.reset().fadeIn(0.18).play(); prevAct.fadeOut(0.18); }
           p.state = nextState; p.meta.state = isFly ? 'fly_follow' : nextState;
+        }
+        if(!isFly && typeof resolveCollision === 'function'){
+          const _pp = { x: p.px, y: p.py, z: p.pz };
+          resolveCollision(_pp, 0.28, 0.85, { skipChars: true });
+          p.px = _pp.x; p.pz = _pp.z;
+          if(typeof groundHeightAt === 'function') p.py = Math.max(p.py, groundHeightAt(p.px, p.pz));
         }
         const bob = isFly ? Math.sin(t * 2.4 + p.phase) * 0.06 : (nextState === 'run' ? Math.abs(Math.sin(t * 14 + p.phase)) * 0.09 : (nextState === 'walk' ? Math.abs(Math.sin(t * 6.5 + p.phase)) * 0.03 : 0));
         p.holder.position.set(p.px, p.py + bob, p.pz);
