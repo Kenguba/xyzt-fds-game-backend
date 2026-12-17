@@ -292,9 +292,9 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 </div>
 <div id="joy"><div id="joyKnob"></div></div>
 <div id="actBtns">
-  <button id="btnVehicle" type="button" data-key="E" title="开车 (E)：走近白色 SHUTO 车点此上车">开车</button>
+  <button id="btnVehicle" type="button" data-key="2" title="开车 (2)：走近白色 SHUTO 车按2上车/下车">开车</button>
   <button id="btnAttack" type="button" data-key="X" title="打击 (X / J / 1)">打击</button>
-  <button id="btnPunch" type="button" data-key="U" title="挥拳 (U / 2)">挥拳</button>
+  <button id="btnPunch" type="button" data-key="U" title="挥拳 (U)">挥拳</button>
   <button id="btnBlock" type="button" data-key="Q" title="格挡 (Q / 9)">格挡</button>
   <button id="btnBow" type="button" data-key="K" title="射箭 (K / 3)">射箭</button>
   <button id="btnJump" type="button" data-key="Space" title="跳跃 (Space 空格 / 4 / L)">跳跃</button>
@@ -11994,7 +11994,7 @@ if(_btnFlyToggle){
 // 飞行按钮键盘字母映射：E=上升, Q=下降, R/Shift=加速, C/Space=悬停, V(及飞行中F)=起飞/着陆
 const _FLY_KEY_HOLD_MAP = { KeyE: 'up', KeyQ: 'down', KeyR: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'hover', Space: 'hover' };
 window.__flyKeyMap = { up: 'E', down: 'Q', boost: 'R (Shift)', hover: 'C (Space)', toggle: 'V (飞行中兼F)' };
-window.__actionKeyMap = { attack:'X / J / 1', punch:'U / 2', block:'Q / 9', bow:'K / 3', jump:'Space / 4 / L', climb:'5 / C', hit:'6', lie:'7 / Z', stand:'8', kick:'F', fish:'G', fishLeave:'X', hero:'H', fly:'V' };
+window.__actionKeyMap = { attack:'X / J / 1', punch:'U', vehicle:'2', block:'Q / 9', bow:'K / 3', jump:'Space / 4 / L', climb:'5 / C', hit:'6', lie:'7 / Z', stand:'8', kick:'F', fish:'G', fishLeave:'X', hero:'H', fly:'V' };
 function _isTypingInInput(ev){
   const t = ev && ev.target;
   return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
@@ -12013,10 +12013,11 @@ window.addEventListener('keydown', (ev) => {
   if(_skyManager.mode !== 'flight'){
     if(ev.repeat) return;
     const _flashBtn = (id) => { const el = document.getElementById(id); if(!el) return; el.classList.add('key-flash'); clearTimeout(el._kfT); el._kfT = setTimeout(()=>el.classList.remove('key-flash'), 140); };
+    if(code === 'Digit2' || code === 'Numpad2'){ ev.preventDefault(); _flashBtn('btnVehicle'); document.getElementById('btnVehicle').click(); return; }
     if(code === 'KeyG' && typeof toggleFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFish'); toggleFishing(); return; }
     if(code === 'KeyH' && typeof window.__toggleHeroPicker === 'function'){ ev.preventDefault(); _flashBtn('btnHero'); window.__toggleHeroPicker(); return; }
     if(code === 'KeyX' && typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFishLeave'); stopFishing(); return; }
-    const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', KeyX:'attack', Digit2:'punch', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', KeyC:'climb', Digit6:'hit', Digit7:'lie', KeyZ:'lie', Digit8:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
+    const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', KeyX:'attack', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', KeyC:'climb', Digit6:'hit', Digit7:'lie', KeyZ:'lie', Digit8:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
     if(_gAct && typeof heroDoAction === 'function'){
       if(code === 'Space') ev.preventDefault();
       const _aBtn = { attack:'btnAttack', punch:'btnPunch', block:'btnBlock', bow:'btnBow', jump:'btnJump', climb:'btnClimb', hit:'btnHit', lie:'btnLie', stand:'btnStand', kick:'btnKick' }[_gAct];
