@@ -4085,15 +4085,13 @@ function updateCharacters(dt, stepMode = false){
   for(const k in heroAct.cdLeft) heroAct.cdLeft[k] = Math.max(0, heroAct.cdLeft[k] - dt);
   const locked = heroAct.lying || heroAct.busyLeft > 0 || !!driving || !!heroAct.climb || !!heroAct.roll || heroHealth.dead;
   const targetSpeed = locked || mag < 0.12 ? 0 : (running ? 9.6 : 4.5) * Math.max(mag, 0.45);
-  if(heroAct.roll){ const R = heroAct.roll, rsp = Math.hypot(R.vx, R.vz);
-    heroState.pos.x += R.vx * dt; heroState.pos.z += R.vz * dt;
-    heroState.pos.y = Math.max(0, heroState.pos.y - 9.8 * dt * dt * 8 - dt * 2.2);
-    resolveCollision(heroState.pos);
-    const fr = Math.max(0, rsp - (5.5 + rsp * 0.55) * dt) / (rsp || 1); // 地面摩擦+滚动阻力
-    R.vx *= fr; R.vz *= fr; R.ang += (rsp / 0.42) * dt;
-    heroState.speed = rsp;
-    if(hero && hero.actions.Roll){ if(hero.current !== hero.actions.Roll){ hero.actions.Roll.setLoop(THREE.LoopRepeat); hero.play('Roll', 0.08); } hero.actions.Roll.setEffectiveTimeScale(Math.max(0.6, Math.min(2.4, rsp / 5.5))); }
-    if(rsp < 1.1 && heroState.pos.y <= 0.01){ heroAct.roll = null; if(hero){ hero.holder.rotation.x = 0; if(hero.actions.Roll) hero.actions.Roll.setEffectiveTimeScale(1); hero.play('Idle', 0.18); } heroState.speed = 0; }
+  if(heroAct.roll){ const R=heroAct.roll, p=heroState.pos, rsp=Math.hypot(R.vx,R.vz);
+    p.x+=R.vx*dt; p.z+=R.vz*dt; const gy=groundHeightAt(p.x,p.z,p.y+.5);
+    R.vy=(R.vy||0)-9.8*dt; p.y=Math.max(gy,p.y+R.vy*dt); resolveCollision(p);
+    const fr=Math.max(0,rsp-(5.5+rsp*.55)*dt)/(rsp||1), rl=hero?.actions.Roll;
+    R.vx*=fr; R.vz*=fr; R.ang+=rsp/.42*dt; heroState.speed=rsp;
+    if(rl){ if(hero.current!==rl){ rl.setLoop(THREE.LoopOnce); hero.play('Roll',.08); } rl.setEffectiveTimeScale(Math.max(.6,Math.min(2.4,rsp/5.5))); }
+    if(rsp<1.1&&p.y<=gy+.02){ heroAct.roll=null; if(hero){ hero.holder.rotation.x=0; rl?.setEffectiveTimeScale(1); hero.play('Idle',.18); } heroState.speed=0; }
   }
   if(heroAct.jump) heroState.speed = Math.hypot(heroAct.jump.vx, heroAct.jump.vz);
   else heroState.speed += (targetSpeed - heroState.speed) * (1 - Math.exp(-dt*8));
@@ -5536,8 +5534,8 @@ async function _loadJsdCached(url, codeHint){
   const p = (async () => {
     const ab = await _assetLayer.getOrFetchStatic(u, async () => (await fetch(u)).arrayBuffer(), mf?.content_hash || '');
     const txt = new TextDecoder().decode(ab);
-    const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
-    return mod;
+    const bu = URL.createObjectURL(new Blob([txt], { type:'text/javascript' }));
+    try { return await import(bu); } finally { URL.revokeObjectURL(bu); }
   })();
   _jsdModCache.set(ck, p); return p;
 }
@@ -5748,6 +5746,7 @@ function _setBtnVehicle(vis, txt){
 function enterVehicle(v){
   if(!hero || driving || !v || heroHealth.dead) return false;
   if(fishState.active) toggleFishing();
+  window.__pickupInventory?.toggleModal(false);
   if(v.rider){ // 抢车：骑手被掀下车倒地，之后站起留在原地
     const r = v.rider;
     const side = 1.1;
@@ -5762,7 +5761,7 @@ function enterVehicle(v){
   driving = v;
   v.state = 'driven'; _setVehDetail(v, true); window.__forceShadowRefresh = true;
   heroState.speed = 0;
-  heroState.pos.copy(v.pos); heroState.pos.y = 0;
+  heroState.pos.copy(v.pos); heroState.pos.y = v.pos.y || 0;
   heroState.heading = v.heading;
   hero.holder.visible = v.kind !== 'car'; // 汽车内藏主角，单车/摩托坐姿可见
   camDist = v.kind==='car' ? 9.5 : 7;
@@ -5782,14 +5781,12 @@ function exitVehicle(){
   if(Math.abs(exitSpd) > 3){ v.state = 'coasting'; } // 高速跳车:车惯性滑行减速停下
   else { v.state = 'parked'; v.speed = 0; _saveTrafficState(v); }
   const sideDist = v.kind==='car' ? 1.9 : 1.0;
-  heroState.pos.set(v.pos.x - Math.cos(v.heading)*sideDist, 0,
-                    v.pos.z + Math.sin(v.heading)*sideDist);
-  resolveCollision(heroState.pos);
-  heroState.heading = v.heading;
-  heroState.speed = 0;
-  if(Math.abs(exitSpd) > 3){ const fx=Math.sin(v.heading),fz=Math.cos(v.heading);
-    heroAct.roll = { vx:(fx*exitSpd+fz*(v.latVel||0))*0.85, vz:(fz*exitSpd-fx*(v.latVel||0))*0.85, ang:0 };
-    heroState.pos.y = 0.9; } // 跳车带初速,落地向前滚动
+  const ex=v.pos.x-Math.cos(v.heading)*sideDist, ez=v.pos.z+Math.sin(v.heading)*sideDist, gy=groundHeightAt(ex,ez,(v.pos.y||0)+1);
+  heroState.pos.set(ex,gy,ez); resolveCollision(heroState.pos);
+  heroState.heading=v.heading; heroState.speed=0;
+  if(Math.abs(exitSpd)>3){ const fx=Math.sin(v.heading),fz=Math.cos(v.heading);
+    heroAct.roll={ vx:(fx*exitSpd+fz*(v.latVel||0))*.85, vz:(fz*exitSpd-fx*(v.latVel||0))*.85, vy:0, ang:0 };
+    heroState.pos.y=gy+.9; } // 跳车带初速,落地向前滚动
   if(hero){ hero.holder.visible = true; hero.holder.position.copy(heroState.pos);
     hero.holder.rotation.set(0, heroState.heading, 0); }
   camDist = 7; snapCamera = true;
@@ -5860,7 +5857,7 @@ function knockPedestrianByVehicle(v){
     for(let i=0;i<window.__worldItems.length;i++){ const it=window.__worldItems[i];
       if(it.taken || it.crushed) continue;
       const dx=it.x-v.pos.x, dz=it.z-v.pos.z;
-      if(dx*dx+dz*dz < 2.9){ it.crushed=true; window.__hideWorldItem?.(i);
+      if(dx*dx+dz*dz<2.9&&Math.abs((it.y||0)-(v.pos.y||0))<2.2){ it.crushed=true; window.__hideWorldItem?.(i);
         v.speed *= 1 - 8/(massKg+8); }
     }
   }
@@ -5920,11 +5917,11 @@ function knockPedestrianByVehicle(v){
 window.__knockPedestrianByVehicle = knockPedestrianByVehicle;
 // R40+R25: Parameter-driven vehicle config table aligned with DB physics
 window.__vehicleParams = {
-  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1500, cogY:0.55, suspensionStiff:0.85, tireWidth:0.34, trackRatio:0.42, skidDark:0.80 },
-  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:6000, cogY:0.95, suspensionStiff:0.70, tireWidth:0.48, trackRatio:0.44, skidDark:0.90 },
-  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1400, cogY:0.42, suspensionStiff:0.95, tireWidth:0.42, trackRatio:0.44, skidDark:0.92 },
-  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:6000, cogY:0.95, suspensionStiff:0.65, tireWidth:0.46, trackRatio:0.44, skidDark:0.88 },
-  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.60, suspensionStiff:0.90, tireWidth:0.14, trackRatio:0.0, skidDark:0.70 }
+  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1500, cogY:0.55, suspensionStiff:0.85, tireWidth:0.34, trackRatio:0.42 },
+  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:6000, cogY:0.95, suspensionStiff:0.70, tireWidth:0.48, trackRatio:0.44 },
+  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1400, cogY:0.42, suspensionStiff:0.95, tireWidth:0.42, trackRatio:0.44 },
+  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:6000, cogY:0.95, suspensionStiff:0.65, tireWidth:0.46, trackRatio:0.44 },
+  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.60, suspensionStiff:0.90, tireWidth:0.14, trackRatio:0.0 }
 };
 function _resolveVehicleClass(v){
   if(!v) return 'sedan';
@@ -6071,9 +6068,8 @@ function updateDriving(dt){
     const _fx = Math.sin(v.heading), _fz = Math.cos(v.heading), _rx = _fz, _rz = -_fx;
     const _back = (v.len || 4.6) * 0.36, _side = (v.wid || 2.1) * (vp.trackRatio ?? 0.42), _now = performance.now() / 1000;
     const _segLen = Math.hypot(vx, vz) * dt * 1.15;
-    _skidPool.stamp(v.pos.x - _fx*_back + _rx*_side, v.pos.z - _fz*_back + _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth);
-    if(_side > 0.01) _skidPool.stamp(v.pos.x - _fx*_back - _rx*_side, v.pos.z - _fz*_back - _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth);
-    _skidPool.fade(_now);
+    _skidPool.stamp(v.pos.x - _fx*_back + _rx*_side, v.pos.z - _fz*_back + _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth, v.pos.y);
+    if(_side > 0.01) _skidPool.stamp(v.pos.x - _fx*_back - _rx*_side, v.pos.z - _fz*_back - _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth, v.pos.y);
   }
   knockPedestrianByVehicle(v);
   heroState.pos.copy(v.pos); heroState.pos.y = v.pos.y;
@@ -6119,20 +6115,22 @@ const _skidPool = (() => {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pv = new THREE.Vector3(), sv = new THREE.Vector3(1,1,0.001);
   for(let i=0;i<MAX;i++){ m4.compose(pv.set(0,-50,0), q, sv); im.setMatrixAt(i, m4); }
   scene.add(im);
-  let head = 0; const born = new Float32Array(MAX);
+  let head = 0, act = 0; const born = new Float32Array(MAX);
   return {
-    stamp(x, z, heading, len, now, width){
+    stamp(x, z, heading, len, now, width, y=0){
       e.set(0, heading, 0); q.setFromEuler(e);
-      m4.compose(pv.set(x, 0.055, z), q, sv.set(((width||0.34)*0.62)/0.38, 1, Math.max(0.7, len)));
+      m4.compose(pv.set(x, y + 0.055, z), q, sv.set(((width||0.34)*0.62)/0.38, 1, Math.max(0.7, len)));
+      if(!born[head]) act++;
       im.setMatrixAt(head, m4); born[head] = now; head = (head + 1) % MAX;
       im.instanceMatrix.needsUpdate = true;
     },
     fade(now){
+      if(!act) return;
       let dirty = false;
       for(let i=0;i<MAX;i++){
         if(!born[i] || now - born[i] < 12) continue;
         m4.compose(pv.set(0,-50,0), q.identity(), sv.set(1,1,0.001));
-        im.setMatrixAt(i, m4); born[i] = 0; dirty = true;
+        im.setMatrixAt(i, m4); born[i] = 0; act--; dirty = true;
       }
       if(dirty) im.instanceMatrix.needsUpdate = true;
     }
@@ -6140,6 +6138,7 @@ const _skidPool = (() => {
 })();
 window.__skidPool = _skidPool;
 function updateTraffic(dt){
+  _skidPool.fade(performance.now() / 1000);
   if(!traffic.length) return;
   for(let vi = 0; vi < traffic.length; vi++){
     const v = traffic[vi]; v._tid = vi;
@@ -6184,17 +6183,20 @@ function updateTraffic(dt){
       v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), dec * dt);
       v.latVel = (v.latVel || 0) * Math.exp(-3.2 * dt);
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      v.pos.x += (fx * v.speed + fz * v.latVel) * dt;
-      v.pos.z += (fz * v.speed - fx * v.latVel) * dt;
-      resolveCollision(v.pos, v.radius, undefined, { skipChars:true, skipVehicles:true });
-      v.holder.visible = true; v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
+      const px=v.pos.x+=(fx*v.speed+fz*v.latVel)*dt, pz=v.pos.z+=(fz*v.speed-fx*v.latVel)*dt;
+      resolveCollision(v.pos,v.radius,undefined,{skipChars:true,skipVehicles:true});
+      if(Math.hypot(v.pos.x-px,v.pos.z-pz)>.08){v.speed*=.35;v.latVel*=.35;}
+      v.pos.y=groundHeightAt(v.pos.x,v.pos.z,(v.pos.y||0)+1.8);
+      v.holder.visible=true; v.holder.position.copy(v.pos); v.holder.rotation.y=v.heading;
       knockPedestrianByVehicle(v);
-      if(Math.abs(v.speed) < 0.3){ v.speed = 0; v.state = 'parked'; _saveTrafficState(v); }
+      if(Math.abs(v.speed)<.3){v.speed=0;v.state='parked';_saveTrafficState(v);}
     } else if(v.state === 'parked'){
       if(v.recoilVx || v.recoilVz){
-        v.pos.x += (v.recoilVx||0) * dt; v.pos.z += (v.recoilVz||0) * dt;
-        const dm = Math.exp(-5.5 * dt); v.recoilVx *= dm; v.recoilVz *= dm;
-        if(Math.abs(v.recoilVx) + Math.abs(v.recoilVz) < 0.05) v.recoilVx = v.recoilVz = 0;
+        v.pos.x+=(v.recoilVx||0)*dt; v.pos.z+=(v.recoilVz||0)*dt;
+        resolveCollision(v.pos,v.radius,undefined,{skipChars:true,skipVehicles:true});
+        v.pos.y=groundHeightAt(v.pos.x,v.pos.z,(v.pos.y||0)+1.8);
+        const dm=Math.exp(-5.5*dt); v.recoilVx*=dm; v.recoilVz*=dm;
+        if(Math.abs(v.recoilVx)+Math.abs(v.recoilVz)<.05) v.recoilVx=v.recoilVz=0;
       }
       v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
     }
@@ -11291,7 +11293,6 @@ window.__cullingSystem = (function(){
     if(turnFast && window.__streamCoreModels) window.__streamCoreModels(true);
     if(window.__skylineProxy && window.__skylineProxy.im){
       const spIm = window.__skylineProxy.im; spIm.visible = true; // LOD2 远景垫底贯穿雾终 (2200m)
-      if(!spIm.material.userData?._ditherApplied) applyDitherLodMaterial(spIm.material, { value: 1.0 });
     }
     if(bgGrp && bgGrp.children.length){
       const refX = isCruise ? cam.position.x : heroPos.x, refZ = isCruise ? cam.position.z : heroPos.z;
@@ -11312,7 +11313,7 @@ window.__cullingSystem = (function(){
         o.visible = vis;
         if(vis){
           const fU = (o.userData._lodFadeU ||= { value: 1 });
-          if(o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
+          if(!_isMob && o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
           fU.value = THREE.MathUtils.clamp((effLim - Math.sqrt(d2)) / 24, 0.08, 1.0);
           _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++;
         } else { frustumCulledCount++; glbCulled++; }
@@ -11328,13 +11329,13 @@ window.__cullingSystem = (function(){
         const vis = _frustum.intersectsSphere(_sph); o.visible = vis;
         if(vis){
           const fU = (o.userData._lodFadeU ||= { value: 1 });
-          if(o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
+          if(!_isMob && o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
           fU.value = THREE.MathUtils.clamp((effFar - Math.sqrt(d2)) / 36, 0.12, 1.0);
           visibleCount++; lod1Vis++;
         } else { frustumCulledCount++; lod1Culled++; }
       }
     }
-    window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:true, skylineBackdrop:true };
+    window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:!_isMob, skylineBackdrop:true };
     window.__backendGlbCullStats = { visible: glbVis, culled: glbCulled, lod1Visible: lod1Vis, lod1Culled: lod1Culled };
     if(typeof traffic !== 'undefined'){
       for(let i = 0; i < traffic.length; i++){
@@ -14249,7 +14250,7 @@ window.__pickupInventory = (function(){
     let best = null, bd = maxDist;
     for(let i = 0; i < worldItems.length; i++){
       const it = worldItems[i];
-      if(it.taken) continue;
+      if(it.taken || it.crushed) continue;
       const d = Math.hypot(it.x - heroState.pos.x, it.z - heroState.pos.z);
       if(d < bd){ bd = d; best = { it, idx: i, dist: d }; }
     }
@@ -14257,8 +14258,9 @@ window.__pickupInventory = (function(){
   }
 
   async function pickupNearest(forceItemIdx = null){
-    const hit = (forceItemIdx !== null && worldItems[forceItemIdx] && !worldItems[forceItemIdx].taken)
-      ? { it: worldItems[forceItemIdx], idx: forceItemIdx, dist: 0 }
+    const fi = forceItemIdx !== null && worldItems[forceItemIdx];
+    const hit = (fi && !fi.taken && !fi.crushed)
+      ? { it: fi, idx: forceItemIdx, dist: 0 }
       : findNearest(3.4);
     if(!hit) return { ok: false, reason: 'none_in_range' };
     const { it, idx } = hit;
@@ -14330,7 +14332,7 @@ window.__pickupInventory = (function(){
       const toDest = activeTab === 'warehouse' ? 'backpack' : 'warehouse';
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin:6px 0;background:rgba(30,41,59,.9);border-radius:9px"><div><b>${it.name}</b> <span style="color:#94a3b8;font-size:12px">×${it.qty} · ${it.cat}</span></div><div><button data-mv="${it.code}" data-from="${activeTab}" data-to="${toDest}" style="padding:4px 9px;border-radius:7px;border:0;background:#3b82f6;color:#fff;font-size:12px;cursor:pointer;margin-right:5px">${moveLabel}</button><button data-mv="${it.code}" data-from="${activeTab}" data-to="discard" style="padding:4px 8px;border-radius:7px;border:0;background:#475569;color:#fff;font-size:12px;cursor:pointer">丢弃</button></div></div>`;
     }).join('') : `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px">${activeTab === 'warehouse' ? '仓库暂无物品，可从背包一键存入' : '背包空空如也，靠近发光物资按 E 拾取'}</div>`;
-    modal.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>随身背包 & 仓库（后端持久化）</b><button id="invClose" type="button" style="border:0;background:#334155;color:#fff;border-radius:7px;padding:4px 9px;cursor:pointer">关闭</button></div><div style="display:flex;gap:8px;margin-bottom:8px"><button id="tabBp" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='backpack'?'#2563eb':'#1e293b'};color:#fff;font-weight:600">随身背包 (${bpTotal})</button><button id="tabWh" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='warehouse'?'#0ea5e9':'#1e293b'};color:#fff;font-weight:600">仓库存储 (${whTotal})</button></div>${rows}<div style="margin-top:8px;font-size:11px;color:#94a3b8">同步状态：${state.source} · 世界剩余可拾取：${worldItems.filter(x=>!x.taken).length}/${worldItems.length}</div>`;
+    modal.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>随身背包 & 仓库（后端持久化）</b><button id="invClose" type="button" style="border:0;background:#334155;color:#fff;border-radius:7px;padding:4px 9px;cursor:pointer">关闭</button></div><div style="display:flex;gap:8px;margin-bottom:8px"><button id="tabBp" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='backpack'?'#2563eb':'#1e293b'};color:#fff;font-weight:600">随身背包 (${bpTotal})</button><button id="tabWh" type="button" style="flex:1;padding:6px;border-radius:8px;border:0;cursor:pointer;background:${activeTab==='warehouse'?'#0ea5e9':'#1e293b'};color:#fff;font-weight:600">仓库存储 (${whTotal})</button></div>${rows}<div style="margin-top:8px;font-size:11px;color:#94a3b8">同步状态：${state.source} · 世界剩余可拾取：${worldItems.filter(x=>!x.taken&&!x.crushed).length}/${worldItems.length}</div>`;
     modal.querySelector('#invClose').onclick = () => { modal.style.display = 'none'; };
     modal.querySelector('#tabBp').onclick = () => { activeTab = 'backpack'; renderDrawer(); };
     modal.querySelector('#tabWh').onclick = () => { activeTab = 'warehouse'; renderDrawer(); };
@@ -14347,7 +14349,7 @@ window.__pickupInventory = (function(){
   document.getElementById('btnPickup').onclick = () => pickupNearest();
   document.getElementById('btnBackpack').onclick = () => toggleModal();
   window.addEventListener('keydown', e => {
-    if(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if(driving || (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
     if(e.code === 'KeyE'){ pickupNearest(); }
     else if(e.code === 'KeyI'){ toggleModal(); }
   });
@@ -14355,7 +14357,7 @@ window.__pickupInventory = (function(){
   function status(){
     const bp = Object.values(state.backpack), wh = Object.values(state.warehouse);
     return {
-      worldRemaining: worldItems.filter(x => !x.taken).length,
+      worldRemaining: worldItems.filter(x => !x.taken && !x.crushed).length,
       worldTotal: worldItems.length,
       backpackCount: bp.reduce((a, b) => a + b.qty, 0),
       warehouseCount: wh.reduce((a, b) => a + b.qty, 0),

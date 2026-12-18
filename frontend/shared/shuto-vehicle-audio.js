@@ -18,11 +18,11 @@ function makeMotor(rate) {
   const pipeL=tube(4.26,2400,-.48),pipeR=tube(5.07,2100,-.415),wallL=tube(39.2,3540,.38),wallR=tube(66.7,2880,.31);
   const low=mode(108,1.6),mid=mode(235,1.1),growl=mode(527,1.44),airbox=mode(1135,1.32),rasp=mode(1580,1.8),turbine=mode(3410,4.2);
   const skidL=mode(835,7),skidR=mode(1090,9),rub=mode(475,2.4),thud=mode(74,1.32),crunch=mode(486,2.04),metal=mode(2740,6.32);
-  const dropsL=mode(3530,2.2),dropsR=mode(4170,2.4),chest=mode(156,.92),intakeAir=mode(743,1.05),gearbox=mode(2600,.81),collector=mode(305,1.9),longHeader=mode(831,2.38),tail=mode(133,1.3);
+  const chest=mode(156,.92),intakeAir=mode(743,1.05),gearbox=mode(2600,.81),collector=mode(305,1.9),longHeader=mode(831,2.38),tail=mode(133,1.3);
   const revSmooth=poles(10),smooth=poles(6),slow=poles(.57),air=poles(350),pDecay=decay(.00103),pRise=poles(2100),dBlast=decay(.042),dChirp=decay(.129);
-  const dHit=decay(.10),dKnock=decay(.021),dGrain=decay(.0052),muffle=poles(3400),rumble=poles(16),road=poles(2490),wobble=poles(26),shiftRelease=decay(.048),shake=decay(.026);
-  let rpm=900,load=0,slip=0,wet=0,speed=0,boost=0,car=0,crank=0,cylinder=0,spikeL=0,spikeR=0,pressureL=0,pressureR=0,growlL=0,growlR=0,hum=0,airL=0,airR=0,roadL=0,roadR=0;
-  let flutter=0,exhaustPop=0,impact=0,knock=0,impactPhase=0,skidPhase=0,hiss=0,grainL=0,grainR=0,dcL=0,dcR=0,turbinePhase=0,flutterPhase=0,tireCycle=0,burst=0,burstTimer=0;
+  const dHit=decay(.10),dKnock=decay(.021),muffle=poles(3400),rumble=poles(16),road=poles(2490),wobble=poles(26),shiftRelease=decay(.048),shake=decay(.026);
+  let rpm=900,load=0,slip=0,wet=0,speed=0,boost=0,car=0,crank=0,cylinder=0,spikeL=0,spikeR=0,pressureL=0,pressureR=0,growlL=0,growlR=0,hum=0,airL=0,airR=0;
+  let flutter=0,exhaustPop=0,impact=0,knock=0,impactPhase=0,skidPhase=0,hiss=0,dcL=0,dcR=0,turbinePhase=0,flutterPhase=0,tireCycle=0,burst=0,burstTimer=0;
   let nearL=0,nearR=0,nearHz=110,nearPhase=0,fuel=1,variation=0,idle=0,vacuum=0,valve=0,shiftCut=0,skidPitch=0;
   let command={rpm:900,load:0,slip:0,wet:0,speed:0,car:0,impact:0,gear:1};
   const seq=[.77,1.155,1.11,.816,1.09,1.01];
@@ -57,7 +57,7 @@ function makeMotor(rate) {
       skidPitch+=wobble*(nr-skidPitch);skidPhase+=dt*(595+290*slip+260*speed+1650*skidPitch);
       const skid=slip*slip*(1-.29*wet),scrub=rub(n)*.398*slip+(.153*(wave(skidPhase)+.33*wave(1.84*skidPhase))+.029*n)*skid;
       const rubberL=skidL(nl)*1.12*skid,rubberR=skidR(nr)*1.16*skid;
-      airL+=air*(nl-airL);airR+=air*(nr-airR);roadL+=road*(nl-roadL);roadR+=road*(nr-roadR);tireCycle+=speed*29.55*dt;
+      airL+=air*(nl-airL);airR+=air*(nr-airR);tireCycle+=speed*29.55*dt;
       const wind=speed*(.07+.06*speed),tread=speed*.013*(wave(tireCycle*2)+.66*wave(tireCycle*5));
       const wL=airL*wind,wR=airR*wind;
       nearL+=smooth*((c.passL||0)-nearL);nearR+=smooth*((c.passR||0)-nearR);nearHz+=smooth*((c.passHz||110)-nearHz);nearPhase+=nearHz*dt;

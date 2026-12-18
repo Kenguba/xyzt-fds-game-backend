@@ -24,7 +24,8 @@ export function createAssetCacheLayer(opts={}){
   const reqP=r=>new Promise((s,j)=>{r.onsuccess=()=>s(r.result);r.onerror=()=>j(r.error);});
   const idb=()=>idbP||(idbP=new Promise(s=>{if(!globalThis.indexedDB)return s(null);const r=indexedDB.open('fdsgame_model_idb_v1',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('models'))r.result.createObjectStore('models',{keyPath:'code'});};r.onsuccess=()=>s(r.result);r.onerror=()=>s(null);}));
   const getMem=k=>{if(!mem.has(k))return null;const e=mem.get(k);mem.delete(k);mem.set(k,e);st.memHits++;return e.v;};
-  const putMem=(k,v,b=0)=>{if(mem.has(k)){mb-=mem.get(k).b;mem.delete(k);}const sz=b||v?.byteLength||1024;mem.set(k,{v,b:sz});mb+=sz;while(mem.size>MM||mb>MC){const fk=mem.keys().next().value;mb-=mem.get(fk).b;mem.delete(fk);}};
+  const delMem=k=>{if(mem.has(k)){mb-=mem.get(k).b;mem.delete(k);}};
+  const putMem=(k,v,b=0)=>{delMem(k);const sz=b||v?.byteLength||1024;mem.set(k,{v,b:sz});mb+=sz;while(mem.size>MM||mb>MC)delMem(mem.keys().next().value);};
   const getIDB=async code=>{const db=await idb();if(!db)return null;try{const r=await reqP(db.transaction('models','readonly').objectStore('models').get(code));if(r)st.idbHits++;return r||null;}catch{return null;}};
   async function commitAtomic(rec,expHash){
     if(expHash&&rec.payload){const got=await sha256Hex(rec.payload);if(got!==expHash){st.hashFailKeepOld++;return{ok:false,reason:'hash_mismatch',got};}}
@@ -36,13 +37,12 @@ export function createAssetCacheLayer(opts={}){
     for(const o of all){if(tot<=IC)break;if(o.code!==rec.code){store.delete(o.code);tot-=(o.bytes||0);}}
     store.put({...rec,bytes:rb,lastAccess:Date.now()});await new Promise((s,j)=>{tx.oncomplete=s;tx.onerror=j;});return{ok:true,bytes:rb};
   }
+  const toAbs=u=>!/^https?:\/\//i.test(u)&&globalThis.location?new URL(u,location.href).href:u,csOk=()=>typeof caches!=='undefined'&&(location?.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location?.hostname||''));
   async function getOrFetchStatic(url,fn,hk=''){
-    const abs=!/^https?:\/\//i.test(url)&&globalThis.location?new URL(url,location.href).href:url,mk=abs,mh=getMem(mk);
-    if(mh)return mh;
-    const csOk=typeof caches!=='undefined'&&(location?.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location?.hostname||''));
-    if(csOk)try{const m=await(await caches.open(CS)).match(mk);if(m){const b=await m.arrayBuffer();st.csHits++;st.bytesCached+=b.byteLength;putMem(mk,b,b.byteLength);return b;}}catch{}
+    const abs=toAbs(url),mh=getMem(abs);if(mh)return mh;const ok=csOk();
+    if(ok)try{const m=await(await caches.open(CS)).match(abs);if(m){const b=await m.arrayBuffer();st.csHits++;st.bytesCached+=b.byteLength;putMem(abs,b,b.byteLength);return b;}}catch{}
     st.misses++;const res=fn?await fn(url):await fetch(abs).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer();});
-    if(res?.byteLength){st.bytesCached+=res.byteLength;putMem(mk,res,res.byteLength);if(csOk&&res instanceof ArrayBuffer)try{await(await caches.open(CS)).put(mk,new Response(res.slice(0)));st.csWrites++;}catch{}}
+    if(res?.byteLength){st.bytesCached+=res.byteLength;putMem(abs,res,res.byteLength);if(ok&&res instanceof ArrayBuffer)try{await(await caches.open(CS)).put(abs,new Response(res.slice(0)));st.csWrites++;}catch{}}
     return res;
   }
   async function reconcileManifest(base=''){
@@ -50,7 +50,9 @@ export function createAssetCacheLayer(opts={}){
       const r=await fetch((base||'')+'/api/models/manifest',{headers:etag?{'If-None-Match':etag}:{}});
       if(r.status===304)return{ok:true,status:304,manifestSize:mf.size};if(!r.ok)return{ok:false,status:r.status};
       etag=r.headers.get('etag')||etag;const j=await r.json();st.unchanged=st.missing=st.changed=0;
-      await Promise.all((j.items||[]).map(async it=>{mf.set(it.model_code,it);const cur=await getIDB(it.model_code);if(!cur)st.missing++;else if(cur.hash&&it.content_hash&&cur.hash===it.content_hash&&cur.version===it.model_version)st.unchanged++;else st.changed++;}));
+      const db=await idb(),by=new Map((db?await reqP(db.transaction('models','readonly').objectStore('models').getAll()).catch(()=>[]):[]).map(x=>[x.code,x]));
+      const cs=csOk()?await caches.open(CS).catch(()=>null):null;
+      for(const it of j.items||[]){mf.set(it.model_code,it);const cur=by.get(it.model_code);if(!cur)st.missing++;else if(cur.hash&&it.content_hash&&cur.hash===it.content_hash&&cur.version===it.model_version)st.unchanged++;else{st.changed++;const u=it.asset_url||it.url;if(u){const a=toAbs(u);delMem(a);cs?.delete(a);}}}
       return{ok:true,status:200,count:mf.size,unchanged:st.unchanged,missing:st.missing,changed:st.changed};
     }catch(e){return{ok:false,error:String(e)};}
   }
