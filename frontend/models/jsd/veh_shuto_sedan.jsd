@@ -21,8 +21,8 @@ function getPlateTex(THREE) {
 }
 export async function unpackBuffers() {
   if (_tpl) return _tpl;
-  const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);
-  const b = new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const _wb=(typeof window!=='undefined'&&window.__workerPool?.run)?await window.__workerPool.run('decodeShutoJsdPack',{b64:PACK_B64},[],0).then(r=>r?.buffer?new Uint8Array(r.buffer):null).catch(()=>null):null;
+  const b=_wb||await(async()=>{const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);return new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());})();
   const len = new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true);
   const hdr = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len)));
   let off = 4 + len;
@@ -31,8 +31,8 @@ export async function unpackBuffers() {
     const inp = new Int16Array(b.buffer, b.byteOffset + off, n * 6);
     const idx = new Uint16Array(b.buffer, b.byteOffset + off + 12 * n, ni);
     off += 12 * n + 2 * ni;
-    const pos = new Float32Array(n * 3), nor = new Int16Array(n * 3), uv = new Float32Array(n * 2);
     const kind = hdr.styles[style][4], gz = spin === 'F' ? -hdr.wb * 0.5 : (spin === 'R' ? hdr.wb * 0.5 : 0);
+    const pos = new Float32Array(n * 3), nor = new Int16Array(n * 3), uv = kind > 1 ? new Float32Array(n * 2) : null;
     for (let j = 0; j < n; j++) {
       const x = inp[6*j] * 1e-4, y = inp[6*j+1] * 1e-4, z = inp[6*j+2] * 1e-4;
       pos[3*j] = x; pos[3*j+1] = spin ? (y - hdr.radius) : y; pos[3*j+2] = spin ? (z - gz) : z;
@@ -67,7 +67,7 @@ export async function createVehicle(THREE, opts = {}) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3, true));
-      g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
+      if (d.uv) g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
       g.setIndex(new THREE.BufferAttribute(d.idx, 1));
       return g;
     });

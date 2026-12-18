@@ -2343,7 +2343,9 @@ export function verifyAndRegisterJsdProxy(THREE,root,ms={},grid=null,opts={}){
   return{ok:true,chk,proxy:px};
 }
 export function applyDitherLodMaterial(mat,fadeU={value:1}){
-  if(!mat||mat.userData?._ditherApplied)return mat;mat.userData._ditherApplied=true;mat.userData._lodFade=fadeU;const pc=mat.onBeforeCompile;
+  if(!mat||mat.userData?._ditherApplied)return mat;mat.userData._ditherApplied=true;mat.userData._lodFade=fadeU;const pc=mat.onBeforeCompile,pk=mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey=()=>(pk?pk()+'|':'')+'lod_dither_v1';
   mat.onBeforeCompile=(sh,r)=>{if(pc)pc(sh,r);sh.uniforms.uLodFade=fadeU;sh.fragmentShader='uniform float uLodFade;\n'+sh.fragmentShader.replace('#include <dithering_fragment>',`if(uLodFade<.999){vec2 dxy=floor(mod(gl_FragCoord.xy,4.));if(uLodFade<=(mod(dxy.x*3.+dxy.y*5.,16.)+.5)/16.)discard;}\n#include <dithering_fragment>`);};
+  mat.needsUpdate=true;
   return mat;
 }

@@ -1,41 +1,69 @@
-// SHUTO Neon Commercial Tower (.jsd) — 18 x 16 x 46 m
+// SHUTO Neon Commercial Tower (.jsd) — 20 x 20 x 48 m (aligned with Schema v2)
+// 自带真实内部：裙房 1F 真门洞 3.0x2.8m、挑高大堂、elevator_core 电梯厅核心筒、独立铰链 door_leaf
+import { buildBuildingInteriorGroup } from '/shared/generators/building_space_template.js';
+
 export const model = {
   id: 'bld_shuto_tower', code: 'bld_shuto_tower',
   name: 'SHUTO 霓虹商厦',
   category: 'scene',
-  version: '1.0.0',
-  space: { width_m: 18.3, depth_m: 16, height_m: 46, bbox_min: [-9, 0, -8], bbox_max: [9.3, 46, 8], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+  version: '2.0.0',
+  space: {
+    width_m: 20, depth_m: 20, height_m: 48,
+    bbox_min: [-10, 0, -10], bbox_max: [10, 48, 10],
+    up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center',
+    enterable: true, interior_mode: 'ground_floor', floors: 14, roof_y_m: 48,
+    collision_delta: { tol_m: 0.05, wall_thickness_m: 0.4, doorway_clearance_m: 3.0 },
+    openings: [{ kind: 'door', side: 'south', width_m: 3.0, height_m: 2.8, sill_y_m: 0 }],
+    stairs: [{ kind: 'elevator_core', from_floor: 1, to_floor: 2, width_m: 1.2 }],
+  }
 };
 
 export async function createSceneModel(THREE) {
   const root = new THREE.Group();
   root.name = 'bld_shuto_tower';
 
+  const built = buildBuildingInteriorGroup(THREE, {
+    model_code: model.code,
+    bbox_local: { min: model.space.bbox_min, max: model.space.bbox_max },
+    collision_delta: model.space.collision_delta,
+    floors: model.space.floors,
+    roof_y_m: model.space.roof_y_m,
+    interior_mode: model.space.interior_mode,
+    enterable: model.space.enterable,
+    openings: model.space.openings,
+    stairs: model.space.stairs,
+  }, { skipExt: true, wallColor: 0xe2e6eb, floorColor: 0xc9cfd6, doorColor: 0x3b4d61 });
+  root.add(built.group);
+
   const coreMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.42, metalness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1f496e, roughness: 0.16, metalness: 0.82 });
-  const cyanMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00c8ff, emissiveIntensity: 1.35, roughness: 0.2 });
-  const magentaMat = new THREE.MeshStandardMaterial({ color: 0xff2e88, emissive: 0xff1e78, emissiveIntensity: 1.35, roughness: 0.2 });
+  const cyanMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00c8ff, emissiveIntensity: 1.15, roughness: 0.2 });
+  const magentaMat = new THREE.MeshStandardMaterial({ color: 0xff2e88, emissive: 0xff1e78, emissiveIntensity: 1.15, roughness: 0.2 });
 
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(18, 6, 16), coreMat);
-  podium.position.y = 3; podium.castShadow = true; podium.receiveShadow = true;
-  root.add(podium);
+  // 裙房顶盖以上的主塔身与冠顶（不封堵 1F 大堂真门洞）
+  const lobbyH = built.shellH;
+  const podiumRim = new THREE.Mesh(new THREE.BoxGeometry(20, 2.4, 20), coreMat);
+  podiumRim.position.y = lobbyH + 1.2; podiumRim.castShadow = true; podiumRim.receiveShadow = true;
+  root.add(podiumRim);
 
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(14.6, 36, 13.2), glassMat);
-  shaft.position.y = 24; shaft.castShadow = true; shaft.receiveShadow = true;
+  const shaftH = 48 - (lobbyH + 2.4) - 4;
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(16.2, shaftH, 16.2), glassMat);
+  shaft.position.y = lobbyH + 2.4 + shaftH * 0.5; shaft.castShadow = true; shaft.receiveShadow = true;
   root.add(shaft);
 
-  const crown = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4, 10.5), coreMat);
-  crown.position.y = 44; crown.castShadow = true;
+  const crown = new THREE.Mesh(new THREE.BoxGeometry(12.6, 4, 12.6), coreMat);
+  crown.position.y = 46; crown.castShadow = true;
   root.add(crown);
 
   for (let i = 0; i < 6; i++) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.32, 13.6), i % 2 === 0 ? cyanMat : magentaMat);
-    band.position.y = 9 + i * 6;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.3, 16.6), i % 2 === 0 ? cyanMat : magentaMat);
+    band.position.y = lobbyH + 4.5 + i * 6.0;
     root.add(band);
   }
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.2, 14, 0.6), magentaMat);
-  sign.position.set(8.2, 20, 6.8);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.0, 14, 0.5), magentaMat);
+  sign.position.set(8.9, 22, 7.6);
   root.add(sign);
 
-  return { root, update: () => {} };
+  return { root, doorLeaf: built.doorLeaf, setDoorOpen: built.setDoorOpen, update: () => {} };
 }
+export default createSceneModel;

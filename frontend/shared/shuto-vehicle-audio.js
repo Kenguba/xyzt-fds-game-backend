@@ -70,7 +70,7 @@ function makeMotor(rate) {
   }
   return{set,render};
 }
-const WORKLET_SRC=`${makeMotor.toString()}\nclass Motor extends AudioWorkletProcessor{constructor(){super();this.m=makeMotor(sampleRate);this.port.onmessage=({data:d})=>{if(d?.w){WebAssembly.instantiate(d.w,{env:Math}).then(r=>{const x=r.instance.exports,b=x.memory.buffer,F=Float32Array;x.init(sampleRate);this.w=[x,new F(b,x.outL(),2048),new F(b,x.outR(),2048)];this.port.postMessage(1)}).catch(()=>{});return}this.w?this.w[0].set(d.rpm||900,d.load||0,d.slip||0,d.wet||0,d.speed||0,d.car||0,d.impact||0,d.gear||1,+!!d.boostPulse,d.passL||0,d.passR||0,d.passHz||110):this.m.set(d)}}process(i,o){const[L,R=L]=o[0],w=this.w;if(w){const n=L.length;w[0].render(n);L.set(w[1].subarray(0,n));if(R!==L)R.set(w[2].subarray(0,n))}else this.m.render(L,R);return true}}\nregisterProcessor('shuto-motor',Motor);`;
+const WORKLET_SRC=`${makeMotor.toString()}\nclass Motor extends AudioWorkletProcessor{constructor(){super();this.m=makeMotor(sampleRate);this.port.onmessage=({data:d})=>{if(d?.w){WebAssembly.instantiate(d.w,{env:Math}).then(r=>{const x=r.instance.exports,b=x.memory.buffer,F=Float32Array;x.init(sampleRate);this.w=[x,b,new F(b,x.outL(),2048),new F(b,x.outR(),2048)];this.port.postMessage(1)}).catch(()=>{});return}this.w?this.w[0].set(d.rpm||900,d.load||0,d.slip||0,d.wet||0,d.speed||0,d.car||0,d.impact||0,d.gear||1,+!!d.boostPulse,d.passL||0,d.passR||0,d.passHz||110):this.m.set(d)}}process(i,o){const[L,R=L]=o[0],w=this.w;if(w){const x=w[0],nb=x.memory.buffer,F=Float32Array;if(nb!==w[1]){w[1]=nb;w[2]=new F(nb,x.outL(),2048);w[3]=new F(nb,x.outR(),2048);}const n=L.length;x.render(n);L.set(w[2].subarray(0,n));if(R!==L)R.set(w[3].subarray(0,n))}else this.m.render(L,R);return true}}\nregisterProcessor('shuto-motor',Motor);`;
 const unit=x=>Math.max(0,Math.min(1,x)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 
 export function createShutoVehicleCluster(){
@@ -78,11 +78,12 @@ export function createShutoVehicleCluster(){
   let pendingImpact=0,pendingBoost=0,impactCount=0,boostCount=0;
   const s={gear:1,rpm:900,load:0,shift:0,shiftHold:0,wheelspin:0};
   const cv=document.createElement('canvas');cv.id='shutoDriveHud';
-  cv.style.cssText='position:fixed;right:16px;bottom:16px;width:min(46vw,250px);height:auto;aspect-ratio:250/210;z-index:38;display:none;pointer-events:none;background:transparent';
+  cv.style.cssText='position:fixed;right:16px;bottom:16px;width:min(46vw,250px);height:auto;aspect-ratio:250/210;z-index:38;visibility:hidden;pointer-events:none;contain:layout paint;background:transparent';
   document.body.appendChild(cv);const g=cv.getContext('2d');
   let cachedW=250,cachedH=210;
   const syncSize=()=>{cachedW=cv.clientWidth||250;cachedH=cv.clientHeight||Math.round(cachedW*210/250);};
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncSize).observe(cv);else addEventListener('resize',syncSize);
+  let _bgGrad=null;
   function draw(kmh,rpm,gear,label,limit){
     const dpr=Math.min(2,devicePixelRatio||1),W=cachedW||250,H=cachedH||210,pw=Math.round(W*dpr),ph=Math.round(H*dpr);
     if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph;}
@@ -92,7 +93,7 @@ export function createShutoVehicleCluster(){
     const arc=(x,y,r,a,b2,col,w)=>{g.beginPath();g.arc(x,y,r,a*rad,b2*rad);g.strokeStyle=col;g.lineWidth=w;g.stroke();};
     const line=(x1,y1,x2,y2,col,w)=>{g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.strokeStyle=col;g.lineWidth=w;g.stroke();};
     g.save();g.translate(125,108);g.save();g.scale(118,100);
-    const k=g.createRadialGradient(0,0,0,0,0,1);k.addColorStop(0,'rgba(4,10,18,.62)');k.addColorStop(.58,'rgba(4,10,18,.34)');k.addColorStop(1,'rgba(4,10,18,0)');g.fillStyle=k;g.fillRect(-1,-1,2,2);g.restore();
+    if(!_bgGrad){_bgGrad=g.createRadialGradient(0,0,0,0,0,1);_bgGrad.addColorStop(0,'rgba(4,10,18,.62)');_bgGrad.addColorStop(.58,'rgba(4,10,18,.34)');_bgGrad.addColorStop(1,'rgba(4,10,18,0)');}g.fillStyle=_bgGrad;g.fillRect(-1,-1,2,2);g.restore();
     const charge=Math.min(1,rpm/limit),red=charge>.93?'#ff664d':amber,a=158,b=392;
     arc(0,0,104,a,b,'#e2f0ff58',1.1);arc(0,0,97,a,b,'#0d172782',8);
     for(let j=0;j<54;j++){const f=j/54;arc(0,0,97,a+f*(b-a),a+(f+.0144)*(b-a),f<charge?red:f>=.87?'#fa574b':'#ebf2ff65',7.8);}
@@ -123,9 +124,9 @@ export function createShutoVehicleCluster(){
     activeVehicle=v||null;
     if(activeVehicle){
       activeProfile=resolveVehicleAudioProfile(activeVehicle);const p=SPECS[activeProfile];s.gear=1;s.rpm=p.idle;s.load=0;s.shift=0;s.shiftHold=0;
-      muted=false;lastDraw='';lastDrawTs=0;cv.style.display='block';syncSize();
+      muted=false;lastDraw='';lastDrawTs=0;cv.style.visibility='visible';syncSize();
       ensureAudio().then(ok=>{if(ok&&activeVehicle){ctx.resume?.().catch(()=>{});gain.gain.setTargetAtTime(.9,ctx.currentTime,.08);}});
-    }else{muted=true;cv.style.display='none';lastCmd='';lastDraw='';if(ctx&&gain)gain.gain.setTargetAtTime(0,ctx.currentTime,.05);}
+    }else{muted=true;cv.style.visibility='hidden';lastCmd='';lastDraw='';if(ctx&&gain)gain.gain.setTargetAtTime(0,ctx.currentTime,.05);}
   }
   function update(dt=1/60,state={}){
     if(!activeVehicle)return;
@@ -149,7 +150,7 @@ export function createShutoVehicleCluster(){
     if(push){
       const cmd={rpm:s.rpm,gear:revGear?-1:gearDisp==='N'?0:s.gear,load:s.load,slip:state.drifting?Math.min(1,.45+Math.abs(state.latVel||0)*.12):0,wet:0,car:p.car,speed:speedMs,impact:pendingImpact,boostPulse:pendingBoost>0};
       pendingImpact=0;pendingBoost=0;
-      const key=[cmd.rpm|0,cmd.gear,cmd.load.toFixed(2),cmd.slip.toFixed(2),cmd.impact.toFixed(2),cmd.boostPulse?1:0].join(',');
+      const key=[cmd.rpm|0,cmd.gear,cmd.load.toFixed(2),cmd.slip.toFixed(2),cmd.speed|0,cmd.wet.toFixed(1),cmd.impact.toFixed(2),cmd.boostPulse?1:0].join(',');
       if(key!==lastCmd){lastCmd=key;push(cmd);}
     }
   }

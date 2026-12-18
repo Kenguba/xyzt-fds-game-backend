@@ -31,7 +31,7 @@ export function createAssetCacheLayer(opts={}){
     if(expHash&&rec.payload){const got=await sha256Hex(rec.payload);if(got!==expHash){st.hashFailKeepOld++;return{ok:false,reason:'hash_mismatch',got};}}
     const db=await idb();if(!db)return{ok:false,reason:'no_idb'};
     const rb=rec.bytes||rec.payload?.byteLength||JSON.stringify(rec.payload||'').length;
-    const all=(await reqP(db.transaction('models','readonly').objectStore('models').getAll()).catch(()=>[])).sort((a,b)=>(a.lastAccess||0)-(b.lastAccess||0));
+    const all=await new Promise(res=>{const arr=[];try{const req=db.transaction('models','readonly').objectStore('models').openCursor();req.onsuccess=()=>{const cur=req.result;if(!cur)return res(arr);const v=cur.value;arr.push({code:v.code,bytes:v.bytes||0,lastAccess:v.lastAccess||0});cur.continue();};req.onerror=()=>res(arr);}catch{res(arr);}});all.sort((a,b)=>a.lastAccess-b.lastAccess);
     let tot=all.reduce((s,x)=>s+(x.bytes||0),0)+rb;
     const tx=db.transaction('models','readwrite'),store=tx.objectStore('models');
     for(const o of all){if(tot<=IC)break;if(o.code!==rec.code){store.delete(o.code);tot-=(o.bytes||0);}}

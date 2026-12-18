@@ -32,7 +32,7 @@
   #progressText{font-size:13px;color:#dbe8f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #progressPct{font-size:13px;font-weight:750;color:#ffca28;font-variant-numeric:tabular-nums;flex:none}
   .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
-  #barFill{height:100%;width:0;background:linear-gradient(90deg,#2ec4f1,#ffca28);border-radius:99px;transition:width .25s ease}
+  #barFill{height:100%;width:100%;transform:scaleX(0);transform-origin:left center;background:linear-gradient(90deg,#2ec4f1,#ffca28);border-radius:99px;transition:transform .25s ease}
   #error{position:fixed;right:12px;bottom:18px;z-index:7;max-width:76vw;padding:10px 12px;border-radius:12px;background:#fff1f0;color:#8c1d18;font-size:12px;display:none}
   #stats{font-size:12px;color:#5b6b7a;margin-top:4px}
   #manifest{position:fixed;inset:0;z-index:9;background:rgba(10,18,26,.55);display:none;align-items:flex-end;justify-content:center}
@@ -69,10 +69,14 @@
   .gate-kv{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);color:#e5e5ea;border-radius:12px;padding:11px 13px;font-size:12px;line-height:1.65;margin:10px 0}
   .gate-adv{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.10);font-size:12px;color:#a1a1a6}
   .gate-adv summary{cursor:pointer;font-weight:600;user-select:none;color:#e5e5ea}
-  #joy{position:fixed;left:18px;bottom:86px;z-index:8;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.65);box-shadow:0 6px 20px rgba(0,0,0,.18);touch-action:none;display:none}
+  #joy{position:fixed;left:18px;bottom:86px;z-index:8;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.65);box-shadow:0 6px 20px rgba(0,0,0,.18);touch-action:none;display:none;contain:layout paint}
   #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:rgba(23,105,170,.85);transform:translate(-50%,-50%);pointer-events:none}
   body.follow #joy{display:block}
-  #actBtns{position:fixed;right:16px;bottom:86px;z-index:8;display:none;grid-template-columns:1fr 1fr;gap:10px}
+  #actBtns{position:fixed;right:16px;bottom:86px;z-index:8;display:none;grid-template-columns:1fr 1fr;gap:10px;contain:layout paint}
+  #btnDoor{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:22;min-width:84px;height:48px;padding:0 22px 0 16px;border-radius:999px;border:1px solid rgba(255,215,128,.65);background:rgba(20,30,44,.86);color:#fff;font-size:14px;font-weight:700;cursor:pointer;visibility:hidden;pointer-events:none;contain:layout paint;opacity:.9}
+  #btnDoor::after{content:attr(data-key);position:absolute;right:6px;bottom:2px;font-size:9px;padding:1px 3px;border-radius:4px;background:rgba(0,0,0,.6);color:#ffd56b}
+  #btnDoor.key-flash{transform:translateX(-50%) scale(.94);box-shadow:0 0 0 2px #ffca28}
+  body.flight-mode #btnDoor,body.driving-mode #btnDoor{visibility:hidden!important;pointer-events:none!important}
   body.follow #actBtns{display:grid}
   #actBtns button{width:52px;height:52px;border-radius:50%;padding:0;font-size:14px;background:rgba(23,105,170,.88);box-shadow:0 6px 20px rgba(0,0,0,.22);touch-action:none;user-select:none;-webkit-user-select:none}
   #actBtns button:disabled{background:rgba(120,135,150,.55)}
@@ -120,14 +124,14 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 .cs-preload{padding:9px 11px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.10)}
 .cs-preload-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#a1a1a6;margin-bottom:6px}
 .cs-preload-track{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
-.cs-preload-fill{height:100%;width:12%;border-radius:99px;background:#2997ff;transition:width .28s ease}
+.cs-preload-fill{height:100%;width:100%;transform:scaleX(.12);transform-origin:left center;border-radius:99px;background:#2997ff;transition:transform .28s ease}
 .cs-actions button{padding:4px 9px;font-size:11px;border-radius:99px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e5e5ea;cursor:pointer}
 .cs-actions button.active,.cs-actions button:hover{background:#2997ff;color:#fff;font-weight:700}
 .cs-right{display:flex;flex-direction:column;gap:12px}
 .cs-head h2{margin:0;font-size:20px;font-weight:600;color:#f5f5f7;letter-spacing:.4px}
 .cs-head p{margin:4px 0 0;font-size:12px;color:#a1a1a6}
 .cs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.cs-card{padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#f5f5f7;text-align:left;cursor:pointer;transition:all .18s ease}
+.cs-card{padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#f5f5f7;text-align:left;cursor:pointer;transition:border-color .18s ease,background-color .18s ease,box-shadow .18s ease}
 .cs-card:hover{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.07)}
 .cs-card.active{border-color:#2997ff;background:rgba(41,151,255,.12);box-shadow:0 0 0 1px rgba(41,151,255,.5)}
 .cs-card .cs-name{font-size:14px;font-weight:700;color:#fff}
@@ -246,7 +250,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 <div id="toast"></div>
 <div id="fishBadge">🐟 0</div>
 <div id="fishCard"></div>
-<div id="hpWrap" style="position:fixed;left:10px;top:58px;z-index:6;width:150px;height:14px;border-radius:99px;background:rgba(18,31,43,.55);overflow:hidden"><div id="hpBar" style="height:100%;width:100%;background:#43c465;border-radius:99px"></div><span id="hpText" style="position:absolute;left:8px;top:0;font-size:10px;line-height:14px;color:#fff;font-weight:700">HP 100</span></div>
+<div id="hpWrap" style="position:fixed;left:10px;top:58px;z-index:6;width:150px;height:14px;border-radius:99px;background:rgba(18,31,43,.55);overflow:hidden"><div id="hpBar" style="height:100%;width:100%;transform:scaleX(1);transform-origin:left center;background:#43c465;border-radius:99px"></div><span id="hpText" style="position:absolute;left:8px;top:0;font-size:10px;line-height:14px;color:#fff;font-weight:700">HP 100</span></div>
 <div id="deathGrayOverlay" aria-hidden="true"></div>
 <div id="charSelectOverlay" role="dialog" aria-modal="true" aria-label="主菜单角色选择">
   <div class="cs-shell">
@@ -313,6 +317,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <button id="btnFlyHover" class="fly-keep fly-only" type="button" title="悬停 (C / Space)">悬停 C</button>
   <button id="btnFlyToggle" class="fly-keep" type="button" title="起飞 / 着陆 (V)">✈ 起飞 V</button>
 </div>
+<button id="btnDoor" type="button" data-key="F" title="开关门 (F)">开门</button>
 <div id="heroPicker" role="dialog" aria-label="选择主角">
   <span id="heroPickerList" style="display:contents"></span>
   <button class="hp-close" type="button" id="heroPickerClose">收起</button>
@@ -344,6 +349,7 @@ import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResource
 import { createShutoVehicleCluster } from '/shared/shuto-vehicle-audio.js';
 import { createInfiniteWorldChunks } from '/shared/infinite-world-chunks.js';
 import { createAssetCacheLayer } from '/shared/asset-cache-layer.js';
+import { buildHollowBoxParts, BUILDING_SPACE_PALETTES, pickInteriorPalette, cubicEaseInOut, resolveRotatedDoorCollision, getDoorLocalDist2 } from '/shared/generators/building_space_template.js';
 const _sharedPool = new SharedResourcePool();
 const _worldGrid = new WorldSpatialHashGrid(4), _qBuf = [];
 const _assetLayer = createAssetCacheLayer({ idbCapMB: 200, memCapMB: 128 });
@@ -358,7 +364,7 @@ const progressText = document.getElementById('progressText');
 const progressPct = document.getElementById('progressPct');
 function setLoadProgress(pct, label){
   const p = Math.max(0, Math.min(100, Math.round(pct)));
-  if(barFill) barFill.style.width = p + '%';
+  if(barFill) barFill.style.transform = 'scaleX(' + (p / 100) + ')';
   if(progressPct) progressPct.textContent = p + '%';
   if(label && progressText) progressText.textContent = label;
 }
@@ -397,15 +403,15 @@ window.__dynRes = (function(){
   const MID_DPR = FULL_DPR > 1.2 ? Math.max(1.0, +(FULL_DPR * 0.75).toFixed(2)) : Math.max(0.75, +(FULL_DPR * 0.85).toFixed(2));
   const LOW_DPR = FULL_DPR > 1.2 ? Math.max(0.85, +(FULL_DPR * 0.5).toFixed(2)) : 0.75;
   const TIERS = [
-    { tier:0, name:'full_clarity_idle', dprCap:FULL_DPR, p2Paused:false, grassLodMul:1.00, shadowMask:0 },
-    { tier:1, name:'full_clarity_yield', dprCap:FULL_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 },
-    { tier:2, name:'dyn_dpr_mid', dprCap:MID_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 },
-    { tier:3, name:'dyn_dpr_low', dprCap:LOW_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 }
+    { tier:0, name:'full_clarity_idle', dprCap:FULL_DPR, p2Paused:false, grassLodMul:1.00 },
+    { tier:1, name:'full_clarity_yield', dprCap:FULL_DPR, p2Paused:true, grassLodMul:1.00 },
+    { tier:2, name:'dyn_dpr_mid', dprCap:MID_DPR, p2Paused:true, grassLodMul:1.00 },
+    { tier:3, name:'dyn_dpr_low', dprCap:LOW_DPR, p2Paused:true, grassLodMul:1.00 }
   ];
-  let dynEnabled = true;
+  let dynEnabled = false;
   try {
     const _q = new URLSearchParams(location.search).get('dpr');
-    if(_q === 'fixed' || _q === '0' || localStorage.getItem('game_dyn_dpr') === '0') dynEnabled = false;
+    if(_q === 'auto' || _q === '1' || localStorage.getItem('game_dyn_dpr') === '1') dynEnabled = true;
   } catch(_e) {}
   let idx = 0, activeDpr = FULL_DPR, emaMs = 16.7, highStreak = 0, lowStreak = 0, cooldown = 0, switches = 0, dprSwitches = 0;
   function applyDpr(nextDpr){
@@ -1124,7 +1130,7 @@ window.__workerPool = (function(){
         const bounds = new Float32Array([cx, cy, cz, Math.sqrt(maxR2), n]);
         self.postMessage({ id, task, bounds: bounds.buffer, workerMs: performance.now() - t0 }, [bounds.buffer]);
       } else if(task === 'decodeShutoJsdPack'){
-        const bin = Uint8Array.from(atob(payload.b64), c => c.charCodeAt(0));
+        const _s=atob(payload.b64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);
         const buf = typeof DecompressionStream !== 'undefined'
           ? await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
           : bin.buffer;
@@ -2485,7 +2491,7 @@ const heroState = { pos:new THREE.Vector3(-20, 0, 3.4), prevPos:new THREE.Vector
 const heroHealth = { hp:100, dead:false, lastFall:0, lastDamage:0 };
 function refreshHp(){
   const bar = document.getElementById('hpBar'), txt = document.getElementById('hpText');
-  if(bar){ bar.style.width = Math.max(0, heroHealth.hp) + '%';
+  if(bar){ bar.style.transform = 'scaleX(' + (Math.max(0, heroHealth.hp) / 100) + ')';
     bar.style.background = heroHealth.hp > 50 ? '#43c465' : heroHealth.hp > 25 ? '#e6a817' : '#d63a2a'; }
   if(txt) txt.textContent = heroHealth.dead ? '已摔死' : 'HP ' + Math.ceil(heroHealth.hp);
   document.getElementById('btnRevive').style.display = heroHealth.dead ? 'block' : 'none';
@@ -3347,7 +3353,7 @@ async function loadCharacters(){
   (async ()=>{
     try{
       const txt = await (await fetch('/models/jsd/char_cyber_heroine.jsd')).text();
-      const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+      const _bu=URL.createObjectURL(new Blob([txt],{type:'text/javascript'})); let mod; try{ mod=await import(_bu); }finally{ URL.revokeObjectURL(_bu); }
       const built = await mod.createCharacter(THREE);
       verifyAndRegisterJsdProxy(THREE, built.root, mod.model, _worldGrid, { isStatic:false, kindHint:'character' });
       const holder = new THREE.Group(); holder.rotation.order = 'YXZ'; holder.visible = false;
@@ -3373,6 +3379,7 @@ async function loadCharacters(){
     { code:'char_cyber_heroine', name:'赛博女主·星霓', base_hp:110, move_speed:4.6, run_speed:7.4, fly_speed:42, jump_speed:6.8, height_m:1.70 }
   ];
   const ASSET_CACHE_VER = 'fds_r25_idb';
+  window.__fdsAssetLayer = _assetLayer;
   window.__fdsAssetCache = {
     version: ASSET_CACHE_VER,
     stats: () => _assetLayer.stats(),
@@ -3858,7 +3865,7 @@ function resolveCollision(pos, radius, height, opts){
       const cMaxY = c.maxY !== undefined ? c.maxY : 9999;
       if(capTop < cMinY + 0.05 || pos.y > cMaxY - 0.35) continue;
     }
-    if(c.e&&!opts?.skipChars&&radius<=.65){const e=c.e,r=radius,x=pos.x,z=pos.z,d=e.op>.55&&Math.abs(x-(e.minX+e.maxX)/2)<=e.dw/2-r*.35&&pos.y<e.by+e.dh-.1;if((x>c.minX&&x<c.maxX&&z>c.minZ&&z<c.maxZ)||(d&&z>=e.maxZ-r&&z<=c.maxZ+r)){pos.x=Math.max(e.minX+r,Math.min(x,e.maxX-r));pos.z=Math.max(e.minZ+r,d?z:Math.min(z,e.maxZ-r));continue;}}
+    if(c.e&&!opts?.skipChars&&radius<=.65&&resolveRotatedDoorCollision(pos,radius,c)) continue;
     if(c.ux !== undefined){
       const rx=pos.x-c.cx, rz=pos.z-c.cz, lx=rx*c.ux+rz*c.uz, lz=rx*c.vx+rz*c.vz;
       const qx=Math.max(-c.hx,Math.min(lx,c.hx)), qz=Math.max(-c.hz,Math.min(lz,c.hz));
@@ -5737,7 +5744,7 @@ function nearestVehicle(maxDist = 3.4){
 const btnVehicle = document.getElementById('btnVehicle');
 let _lastVehVis = '', _lastVehTxt = '';
 function _setBtnVehicle(vis, txt){
-  if(_lastVehVis !== vis){ btnVehicle.style.display = vis; _lastVehVis = vis; }
+  const _vv=vis==='none'?'hidden':'visible'; if(_lastVehVis!==_vv){ btnVehicle.style.visibility=_vv; btnVehicle.style.pointerEvents=_vv==='visible'?'auto':'none'; _lastVehVis=_vv; }
   if(txt !== undefined && _lastVehTxt !== txt){ btnVehicle.textContent = txt; _lastVehTxt = txt; }
 }
 function enterVehicle(v){
@@ -10284,7 +10291,7 @@ window.__portPerf = function(){
 
   const elevHud=document.createElement('div');
   elevHud.id='elevHud';
-  elevHud.style.cssText='position:fixed;left:10px;bottom:214px;z-index:24;display:none;background:rgba(15,23,42,.86);color:#fff;padding:8px 10px;border-radius:10px;font-size:12px;gap:5px;flex-wrap:wrap;max-width:260px';
+  elevHud.style.cssText='position:fixed;left:10px;bottom:214px;z-index:24;display:flex;visibility:hidden;pointer-events:none;contain:layout paint;background:rgba(15,23,42,.86);color:#fff;padding:8px 10px;border-radius:10px;font-size:12px;gap:5px;flex-wrap:wrap;max-width:260px';
   elevHud.innerHTML='<div id="elevHText" style="width:100%;font-weight:700;margin-bottom:4px">太空电梯：0.3m（无顶直通天际）</div>'
     +'<button type="button" data-ev="up" style="padding:4px 8px;font-size:11px;background:#0284c7">▲ 上升</button>'
     +'<button type="button" data-ev="down" style="padding:4px 8px;font-size:11px;background:#0369a1">▼ 下降</button>'
@@ -10302,7 +10309,7 @@ window.__portPerf = function(){
   });
 
   const fallHud=document.createElement('div');
-  fallHud.style.cssText='position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:24;display:none;background:rgba(185,28,28,.85);color:#fff;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;pointer-events:none';
+  fallHud.style.cssText='position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:24;visibility:hidden;contain:layout paint;background:rgba(185,28,28,.85);color:#fff;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;pointer-events:none';
   document.body.appendChild(fallHud);
 
   let _g63Tick=0;
@@ -10332,7 +10339,7 @@ window.__portPerf = function(){
     const onCab = ez.loaded && Math.abs(p.x-ez.cx)<=3.5 && Math.abs(p.z-ez.cz)<=3.5 && Math.abs(p.y-elev.y)<=1.6;
     const nearElev = ez.loaded && Math.hypot(p.x-ez.cx, p.z-ez.cz)<=16;
     const _evVis = (nearElev || onCab) ? 'flex' : 'none';
-    if(elevHud._v !== _evVis){ elevHud.style.display = _evVis; elevHud._v = _evVis; }
+    const _evh=_evVis==='none'?'hidden':'visible'; if(elevHud._v!==_evh){ elevHud.style.visibility=_evh; elevHud.style.pointerEvents=_evh==='visible'?'auto':'none'; elevHud._v=_evh; }
     if(ez.loaded && _evVis === 'flex'){
       const _evTxt = `太空电梯：${elev.y.toFixed(1)}m${elev.dir>0?' ▲升空中':elev.dir<0?' ▼下降中':'（无顶直通天际）'}`;
       if(elevHud._t !== _evTxt){ const ht = elevHud.firstElementChild; if(ht) ht.textContent = _evTxt; elevHud._t = _evTxt; }
@@ -10340,7 +10347,7 @@ window.__portPerf = function(){
     for(const zItem of ZONES){ if(zItem.loaded && zItem.group && zItem.anim) zItem.anim(zItem.group, nowT, dt || 0.016); }
     const _fallShow = p.y > 12 && (heroState.vy||0) < -2.5 && !onCab;
     const _fv = _fallShow ? 'block' : 'none';
-    if(fallHud._v !== _fv){ fallHud.style.display = _fv; fallHud._v = _fv; }
+    const _fvh=_fv==='none'?'hidden':'visible'; if(fallHud._v!==_fvh){ fallHud.style.visibility=_fvh; fallHud._v=_fvh; }
     if(_fallShow){
       const _ft = `自由落体 高度 ${p.y.toFixed(1)}m · 速度 ${Math.abs(heroState.vy).toFixed(1)} m/s (g=9.82 m/s²)`;
       if(fallHud._t !== _ft){ fallHud.textContent = _ft; fallHud._t = _ft; }
@@ -11182,7 +11189,7 @@ if(!ez.loaded||typeof heroState==='undefined'){if(typeof heroState!=='undefined'
     if(_restoredAuth.valid && state.token){ loadHomeData(); }
     if(window.__backendSync) window.__backendSync.syncBuildings();
     if(window.__roadNetwork) window.__roadNetwork.syncFromBackend();
-    setTimeout(() => { if(window.__webglHealth) window.__webglHealth.checkAndHealBlankFrame(); }, 1800);
+    if(_isCloudEmulatorGpu||_isSoftwareGpu||location.search.includes('heal=1')) setTimeout(()=>{ if(window.__webglHealth) window.__webglHealth.checkAndHealBlankFrame(); }, 1800);
   });
 })();
 
@@ -11335,8 +11342,12 @@ window.__cullingSystem = (function(){
         o.visible = vis;
         if(vis){
           const fU = (o.userData._lodFadeU ||= { value: 1 });
-          if(!_isMob && o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
           fU.value = THREE.MathUtils.clamp((effLim - Math.sqrt(d2)) / 24, 0.08, 1.0);
+          if(!_isMob && o.material){
+            const om = (o.userData._origMat ||= o.material);
+            if(fU.value < 0.999){ if(!o.userData._ditherMat) o.userData._ditherMat = applyDitherLodMaterial(om.clone(), fU); if(o.material !== o.userData._ditherMat) o.material = o.userData._ditherMat; }
+            else if(o.material !== om) o.material = om;
+          }
           _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++;
         } else { frustumCulledCount++; glbCulled++; }
       }
@@ -11351,8 +11362,12 @@ window.__cullingSystem = (function(){
         const vis = _frustum.intersectsSphere(_sph); o.visible = vis;
         if(vis){
           const fU = (o.userData._lodFadeU ||= { value: 1 });
-          if(!_isMob && o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
           fU.value = THREE.MathUtils.clamp((effFar - Math.sqrt(d2)) / 36, 0.12, 1.0);
+          if(!_isMob && o.material){
+            const om = (o.userData._origMat ||= o.material);
+            if(fU.value < 0.999){ if(!o.userData._ditherMat) o.userData._ditherMat = applyDitherLodMaterial(om.clone(), fU); if(o.material !== o.userData._ditherMat) o.material = o.userData._ditherMat; }
+            else if(o.material !== om) o.material = om;
+          }
           visibleCount++; lod1Vis++;
         } else { frustumCulledCount++; lod1Culled++; }
       }
@@ -11573,98 +11588,81 @@ window.__backendSync = (function(){
   }
 
   function buildProceduralHouses(list){
-    const procGroups = new Map();
-    const pushGeo = (key, color, geo, x, y, z) => {
-      const g = normGeo(geo);
-      g.translate(x, y, z);
-      if(!procGroups.has(key)) procGroups.set(key, { color, geos:[] });
-      procGroups.get(key).geos.push(g);
-    };
-    let count = 0;
+    const CHUNK_M = 128, chunks = new Map(), doorMat = new THREE.MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.56, metalness: 0.2 });
+    const procMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 });
+    const _col = new THREE.Color(), _dm = new THREE.Matrix4(), _dp = new THREE.Vector3(), _dq = new THREE.Quaternion(), _ds = new THREE.Vector3(), _de = new THREE.Euler();
+    let count = 0, dc = 0;
+    const doorRecs = [];
     for(let i = 0; i < list.length; i++){
       const b = list[i];
       if(b.template_id !== 1051 && b.template_id !== 1011) continue;
       count++;
       const { w, h, d } = dims(b);
       const x = (b.anchor_x_mm || 0) / 1000, z = (b.anchor_z_mm || 0) / 1000;
-      const snap = new Map();
-      procGroups.forEach((g, k) => snap.set(k, g.geos.length));
-      const wi = b.id % WALL_PAL.length, ri = b.id % ROOF_PAL.length;
       const bw = Math.max(w * 0.6, 4), bd = Math.max(d * 0.55, 4);
       const wallH = Math.max(6.2, Math.min(h * 0.66, 10)), roofH = Math.max(2.3, wallH * 0.42);
       const hx = x - w * 0.08, hz = z - d * 0.14;
-      pushGeo('lawn', 0x86b06a, new THREE.BoxGeometry(w, 0.12, d), x, 0.10, z);
-      pushGeo('drive', 0x9aa0a6, new THREE.BoxGeometry(Math.max(w * 0.2, 2.4), 0.16, d * 0.52), x + w * 0.34, 0.20, z + d * 0.24);
-      pushGeo('path', 0xd8cfbc, new THREE.BoxGeometry(1.4, 0.16, d * 0.3), hx, 0.21, z + d * 0.34);
-      pushGeo('wall' + wi, WALL_PAL[wi], new THREE.BoxGeometry(bw, wallH, bd), hx, wallH / 2, hz);
-      pushGeo('trim', 0xffffff, new THREE.BoxGeometry(bw + 0.24, 0.32, bd + 0.24), hx, wallH * 0.52, hz);
-      pushGeo('roof' + ri, ROOF_PAL[ri], prism(bw + 0.7, roofH, bd + 0.7), hx, wallH, hz);
-      pushGeo('chimney', 0x9a6a58, new THREE.BoxGeometry(0.7, 1.6, 0.7), hx + bw * 0.28, wallH + roofH * 0.72, hz);
-      pushGeo('roof' + ri, ROOF_PAL[ri], prism(3.2, 0.9, 1.8), hx, 3.1, hz + bd / 2 + 0.8);
-      for(const s of [-1, 1]) pushGeo('trim', 0xffffff, new THREE.CylinderGeometry(0.09, 0.09, 3.1, 6), hx + s * 1.35, 1.55, hz + bd / 2 + 1.45);
-      pushGeo('door', 0x5a4030, new THREE.BoxGeometry(1.2, 2.3, 0.18), hx, 1.15, hz + bd / 2 + 0.08);
-      const cols = Math.max(2, Math.min(4, Math.round(bw / 3.4)));
-      for(let fl = 0; fl < 2; fl++){
-        for(let c = 0; c < cols; c++){
-          const wx = hx - bw / 2 + (c + 0.5) * (bw / cols);
-          if(fl === 0 && Math.abs(wx - hx) < 1.1) continue;
-          if(b.template_id === 1011 && fl === 0) continue;
-          pushGeo('win', 0x2e4256, new THREE.BoxGeometry(1.15, 1.35, 0.16), wx, 1.9 + fl * 3.1, hz + bd / 2 + 0.07);
-          pushGeo('win', 0x2e4256, new THREE.BoxGeometry(1.15, 1.35, 0.16), wx, 1.9 + fl * 3.1, hz - bd / 2 - 0.07);
+      const yaw = yawOf(b), baseY = baseOf(b);
+      const ck = Math.floor(x / CHUNK_M) + ',' + Math.floor(z / CHUNK_M);
+      if(!chunks.has(ck)) chunks.set(ck, { geos: [], doors: [] });
+      const ch = chunks.get(ck);
+      const pushG = (color, geo, gx, gy, gz) => {
+        const g0 = normGeo(geo); g0.translate(gx - x, gy, gz - z);
+        if(yaw) g0.rotateY(yaw);
+        g0.translate(x, baseY, z);
+        const gi = _ensureNonIndexedPosNormCol(g0, { color: _col.setHex(color) });
+        g0.dispose();
+        if(gi) ch.geos.push(gi);
+      };
+      const pal = BUILDING_SPACE_PALETTES[pickInteriorPalette(b.model_code)];
+      const layout = { w: bw, d: bd, roofY: wallH, mode: 'full_multi_floor', enterable: true, wt: 0.24, fl: 2, fh: wallH * 0.5, dw: Math.min(1.4, bw - 0.8), dh: Math.min(2.3, wallH * 0.5 - 0.2), hasStair: true, stairKind: 'internal_wood' };
+      const { parts, hinge } = buildHollowBoxParts(layout);
+      const wi = b.id % WALL_PAL.length, ri = b.id % ROOF_PAL.length;
+      pushG(0x86b06a, new THREE.BoxGeometry(w, 0.12, d), x, 0.06, z);
+      pushG(0x9aa0a6, new THREE.BoxGeometry(Math.max(w * 0.2, 2.4), 0.14, d * 0.52), x + w * 0.34, 0.08, z + d * 0.24);
+      pushG(0xd8cfbc, new THREE.BoxGeometry(1.4, 0.14, d * 0.3), hx, 0.09, z + d * 0.34);
+      for(const [role, px, py, pz, sx, sy, sz] of parts){
+        const colHex = role === 'wall' ? WALL_PAL[wi] : role === 'floor' ? pal.floor : role === 'stair' ? pal.stair : role === 'trim' ? pal.trim : pal.wall;
+        pushG(colHex, new THREE.BoxGeometry(sx, sy, sz), hx + px, py, hz + pz);
+      }
+      pushG(ROOF_PAL[ri], prism(bw + 0.7, roofH, bd + 0.7), hx, wallH, hz);
+      pushG(0x9a6a58, new THREE.BoxGeometry(0.7, 1.6, 0.7), hx + bw * 0.28, wallH + roofH * 0.72, hz);
+      if(b.template_id === 1011) pushG(AWN_PAL[b.id % 3], new THREE.BoxGeometry(bw * 0.92, 0.12, 1.5), hx, 2.75, hz + bd / 2 + 0.75);
+      if(hinge){
+        const dx0 = hx - x, dz0 = hz - z, cY = Math.cos(yaw), sY = Math.sin(yaw);
+        const wcx = x + dx0 * cY + dz0 * sY, wcz = z - dx0 * sY + dz0 * cY;
+        ch.doors.push({ backendId: b.id, cx: wcx, cz: wcz, by: baseY, yaw, ux: cY, uz: -sY, vx: sY, vz: cY, hx: bw * 0.5, hz: bd * 0.5, wt: layout.wt, hinge });
+      }
+    }
+    const unit = window.__sharedPool ? window.__sharedPool.unitBox : new THREE.BoxGeometry(1, 1, 1);
+    for(const [ck, ch] of chunks.entries()){
+      if(ch.geos.length){
+        const merged = BufferGeometryUtils.mergeGeometries(ch.geos, false);
+        ch.geos.forEach(g => g.dispose());
+        if(merged){
+          merged.computeBoundingSphere();
+          const m = new THREE.Mesh(merged, procMat);
+          m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
+          m.userData.backendProc = true; m.userData.chunkKey = ck;
+          backendGroup.add(m); dc++;
         }
       }
-      // 绿篱 + 庭院树（与 preview 完全一致）
-      pushGeo('hedge', 0x4e7d46, new THREE.BoxGeometry(0.5, 0.85, d * 0.9), x - w / 2 + 0.3, 0.42, z);
-      pushGeo('hedge', 0x4e7d46, new THREE.BoxGeometry(0.5, 0.85, d * 0.9), x + w / 2 - 0.3, 0.42, z);
-      pushGeo('hedge', 0x4e7d46, new THREE.BoxGeometry(w * 0.52, 0.85, 0.5), x - w * 0.22, 0.43, z + d / 2 - 0.3);
-      const trees = b.id % 3 === 0 ? 2 : 1;
-      for(let t = 0; t < trees; t++){
-        const tx = x - w * 0.36 + t * w * 0.68, tz = z + d * (0.3 - 0.16 * t), th = 2.6 + ((b.id + t) % 3) * 0.5;
-        pushGeo('trunk', 0x6b4a34, new THREE.CylinderGeometry(0.14, 0.2, th, 6), tx, th / 2, tz);
-        pushGeo('leaf', 0x5d9153, new THREE.SphereGeometry(1.5 + ((b.id + t) % 2) * 0.4, 7, 5), tx, th + 1.2, tz);
-      }
-      if(b.template_id === 1011){
-        pushGeo('win', 0x2e4256, new THREE.BoxGeometry(bw * 0.86, 2.4, 0.16), hx, 1.3, hz + bd / 2 + 0.07);
-        pushGeo('awn' + (b.id % 3), AWN_PAL[b.id % 3], new THREE.BoxGeometry(bw * 0.92, 0.12, 1.6), hx, 2.75, hz + bd / 2 + 0.8);
-        for(let pi = 0; pi < 3; pi++) pushGeo('trim', 0xffffff, new THREE.BoxGeometry(0.14, 0.18, d * 0.3), x + w * 0.24 + pi * Math.max(w * 0.1, 1.6), 0.30, z + d * 0.32);
-      }
-      const yaw = yawOf(b), baseY = baseOf(b);
-      if(yaw || baseY){
-        procGroups.forEach((g, key) => {
-          const from = snap.get(key) || 0;
-          for(let gi = from; gi < g.geos.length; gi++){
-            const geo = g.geos[gi];
-            geo.translate(-x, baseY, -z);
-            if(yaw) geo.rotateY(yaw);
-            geo.translate(x, 0, z);
-          }
+      if(ch.doors.length){
+        const dIM = new THREE.InstancedMesh(unit, doorMat, ch.doors.length);
+        dIM.name = 'door_leaf_chunk_' + ck; dIM.frustumCulled = true; dIM.receiveShadow = true;
+        ch.doors.forEach((dr, idx) => {
+          doorRecs.push({ ...dr, im: dIM, idx, t: 0, op: 0, targetOpen: false });
+          const { hinge: h, ux, uz, vx, vz, cx, cz, by } = dr;
+          const ox = h.x + h.dw * 0.5, oz = h.z;
+          _dp.set(cx + ox * ux + oz * vx, by + h.dh * 0.5, cz + ox * uz + oz * vz);
+          _dq.setFromEuler(_de.set(0, dr.yaw, 0)); _ds.set(h.dw, h.dh, h.dt);
+          _dm.compose(_dp, _dq, _ds); dIM.setMatrixAt(idx, _dm);
         });
+        dIM.instanceMatrix.needsUpdate = true; dIM.computeBoundingSphere();
+        backendGroup.add(dIM); dc++;
       }
     }
-    let dc = 0;
-    const _vtxProcGeos = [];
-    const _tmpProcCol = new THREE.Color();
-    for(const { color, geos } of procGroups.values()){
-      if(!geos.length) continue;
-      _tmpProcCol.setHex(color);
-      for(const g0 of geos){
-        const g = _ensureNonIndexedPosNormCol(g0, { color: _tmpProcCol });
-        g0.dispose();
-        if(g) _vtxProcGeos.push(g);
-      }
-    }
-    if(_vtxProcGeos.length){
-      const allProc = BufferGeometryUtils.mergeGeometries(_vtxProcGeos, false);
-      _vtxProcGeos.forEach(g => g.dispose());
-      if(allProc){
-        const m = new THREE.Mesh(allProc, new THREE.MeshStandardMaterial({ vertexColors:true, roughness:0.86, metalness:0.04 }));
-        m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false;
-        m.userData.backendProc = true;
-        backendGroup.add(m);
-        dc = 1;
-      }
-    }
-    procGroups.clear();
+    window.__doorCtrl?.registerDoors?.(doorRecs);
     renderedProcBuildings = count;
     procDrawCalls = dc;
   }
@@ -11695,7 +11693,8 @@ window.__backendSync = (function(){
         if(o.geometry && o.geometry !== window.__sharedPool?.unitBox) o.geometry.dispose?.();
         const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
         for(const m of ms) if(m && m !== _flatGlbMat) m.dispose?.();
-      });
+        if(o.userData?._ditherMat && o.userData._ditherMat !== o.material) o.userData._ditherMat.dispose?.();
+              });
       backendGroup.remove(ch);
     }
     placeholders.clear();
@@ -11745,6 +11744,22 @@ window.__backendSync = (function(){
 
   async function fetchBlobWithAuth(apiBase, path, token){
     const url = path.startsWith('http') ? path : (apiBase + path);
+    const _al = window.__fdsAssetLayer;
+    if(_al?.getOrFetchStatic){
+      return _al.getOrFetchStatic(url, async () => {
+        for(let n = 1; n <= 3; n++){
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+          try {
+            const resp = await fetch(url, { headers: token ? { Authorization: 'Bearer ' + token } : {}, signal: ctrl ? ctrl.signal : undefined });
+            if(timer) clearTimeout(timer);
+            if(resp.status === 429 && n < 3){ await new Promise(r => setTimeout(r, 1200 * n)); continue; }
+            if(!resp.ok) throw new Error('http_' + resp.status);
+            return await resp.arrayBuffer();
+          } catch(e){ if(timer) clearTimeout(timer); if(n >= 3) throw e; await new Promise(r => setTimeout(r, 600 * n)); }
+        }
+      });
+    }
     for(let n = 1; n <= 3; n++){
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
@@ -11947,6 +11962,7 @@ window.__backendSync = (function(){
               if(_degMod > 1 && _degMod < 89){
                 _c.cx = ax; _c.cz = az; _c.ux = _ca; _c.uz = -_sa; _c.vx = _sa; _c.vz = _ca; _c.hx = _rw * 0.5; _c.hz = _rd * 0.5;
               } else { delete _c.ux; }
+              if(_c.e){ _c.e.by=ay; _c.e.ry=ay+_rh; _c.e.minX=_c.minX+_c.e.wt; _c.e.maxX=_c.maxX-_c.e.wt; _c.e.minZ=_c.minZ+_c.e.wt; _c.e.maxZ=_c.maxZ-_c.e.wt; _c.e.cx=ax; _c.e.cz=az; }
               _c.glbTightened = true;
               if(window.__colliderStatsR16) window.__colliderStatsR16.glbTightened++;
               _gDirty = true;
@@ -12020,16 +12036,16 @@ window.__backendSync = (function(){
         }
         // 同步 Portal 房间列表（复用现有 Portal 系统）
         syncedCount = window.__portalSystem ? window.__portalSystem.applyBackendBuildings(list) : list.length;
-let M=window.__bldSpecsV2;if(!M){M=window.__bldSpecsV2=new Map();try{const r=await net.apiReq('/api/models',{timeoutMs:5e3});for(const m of r?.data?.building_models||[])m?.spatial_spec&&M.set(m.model_code,m.spatial_spec);}catch{}}
+let M=window.__bldSpecsV2;if(!M){M=window.__bldSpecsV2=new Map();try{const _bm=window.__unifiedModelsCatalog?.building_models||(await net.apiReq('/api/models',{timeoutMs:5e3}))?.data?.building_models||[];for(const m of _bm)m?.spatial_spec&&M.set(m.model_code,m.spatial_spec);}catch{}}
 for(const a of[colliders,roofZones,heightZones,stairRamps])for(let i=a.length-1;i>=0;i--)a[i]?.backendId&&a.splice(i,1);
 const B=window.__r30Blds=[];let _procAligned=0,_phSkipped=0;
 for(const b of list){const a=b?.aabb,t=b?.template_id||0,id=b?.id;if(!a)continue;if(t<=1){_phSkipped++;continue;}
 const sp=b.spatial_spec||M.get(b.model_code),by=baseOf(b),c={backendId:id,key:'backend_'+t,minX:a.min_x/1e3,maxX:a.max_x/1e3,minY:a.min_y/1e3,maxY:a.max_y/1e3,minZ:a.min_z/1e3,maxZ:a.max_z/1e3};
-if(t===1051||t===1011){const{w,h,d}=dims(b),x=(b.anchor_x_mm||0)/1e3-w*.08,z=(b.anchor_z_mm||0)/1e3-d*.14,bw=Math.max(w*.6,4)/2,bd=Math.max(d*.55,4)/2;Object.assign(c,{procAligned:true,minX:x-bw,maxX:x+bw,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:z-bd,maxZ:z+bd});_procAligned++;}
+if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),_ox=-w*.08,_oz=-d*.14,cx=_ax+_ox*_cY+_oz*_sY,cz=_az-_ox*_sY+_oz*_cY,hx=Math.max(w*.6,4)/2,hz=Math.max(d*.55,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}
 const ry=by+(sp?.roof_y_m||c.maxY-by);roofZones.push({...c,y:ry});
 if(sp?.schema_v===2&&sp.enterable){
 const wt=Math.max(.22,sp.collision_delta?.wall_thickness_m||.28),dr=(sp.openings||[]).find(o=>o.kind==='door')||{},fl=Math.max(1,sp.floors||1),fh=Math.max(2.6,Math.min(4,(ry-by)/fl));
-const e={backendId:id,m:b.model_code,dw:dr.width_m||1.8,dh:dr.height_m||2.4,minX:c.minX+wt,maxX:c.maxX-wt,minZ:c.minZ+wt,maxZ:c.maxZ-wt,by,ry,fl,fh};
+const e={backendId:id,m:b.model_code,wt,dw:dr.width_m||1.8,dh:dr.height_m||2.4,minX:c.minX+wt,maxX:c.maxX-wt,minZ:c.minZ+wt,maxZ:c.maxZ-wt,cx:c.cx??(c.minX+c.maxX)/2,cz:c.cz??(c.minZ+c.maxZ)/2,by,ry,fl,fh,op:0,targetOpen:false};
 c.e=e;B.push(e);const mf=sp.interior_mode==='full_multi_floor'?fl:Math.min(fl,2);
 for(let f=1;f<mf;f++)heightZones.push({...e,y:by+f*fh});
 if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.maxX-.1,minZ:e.minZ+.4,maxZ:e.maxZ-.4,y0:by+fh,y1:by,axis:'z',stepH:.26});
@@ -12237,50 +12253,69 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
   }
   return { syncBuildings, syncViewport, loadViaductJsd, status, getGroup: () => backendGroup };
 })();
-window.__sharedBuildingSpace=window.__interiorShellPool=(()=>{
-const pal=[[0xc8a97e,0xefe6d5,0x9c7a54,0x8b5a2b],[0xd6d2c8,0xf4f0e8,0x8d6e63,0x6e7b8b],[0xc9cfd6,0xe2e6eb,0x5c6b7a,0x4a5b6c]];
-const bOf=m=>/mixed|comm|urban|arcade/.test(m)?1:/office|land|fact|cust|shuto_t|kunlun/.test(m)?2:0;
-const _m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler(),_c=new THREE.Color(),mat=new THREE.MeshLambertMaterial({color:0xffffff});
-let grp=null,drIM=null,blds=[],animN=0,openN=0;
-function setD(i,e){
-  const a=e.op*1.48,hx=e.cx-e.dw/2;
-  _p.set(hx+Math.cos(a)*e.dw/2,e.by+e.dh/2,e.maxZ-Math.sin(a)*e.dw/2);
-  _q.setFromEuler(_e.set(0,a,0));_s.set(e.dw,e.dh,.1);
-  _m.compose(_p,_q,_s);drIM.setMatrixAt(i,_m);
+window.__doorCtrl=window.__sharedBuildingSpace=window.__interiorShellPool=(()=>{
+const _m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler();
+let doors=[],byId=new Map(),active=null,blds=[],animN=0,openN=0,lastVis='',lastTxt='';
+const btn=()=>document.getElementById('btnDoor');
+function setBtn(vis,txt){
+  const el=btn();if(!el)return;
+  if(lastVis!==vis){el.style.visibility=vis;el.style.pointerEvents=vis==='visible'?'auto':'none';lastVis=vis;}
+  if(txt!==undefined&&lastTxt!==txt){el.textContent=txt;lastTxt=txt;}
 }
-function build(list){
-  if(grp){grp.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();});scene.remove(grp);grp=drIM=null;}
-  blds=list||[];const n=blds.length;if(!n)return;
-  const g=window.__sharedPool.unitBox,mk=(k,cnt)=>{const im=new THREE.InstancedMesh(g,mat,cnt);im.frustumCulled=false;im.userData.sharedShell=k;return im;};
-  grp=new THREE.Group();grp.name='shared_building_space';
-  const flIM=mk('floor',n*2),wlIM=mk('wall',n*6),stIM=mk('stair',n);drIM=mk('door',n);
-  const put=(im,idx,x,y,z,u,v,l,col)=>{_p.set(x,y,z);_q.identity();_s.set(u,v,l);_m.compose(_p,_q,_s);im.setMatrixAt(idx,_m);im.setColorAt(idx,_c.setHex(col));};
-  for(let i=0;i<n;i++){
-    const e=blds[i],k=bOf(e.m),t=pal[k],{minX:x0,maxX:x1,minZ:z0,maxZ:z1,by:y,fh:h,dw,dh}=e,w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,ym=y+h/2,sw=Math.max(.1,(w-dw)/2),lh=Math.max(.1,h-dh);
-    e.cx=cx;e.t=0;e.op=0;
-    put(flIM,i*2,cx,y,cz,w,.1,d,t[0]);put(flIM,i*2+1,cx,y+h,cz,w,.1,d,t[0]);
-    put(wlIM,i*6,cx,ym,z0,w,h,.1,t[1]);put(wlIM,i*6+1,x0,ym,cz,.1,h,d,t[1]);put(wlIM,i*6+2,x1,ym,cz,.1,h,d,t[1]);
-    put(wlIM,i*6+3,x0+sw/2,ym,z1,sw,h,.1,t[1]);put(wlIM,i*6+4,x1-sw/2,ym,z1,sw,h,.1,t[1]);put(wlIM,i*6+5,cx,y+dh+lh/2,z1,dw,lh,.1,t[1]);
-    if(e.fl>1||k===1)put(stIM,i,x1-.6,y+h/4,cz,1,h/2,d/2,t[2]);else put(stIM,i,cx,y-99,cz,0,0,0,t[2]);
-    setD(i,e);drIM.setColorAt(i,_c.setHex(t[3]));
+function registerDoors(list){
+  doors=list||[];byId.clear();
+  for(const d of doors) if(d.backendId!=null) byId.set(d.backendId,d);
+  for(const c of(typeof colliders!=='undefined'?colliders:[])){
+    const d=c?.e&&byId.get(c.backendId);if(d){d.e=c.e;d.c=c;}
   }
-  for(const im of[flIM,wlIM,stIM,drIM]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.computeBoundingSphere();grp.add(im);}
-  scene.add(grp);
+}
+function bindModelDoor(c,doorLeaf){
+  if(!c?.e||!doorLeaf)return;
+  const d={backendId:c.backendId,doorLeaf,e:c.e,c,cx:c.cx??(c.minX+c.maxX)/2,cz:c.cz??(c.minZ+c.maxZ)/2,by:c.e.by,ux:c.ux??1,uz:c.uz??0,vx:c.vx??0,vz:c.vz??1,hx:c.hx??(c.maxX-c.minX)/2,hz:c.hz??(c.maxZ-c.minZ)/2,t:0,op:0,targetOpen:false};
+  doors.push(d);if(d.backendId!=null)byId.set(d.backendId,d);
+}
+function applyDoorMatrix(d){
+  const op=d.op;
+  if(d.e)d.e.op=op;
+  if(d.doorLeaf){d.doorLeaf.rotation.y=op*(d.hinge?.maxAngle||1.48);return;}
+  if(!d.im||!d.hinge)return;
+  const h=d.hinge,a=op*(h.maxAngle||1.48),ca=Math.cos(a),sa=Math.sin(a);
+  const lx=h.x+ca*h.dw*0.5,lz=h.z-sa*h.dw*0.5;
+  _p.set(d.cx+lx*d.ux+lz*d.vx,d.by+h.dh*0.5,d.cz+lx*d.uz+lz*d.vz);
+  _q.setFromEuler(_e.set(0,(d.yaw||0)+a,0));_s.set(h.dw,h.dh,h.dt||0.08);
+  _m.compose(_p,_q,_s);d.im.setMatrixAt(d.idx,_m);d.im.instanceMatrix.needsUpdate=true;
+}
+function build(list){blds=list||[];for(const d of doors){const c=d.c;if(c?.e)d.e=c.e;}}
+function toggleActive(){
+  if(!active)return false;
+  active.targetOpen=!active.targetOpen;
+  if(active.e)active.e.targetOpen=active.targetOpen;
+  setBtn('visible',active.targetOpen?'关门':'开门');
+  return true;
 }
 function tickDoors(p,dt){
-  if(!drIM||!blds.length)return;
-  let dirty=false;animN=0;openN=0;
-  for(let i=0;i<blds.length;i++){
-    const e=blds[i],dx=p.x-e.cx,dz=p.z-e.maxZ,d2=dx*dx+dz*dz;
-    if(d2>324&&e.t===0)continue;
-    animN++;
-    const near=Math.abs(p.y-e.by)<e.dh+1.5&&d2<(e.t>.5?19.36:10.24),nt=Math.max(0,Math.min(1,e.t+(near?dt:-dt)/.42));
-    if(nt!==e.t){e.t=nt;const u=-2*nt+2;e.op=nt<.5?4*nt*nt*nt:1-u*u*u/2;setD(i,e);dirty=true;}
-    if(e.op>.55)openN++;
+  if(!doors.length){setBtn('hidden');return;}
+  const inVeh=(typeof driving!=='undefined'&&!!driving)||(typeof _skyManager!=='undefined'&&_skyManager.mode==='flight');
+  let best=null,bestD2=active?14.44:10.24;animN=0;openN=0;
+  for(let i=0;i<doors.length;i++){
+    const d=doors[i],dh=d.hinge?.dh||d.e?.dh||2.3;
+    if(!inVeh&&Math.abs(p.y-d.by)<dh+1.5){
+      const d2=getDoorLocalDist2(p,d.c||{cx:d.cx,cz:d.cz,ux:d.ux,uz:d.uz,vx:d.vx,vz:d.vz,hx:d.hx,hz:d.hz,e:d.e||{wt:d.wt||0.24}});
+      if(d2<bestD2){bestD2=d2;best=d;}
+    }
+    const tgt=d.targetOpen?1:0;
+    if(d.t!==tgt){
+      animN++;const nt=Math.max(0,Math.min(1,d.t+(tgt?dt:-dt)/0.42));
+      if(nt!==d.t){d.t=nt;d.op=cubicEaseInOut(nt);applyDoorMatrix(d);}
+    }
+    if(d.op>0.55)openN++;
   }
-  if(dirty)drIM.instanceMatrix.needsUpdate=true;
+  active=best;
+  if(active&&!inVeh)setBtn('visible',active.targetOpen?'关门':'开门');
+  else setBtn('hidden');
 }
-return{build,tickDoors,update:p=>tickDoors(p,.033),batch:bOf,status:()=>({mode:'permanent_instanced_shared',instances:blds.length,drawCalls:grp?4:0,animNear:animN,doorsOpen:openN})};
+{const el=btn();if(el)el.onclick=()=>toggleActive();}
+return{build,registerDoors,bindModelDoor,toggleActive,tickDoors,update:p=>tickDoors(p,.033),getActive:()=>active,status:()=>({mode:'model_owned_manual_doors',instances:blds.length,managedDoors:doors.length,externalShellDrawCalls:0,animNear:animN,doorsOpen:openN,activeId:active?.backendId??null})};
 })();
 
 // [Changfeng 1:1 Sky Script-Zone Fusion] Official backend /api/script-zones (sky_changfeng_cloudsea)
@@ -12342,6 +12377,7 @@ window.addEventListener('keydown', (ev) => {
     if(code === 'KeyG' && typeof toggleFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFish'); toggleFishing(); return; }
     if(code === 'KeyH' && typeof window.__toggleHeroPicker === 'function'){ ev.preventDefault(); _flashBtn('btnHero'); window.__toggleHeroPicker(); return; }
     if(code === 'KeyX' && typeof fishState !== 'undefined' && fishState.active && typeof stopFishing === 'function'){ ev.preventDefault(); _flashBtn('btnFishLeave'); stopFishing(); return; }
+    if(code === 'KeyF' && !driving && window.__doorCtrl?.toggleActive?.()){ ev.preventDefault(); _flashBtn('btnDoor'); return; }
     const _gAct = { Space:'jump', Digit4:'jump', KeyL:'jump', Digit1:'attack', KeyJ:'attack', KeyX:'attack', KeyU:'punch', Digit3:'bow', KeyK:'bow', Digit5:'climb', KeyC:'climb', Digit6:'hit', Digit7:'lie', KeyZ:'lie', Digit8:'stand', Digit9:'block', KeyQ:'block', KeyF:'kick' }[code];
     if(_gAct && typeof heroDoAction === 'function'){
       if(code === 'Space') ev.preventDefault();
@@ -12664,7 +12700,7 @@ window.__skyMountPromise = _skyManager.loadAndMount({
     const pct = document.getElementById('csPreloadPct');
     const bar = document.getElementById('csPreloadBar');
     const setP = (v, label) => {
-      if(bar) bar.style.width = Math.min(100, Math.max(0, v)) + '%';
+      if(bar) bar.style.transform = 'scaleX(' + (Math.min(100, Math.max(0, v)) / 100) + ')';
       if(pct) pct.textContent = Math.round(v) + '%';
       if(txt && label) txt.textContent = label;
     };
@@ -14567,7 +14603,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
     st.elapsedMs = +(performance.now() - st.startedAt).toFixed(1);
     window.__charPreloadDone = true;
     const bar = document.getElementById('csPreloadBar'), pct = document.getElementById('csPreloadPct'), txt = document.getElementById('csPreloadText');
-    if(bar) bar.style.width = '100%';
+    if(bar) bar.style.transform = 'scaleX(1)';
     if(pct) pct.textContent = '100%';
     if(txt) txt.textContent = `后台预加载已完成（缓存命中 ${st.cacheHits} 项 · 进入即全场景就绪）`;
   }catch(_e){ st.phase = 'ready_partial'; st.pct = 100; st.ready = true; }
@@ -14576,8 +14612,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
 // ===== 绑定宠物只有pet_001一只：后端动态加载，后端换模型刷新自动跟，其余只是宠物库候选 =====
 (async()=>{
   try{
-    const r=await fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'});
-    const d=await r.json();
+    const d=window.__unifiedModelsCatalog?.living_models?window.__unifiedModelsCatalog:await(await fetch('https://api.game.jpedu.asia/api/models',{cache:'no-cache'})).json();
     const codes=['pet_001'];
     const offs=[[1.1,0.55],[1.7,-0.55],[2.3,0.7],[2.9,-0.7],[3.5,0.55]];
     window.__petFollow=[];
@@ -14694,17 +14729,20 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
   cv.style.cssText='position:fixed;top:64px;right:10px;width:132px;height:132px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:rgba(20,32,24,.72);z-index:60';
   cv.title='小地图，点开大地图弹窗（M键开关）';
   let pop=null,popTimer=0;
+  let popOpen=false,mmBig=null,mmPos=null;
+  const setPop=open=>{popOpen=open;if(pop){pop.style.visibility=open?'visible':'hidden';pop.style.pointerEvents=open?'auto':'none';}clearInterval(popTimer);if(open){drawBig();popTimer=setInterval(drawBig,250);}};
   cv.onclick=()=>{
-    if(pop){pop.remove();pop=null;clearInterval(popTimer);return;}
-    pop=document.createElement('div');
-    pop.style.cssText='position:fixed;inset:0;background:rgba(8,12,16,.72);z-index:90;display:flex;align-items:center;justify-content:center';
-    pop.innerHTML='<div style="background:#16201a;border:2px solid rgba(255,255,255,.65);border-radius:16px;padding:10px;max-width:96vw;max-height:94vh;box-sizing:border-box">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;color:#fff;font:bold 16px sans-serif;padding:2px 4px 8px"><span>大地图</span><button id="mmClose" style="width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;line-height:1">×</button></div>'
-      +'<canvas id="mmBig" width="720" height="720" style="display:block;width:min(92vw,72vh);height:min(92vw,72vh);border-radius:10px;background:#223528"></canvas>'
-      +'<div id="mmPos" style="color:#d7e6d2;font:13px sans-serif;padding:8px 4px 2px"></div></div>';
-    document.body.appendChild(pop);
-    pop.onclick=e=>{if(e.target===pop||e.target.id==='mmClose'){pop.remove();pop=null;clearInterval(popTimer);}};
-    drawBig(); popTimer=setInterval(drawBig,250);
+    if(!pop){
+      pop=document.createElement('div');
+      pop.style.cssText='position:fixed;inset:0;background:rgba(8,12,16,.72);z-index:90;display:flex;align-items:center;justify-content:center;visibility:hidden;pointer-events:none;contain:layout paint';
+      pop.innerHTML='<div style="background:#16201a;border:2px solid rgba(255,255,255,.65);border-radius:16px;padding:10px;max-width:96vw;max-height:94vh;box-sizing:border-box">'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;color:#fff;font:bold 16px sans-serif;padding:2px 4px 8px"><span>大地图</span><button id="mmClose" style="width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;line-height:1">×</button></div>'
+        +'<canvas id="mmBig" width="720" height="720" style="display:block;width:min(92vw,72vh);height:min(92vw,72vh);border-radius:10px;background:#223528"></canvas>'
+        +'<div id="mmPos" style="color:#d7e6d2;font:13px sans-serif;padding:8px 4px 2px"></div></div>';
+      document.body.appendChild(pop);mmBig=pop.querySelector('#mmBig');mmPos=pop.querySelector('#mmPos');
+      pop.onclick=e=>{if(e.target===pop||e.target.id==='mmClose')setPop(false);};
+    }
+    setPop(!popOpen);
   };
   addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!e.target.isContentEditable)cv.click();});
   document.body.appendChild(cv);
@@ -14725,8 +14763,8 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     ctx.restore();
   }
   function drawBig(){
-    if(!pop) return;
-    const bc=pop.querySelector('#mmBig'), b=bc.getContext('2d'), k=720/2100;
+    if(!popOpen||!mmBig) return;
+    const bc=mmBig, b=bc.getContext('2d'), k=720/2100;
     const X=x=>(x+1130)*k, Z=z=>(z+1520)*k;
     b.clearRect(0,0,720,720);
     for(const [t,cx,cz,w,d,col] of zones){ b.fillStyle=col; b.beginPath();
@@ -14740,7 +14778,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     b.fillStyle='#fff'; b.font='bold 20px sans-serif'; b.fillText('N',348,26);
     b.save(); b.translate(X(heroState.pos.x),Z(heroState.pos.z)); b.rotate(-heroState.heading+Math.PI/2);
     b.fillStyle='#ffd23f'; b.strokeStyle='#7a5b00'; b.beginPath(); b.moveTo(0,-14); b.lineTo(9,10); b.lineTo(-9,10); b.closePath(); b.fill(); b.stroke(); b.restore();
-    pop.querySelector('#mmPos').textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
+    if(mmPos) mmPos.textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
   }
   draw(); setInterval(()=>{if(window.__progressHidden)draw();},250);
 })();

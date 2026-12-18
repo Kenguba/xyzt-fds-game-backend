@@ -14,9 +14,8 @@ const PACK_B64 = "H4sIABtQJGsC/3ybB3QVZbu2Z8+enQ6KEkSa1BAkhFRCCaCgoKAYgVCkKCU0Q2
 let _cache = null;
 async function unpack(THREE) {
   if (_cache) return _cache;
-  const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);
-  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const b = new Uint8Array(await new Response(stream).arrayBuffer());
+  const _wb=(typeof window!=='undefined'&&window.__workerPool?.run)?await window.__workerPool.run('decodeShutoJsdPack',{b64:PACK_B64},[],0).then(r=>r?.buffer?new Uint8Array(r.buffer):null).catch(()=>null):null;
+  const b=_wb||await(async()=>{const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);return new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());})();
   const len = new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len)));
   let offset = 4 + len;
@@ -82,7 +81,7 @@ function lensBloom(THREE) {
   m.position.set(0, INDEX ? .759 : .737, INDEX ? 2.340 : 2.389); m.name = 'Rear lens scatter'; m.renderOrder = 25; return m;
 }
 export async function createVehicle(THREE, opts = {}) {
-  const cache = await unpack(THREE);
+  const cache = opts.preDecoded || await unpack(THREE);
   const root = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group(), chassis = new THREE.Group(), materials = {};
   root.name = model.name; inner.rotation.y = Math.PI; root.add(inner); inner.add(chassis); chassis.add(body); body.position.y = -.385;
   const { meshes, styles, wheels } = cache;

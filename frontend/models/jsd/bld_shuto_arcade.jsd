@@ -1,42 +1,62 @@
-// SHUTO Cyber Arcade Building (.jsd) — 16 x 14 x 18 m
+// SHUTO Cyber Arcade Building (.jsd) — 16 x 12 x 14 m (aligned with Schema v2)
+// 自带真实内部：南侧 2.6x2.6m 真门洞、1F 游艺大厅与内隔墙、internal_stairwell 梯井、独立铰链 door_leaf
+import { buildBuildingInteriorGroup } from '/shared/generators/building_space_template.js';
+
 export const model = {
   id: 'bld_shuto_arcade', code: 'bld_shuto_arcade',
   name: 'SHUTO 赛博游艺馆',
   category: 'scene',
-  version: '1.0.0',
-  space: { width_m: 16.6, depth_m: 16.2, height_m: 18, bbox_min: [-8.3, 0, -7], bbox_max: [8.3, 18, 9.2], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+  version: '2.0.0',
+  space: {
+    width_m: 16, depth_m: 12, height_m: 14,
+    bbox_min: [-8, 0, -6], bbox_max: [8, 14, 6],
+    up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center',
+    enterable: true, interior_mode: 'ground_floor', floors: 3, roof_y_m: 14,
+    collision_delta: { tol_m: 0.05, wall_thickness_m: 0.28, doorway_clearance_m: 2.6 },
+    openings: [{ kind: 'door', side: 'south', width_m: 2.6, height_m: 2.6, sill_y_m: 0 }],
+    stairs: [{ kind: 'internal_stairwell', from_floor: 1, to_floor: 2, width_m: 1.2 }],
+  }
 };
 
 export async function createSceneModel(THREE) {
   const root = new THREE.Group();
   root.name = 'bld_shuto_arcade';
 
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x222634, roughness: 0.58, metalness: 0.42 });
+  const built = buildBuildingInteriorGroup(THREE, {
+    model_code: model.code,
+    bbox_local: { min: model.space.bbox_min, max: model.space.bbox_max },
+    collision_delta: model.space.collision_delta,
+    floors: model.space.floors,
+    roof_y_m: model.space.roof_y_m,
+    interior_mode: model.space.interior_mode,
+    enterable: model.space.enterable,
+    openings: model.space.openings,
+    stairs: model.space.stairs,
+  }, { extColor: 0x222634, wallColor: 0xe6e8ee, floorColor: 0x3b404d, doorColor: 0x455a6e });
+  root.add(built.group);
+
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x343c52, roughness: 0.45, metalness: 0.55 });
-  const amberMat = new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0xff9900, emissiveIntensity: 1.4, roughness: 0.2 });
-  const cyanMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00d0ff, emissiveIntensity: 1.35, roughness: 0.2 });
+  const amberMat = new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0xff9900, emissiveIntensity: 1.2, roughness: 0.2 });
+  const cyanMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00d0ff, emissiveIntensity: 1.1, roughness: 0.2 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 15, 14), wallMat);
-  body.position.y = 7.5; body.castShadow = true; body.receiveShadow = true;
-  root.add(body);
-
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.8, 3.2), trimMat);
-  canopy.position.set(0, 4.4, 7.6);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.45, 2.0), trimMat);
+  canopy.position.set(0, 3.6, 6.9);
   root.add(canopy);
 
-  const marquee = new THREE.Mesh(new THREE.BoxGeometry(12.8, 2.2, 0.45), amberMat);
-  marquee.position.set(0, 12.2, 7.2);
+  const marquee = new THREE.Mesh(new THREE.BoxGeometry(12.0, 1.8, 0.36), amberMat);
+  marquee.position.set(0, 10.6, 6.18);
   root.add(marquee);
 
-  for (const sx of [-7.4, 7.4]) {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 14.2, 0.42), cyanMat);
-    pillar.position.set(sx, 7.4, 7.15);
+  for (const sx of [-7.2, 7.2]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 13.4, 0.36), cyanMat);
+    pillar.position.set(sx, 6.9, 6.12);
     root.add(pillar);
   }
 
-  const roofUnit = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.0, 5.6), trimMat);
-  roofUnit.position.set(-2.4, 16.5, -1.8);
+  const roofUnit = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.6, 4.6), trimMat);
+  roofUnit.position.set(-2.2, 13.2, -1.6);
   root.add(roofUnit);
 
-  return { root, update: () => {} };
+  return { root, doorLeaf: built.doorLeaf, setDoorOpen: built.setDoorOpen, update: () => {} };
 }
+export default createSceneModel;
