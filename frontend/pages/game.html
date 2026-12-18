@@ -4082,8 +4082,18 @@ function updateCharacters(dt, stepMode = false){
     if(heroAct.hitCheckLeft <= 0) knockNearestNpc();
   }
   for(const k in heroAct.cdLeft) heroAct.cdLeft[k] = Math.max(0, heroAct.cdLeft[k] - dt);
-  const locked = heroAct.lying || heroAct.busyLeft > 0 || !!driving || !!heroAct.climb || heroHealth.dead;
+  const locked = heroAct.lying || heroAct.busyLeft > 0 || !!driving || !!heroAct.climb || !!heroAct.roll || heroHealth.dead;
   const targetSpeed = locked || mag < 0.12 ? 0 : (running ? 9.6 : 4.5) * Math.max(mag, 0.45);
+  if(heroAct.roll){ const R = heroAct.roll, rsp = Math.hypot(R.vx, R.vz);
+    heroState.pos.x += R.vx * dt; heroState.pos.z += R.vz * dt;
+    heroState.pos.y = Math.max(0, heroState.pos.y - 9.8 * dt * dt * 8 - dt * 2.2);
+    resolveCollision(heroState.pos);
+    const fr = Math.max(0, rsp - (5.5 + rsp * 0.55) * dt) / (rsp || 1); // 地面摩擦+滚动阻力
+    R.vx *= fr; R.vz *= fr; R.ang += (rsp / 0.42) * dt;
+    heroState.speed = rsp;
+    if(hero) hero.holder.rotation.x = -R.ang;
+    if(rsp < 1.1 && heroState.pos.y <= 0.01){ heroAct.roll = null; if(hero){ hero.holder.rotation.x = 0; hero.play('Idle', 0.18); } heroState.speed = 0; }
+  }
   if(heroAct.jump) heroState.speed = Math.hypot(heroAct.jump.vx, heroAct.jump.vz);
   else heroState.speed += (targetSpeed - heroState.speed) * (1 - Math.exp(-dt*8));
   const _prevX = heroState.pos.x, _prevZ = heroState.pos.z; // 本帧位移方向供楼梯预采样
@@ -5765,13 +5775,18 @@ function exitVehicle(){
   if(!driving) return false;
   const v = driving;
   driving = null; _setVehDetail(v, false); window.__forceShadowRefresh = true;
-  v.state = 'parked'; v.speed = 0; _saveTrafficState(v);
+  const exitSpd = v.speed || 0;
+  if(Math.abs(exitSpd) > 3){ v.state = 'coasting'; } // 高速跳车:车惯性滑行减速停下
+  else { v.state = 'parked'; v.speed = 0; _saveTrafficState(v); }
   const sideDist = v.kind==='car' ? 1.9 : 1.0;
   heroState.pos.set(v.pos.x - Math.cos(v.heading)*sideDist, 0,
                     v.pos.z + Math.sin(v.heading)*sideDist);
   resolveCollision(heroState.pos);
   heroState.heading = v.heading;
   heroState.speed = 0;
+  if(Math.abs(exitSpd) > 3){ const fx=Math.sin(v.heading),fz=Math.cos(v.heading);
+    heroAct.roll = { vx:(fx*exitSpd+fz*(v.latVel||0))*0.85, vz:(fz*exitSpd-fx*(v.latVel||0))*0.85, ang:0 };
+    heroState.pos.y = 0.9; } // 跳车带初速,落地向前滚动
   if(hero){ hero.holder.visible = true; hero.holder.position.copy(heroState.pos);
     hero.holder.rotation.set(0, heroState.heading, 0); }
   camDist = 7; snapCamera = true;
@@ -6100,6 +6115,17 @@ function updateTraffic(dt){
       v.s += v.speed * dt; placeVehicle(v, dt); syncRider(v, dt);
       if(d2Hero <= 2500) knockPedestrianByVehicle(v);
       if(!driving && hero && v.speed > 0.4 && window.__realPhysics && d2Hero < 36) window.__realPhysics.resolveVehicleHitHero(v);
+    } else if(v.state === 'coasting'){
+      const dec = 2.4 + 0.035 * v.speed * Math.abs(v.speed); // 滚动阻力+风阻
+      v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), dec * dt);
+      v.latVel = (v.latVel || 0) * Math.exp(-3.2 * dt);
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      v.pos.x += (fx * v.speed + fz * v.latVel) * dt;
+      v.pos.z += (fz * v.speed - fx * v.latVel) * dt;
+      resolveCollision(v.pos, v.radius);
+      v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
+      knockPedestrianByVehicle(v);
+      if(Math.abs(v.speed) < 0.3){ v.speed = 0; v.state = 'parked'; _saveTrafficState(v); }
     } else if(v.state === 'parked'){
       if(v.recoilVx || v.recoilVz){
         v.pos.x += (v.recoilVx||0) * dt; v.pos.z += (v.recoilVz||0) * dt;
