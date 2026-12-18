@@ -2286,6 +2286,7 @@ function _buildVegChunk64(cx, cz){
   return rec;
 }
 function initSeedVegetationSystem(){
+  return; // 生草系统搁置(2026-12-18):马路上也生草+疑似拖帧,先停用待重做道路挖孔与性能
   if(_seedVegState) return;
   const mkCrossGeo = (w, h) => {
     const g1 = new THREE.PlaneGeometry(w, h), g2 = new THREE.PlaneGeometry(w, h);
@@ -13632,7 +13633,7 @@ window.__grassMacroZone = (function(){
     scene.add(placementGroup);
   }
 
-  async function sync(){
+  async function sync(){ return; // 生草搁置
     try {
       if(!jsdMod) jsdMod = await import('/models/jsd/grass_macro_north.jsd');
       let terrainList = [], placements = [];
