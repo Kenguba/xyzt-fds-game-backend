@@ -1,10 +1,10 @@
 // SHUTO Cyber Arcade Building (.jsd) — 16 x 14 x 18 m
 export const model = {
-  id: 'bld_shuto_arcade',
+  id: 'bld_shuto_arcade', code: 'bld_shuto_arcade',
   name: 'SHUTO 赛博游艺馆',
   category: 'scene',
   version: '1.0.0',
-  space: { width_m: 16, depth_m: 14, height_m: 18, up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+  space: { width_m: 16.6, depth_m: 16.2, height_m: 18, bbox_min: [-8.3, 0, -7], bbox_max: [8.3, 18, 9.2], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
 };
 
 export async function createSceneModel(THREE) {

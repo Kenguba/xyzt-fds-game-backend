@@ -55,6 +55,15 @@ S StageFromHp(int hp, int hpMax) {
     if (pct <= 70.0) return "cracked";
     return "intact";
 }
+S PhysJson(PGresult* r, int i, int c, bool h = true) {
+    auto V = [&](int k) { return PQgetisnull(r, i, c + k) ? S("") : S(PQgetvalue(r, i, c + k)); };
+    S px = V(4); if (px.empty()) px = "{}";
+    return S(",\"is_static\":") + (V(0)=="t"?"true":"false") + ",\"mass_kg\":" + (PQgetisnull(r,i,c+1)?S("null"):V(1)) +
+           ",\"restitution\":" + (V(2).empty()?".2":V(2)) + ",\"friction\":" + (V(3).empty()?".7":V(3)) +
+           ",\"collision_proxy\":" + px + ",\"launch_threshold_mps\":" + (V(5).empty()?"4":V(5)) +
+           ",\"cog_y_m\":" + (V(6).empty()?".85":V(6)) + (h ? (",\"content_hash\":\"" + Esc(V(7)) + "\"") : "");
+}
+constexpr const char* kP = ",is_static,mass_kg,restitution,friction,collision_proxy::text,launch_threshold_mps,cog_y_m,trim(content_hash)";
 }  // namespace
 
 void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
@@ -70,7 +79,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         S out = "{";
         bool firstSection = true;
         auto addLiving = [&]() {
-            PGresult* res = s->Query(
+            PGresult* res = s->Query((S(
                 "SELECT model_code,sub_type,name,height_m,weight_kg,body_type,hp_max,life_state,"
                 "move_speed,run_speed,fly_speed,jump_speed,attack,defense,base_level,exp_reward,"
                 "role_behavior::text,resource_manifest::text,generator_code,draw_spec::text,"
@@ -82,8 +91,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                 "'mount_type',m.mount_type,'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'prop_code',a.prop_code,'weapon_prop',CASE WHEN m.weapon_override<>'' THEN m.weapon_override ELSE a.weapon_prop END,'weapon_bone',a.weapon_bone,'version',a.version) "
                 "ORDER BY m.state, m.priority DESC, a.anim_code) "
                 "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
-                "WHERE m.model_code=living_models.model_code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text "
-                "FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
+                "WHERE m.model_code=living_models.model_code AND m.enabled=TRUE AND a.enabled=TRUE), '[]'::jsonb)::text") + kP +
+                " FROM living_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000").c_str(), {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"living_models\":[";
@@ -105,18 +114,18 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                            "\",\"change_params\":" + G(22) +
                            ",\"model_format\":\"" + Esc(G(23)) + "\",\"jsd_path\":\"" + Esc(G(24)) +
                            "\",\"builder_id\":\"" + Esc(G(25)) + "\",\"spatial_spec\":" + G(26) +
-                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\",\"pricing_tier\":\"" + Esc(G(29)) + "\",\"price\":" + G(30) + ",\"animation_mounts\":" + G(31) + "}";
+                           ",\"bbox_spec\":" + G(27) + ",\"model_version\":\"" + Esc(G(28)) + "\",\"pricing_tier\":\"" + Esc(G(29)) + "\",\"price\":" + G(30) + ",\"animation_mounts\":" + G(31) + PhysJson(res, i, 32) + "}";
                 }
                 PQclear(res);
             }
             out += "]";
         };
         auto addBuilding = [&]() {
-            PGresult* res = s->Query(
+            PGresult* res = s->Query((S(
                 "SELECT model_code,name,array_to_json(categories)::text,hp_max,collapse_stages::text,"
                 "resource_manifest::text,generator_code,draw_spec::text,time_seed,change_formula,change_params::text,"
-                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
-                "FROM building_models WHERE enabled=TRUE ORDER BY model_code LIMIT 1000", {});
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version") + kP +
+                " FROM building_models WHERE enabled=TRUE ORDER BY model_code LIMIT 1000").c_str(), {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"building_models\":[";
@@ -132,18 +141,18 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                            "\",\"change_params\":" + G(10) +
                            ",\"model_format\":\"" + Esc(G(11)) + "\",\"jsd_path\":\"" + Esc(G(12)) +
                            "\",\"builder_id\":\"" + Esc(G(13)) + "\",\"spatial_spec\":" + G(14) +
-                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"}";
+                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"" + PhysJson(res, i, 17) + "}";
                 }
                 PQclear(res);
             }
             out += "]";
         };
         auto addVehObj = [&]() {
-            PGresult* res = s->Query(
+            PGresult* res = s->Query((S(
                 "SELECT model_code,sub_type,name,durability_max,wear_rate,resource_manifest::text,"
                 "generator_code,draw_spec::text,time_seed,change_formula,change_params::text,"
-                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version "
-                "FROM vehicle_object_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000", {});
+                "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version") + kP +
+                " FROM vehicle_object_models WHERE enabled=TRUE ORDER BY sub_type, model_code LIMIT 1000").c_str(), {});
             if (!firstSection) out += ",";
             firstSection = false;
             out += "\"vehicle_object_models\":[";
@@ -159,7 +168,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                            "\",\"change_params\":" + G(10) +
                            ",\"model_format\":\"" + Esc(G(11)) + "\",\"jsd_path\":\"" + Esc(G(12)) +
                            "\",\"builder_id\":\"" + Esc(G(13)) + "\",\"spatial_spec\":" + G(14) +
-                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"}";
+                           ",\"bbox_spec\":" + G(15) + ",\"model_version\":\"" + Esc(G(16)) + "\"" + PhysJson(res, i, 17) + "}";
                 }
                 PQclear(res);
             }
@@ -171,6 +180,24 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         out += "}";
         HttpReplyEx(fd, 200, kJ, out, "Cache-Control: public, max-age=30\r\n");
     }, rp);
+
+    http.Route("GET","/api/models/manifest",false,[&db](int fd,const Request& r){
+        if(!db.Connected())return Err(fd,503,"db_down"); auto*s=db.Router().Route(DbRole::Meta); if(!s)return Err(fd,503,"db_down");
+        S items="["; uint64_t eh=14695981039346656037ULL; int cnt=0;
+        { std::lock_guard<std::mutex> g(s->Mutex());
+          for(const char*t:{"living_models","building_models","vehicle_object_models"}){
+            if(PGresult*res=s->Query((S("SELECT model_code,model_version,trim(content_hash),updated_at::text,model_format,COALESCE(NULLIF(jsd_path,''),resource_manifest->>'glb','')")+kP+" FROM "+t+" WHERE enabled=TRUE ORDER BY model_code LIMIT 1000").c_str(),{})){
+              for(int i=0;i<PQntuples(res);++i){ if(cnt++)items+=","; auto G=[&](int c){return S(PQgetvalue(res,i,c));};
+                for(unsigned char ch:G(0)+G(1)+G(2)){eh^=ch;eh*=1099511628211ULL;}
+                items+=S("{\"table\":\"")+t+"\",\"model_code\":\""+Esc(G(0))+"\",\"model_version\":\""+Esc(G(1))+"\",\"content_hash\":\""+Esc(G(2))+"\",\"updated_at\":\""+Esc(G(3))+"\",\"model_format\":\""+Esc(G(4))+"\",\"url\":\""+Esc(G(5))+"\",\"physics\":{"+PhysJson(res,i,6,false).substr(1)+"}}";
+              } PQclear(res);
+            }
+          }
+        }
+        char eb[24]; std::snprintf(eb,sizeof(eb),"\"r25-%016llx\"",(unsigned long long)eh);
+        if(r.Header("if-none-match")==eb)return HttpReplyEx(fd,304,kJ,"",S("ETag: ")+eb+"\r\n");
+        HttpReplyEx(fd,200,kJ,"{\"manifest_version\":\"r25\",\"count\":"+std::to_string(cnt)+",\"items\":"+items+"]}",S("ETag: ")+eb+"\r\nCache-Control: public, max-age=30\r\n");
+    },rp);
 
     // 2. POST /api/models/generate — 后端生成器按 event_key 幂等生成模型实例
     http.Route("POST", "/api/models/generate", false, [&db](int fd, const Request& r) {
@@ -526,11 +553,9 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         { S ms = QStr(r.query, "map_id"); if (!ms.empty()) FJ::StrictInt64(ms, mapId); }
 
         struct VehDef {
-            S code, name, glb, kind;
+            S code, name, glb, kind, phys;
             double targetH = 1.5, maxSpeed = 22.0, cruiseMin = 7.5, cruiseMax = 10.3, laneOffset = 1.8, radius = 1.55;
-            int seats = 4;
-            bool requiresRider = false;
-            S bboxJson = "{}";
+            int seats = 4; bool requiresRider = false; S bboxJson = "{}";
         };
         std::vector<VehDef> defs;
         std::unordered_map<S, size_t> defIdx;
@@ -547,7 +572,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
 
         {
             std::lock_guard<std::mutex> g(s->Mutex());
-            if (PGresult* vr = s->Query(
+            if (PGresult* vr = s->Query((S(
                 "SELECT model_code, name, COALESCE(NULLIF(resource_manifest->>'glb',''), resource_manifest->>'jsd', ''), "
                 "COALESCE(draw_spec->>'kind','car'), COALESCE((draw_spec->>'target_h')::double precision, 1.5), "
                 "COALESCE((draw_spec->>'max_speed')::double precision, 22), "
@@ -557,8 +582,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                 "COALESCE((draw_spec->>'radius')::double precision, 1.55), "
                 "COALESCE((draw_spec->>'seats')::int, 4), "
                 "COALESCE((draw_spec->>'requires_rider')::boolean, false), "
-                "COALESCE(bbox_spec::text, '{}') "
-                "FROM vehicle_object_models WHERE sub_type='vehicle' AND enabled=TRUE ORDER BY time_seed ASC, model_code ASC LIMIT 64", {})) {
+                "COALESCE(bbox_spec::text, '{}')") + kP +
+                " FROM vehicle_object_models WHERE sub_type='vehicle' AND enabled=TRUE ORDER BY time_seed ASC, model_code ASC LIMIT 64").c_str(), {})) {
                 for (int i = 0; i < PQntuples(vr); ++i) {
                     VehDef d;
                     d.code = PQgetvalue(vr, i, 0);
@@ -574,6 +599,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                     d.seats = std::atoi(PQgetvalue(vr, i, 10));
                     d.requiresRider = (S(PQgetvalue(vr, i, 11)) == "t");
                     d.bboxJson = PQgetvalue(vr, i, 12);
+                    d.phys = PhysJson(vr, i, 13);
                     if (!d.glb.empty()) {
                         defIdx[d.code] = defs.size();
                         defs.push_back(std::move(d));
@@ -679,8 +705,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                    "\",\"url\":\"" + Esc(d.glb) + "\",\"kind\":\"" + Esc(d.kind) +
                    "\",\"target_h\":" + Num(d.targetH) + ",\"seats\":" + std::to_string(d.seats) +
                    ",\"max_speed\":" + Num(d.maxSpeed) + ",\"lane_offset\":" + Num(d.laneOffset) +
-                   ",\"radius\":" + Num(d.radius) + ",\"requires_rider\":" + (d.requiresRider ? "true" : "false") +
-                   ",\"bbox\":" + d.bboxJson + "}";
+                   ",\"radius\":" + Num(d.radius) + d.phys +
+                   ",\"requires_rider\":" + (d.requiresRider ? "true" : "false") + ",\"bbox\":" + d.bboxJson + "}";
         }
         out += "],\"instances\":[";
 

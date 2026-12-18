@@ -596,7 +596,7 @@ CREATE TABLE IF NOT EXISTS living_models (
   builder_id TEXT NOT NULL DEFAULT '',
   spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
   bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
-  model_version TEXT NOT NULL DEFAULT '1.0.0',
+  model_version TEXT NOT NULL DEFAULT '1.0.0', is_static BOOLEAN NOT NULL DEFAULT FALSE, mass_kg REAL, restitution REAL NOT NULL DEFAULT 0.10, friction REAL NOT NULL DEFAULT 0.65, collision_proxy JSONB NOT NULL DEFAULT '{}'::jsonb, launch_threshold_mps REAL NOT NULL DEFAULT 4.0, cog_y_m REAL NOT NULL DEFAULT 0.90, content_hash CHAR(64) NOT NULL DEFAULT '',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -619,7 +619,7 @@ CREATE TABLE IF NOT EXISTS building_models (
   builder_id TEXT NOT NULL DEFAULT '',
   spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
   bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
-  model_version TEXT NOT NULL DEFAULT '1.0.0',
+  model_version TEXT NOT NULL DEFAULT '1.0.0', is_static BOOLEAN NOT NULL DEFAULT TRUE, mass_kg REAL, restitution REAL NOT NULL DEFAULT 0.10, friction REAL NOT NULL DEFAULT 0.80, collision_proxy JSONB NOT NULL DEFAULT '{}'::jsonb, launch_threshold_mps REAL NOT NULL DEFAULT 0.0, cog_y_m REAL NOT NULL DEFAULT 0.0, content_hash CHAR(64) NOT NULL DEFAULT '',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -641,7 +641,7 @@ CREATE TABLE IF NOT EXISTS vehicle_object_models (
   builder_id TEXT NOT NULL DEFAULT '',
   spatial_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
   bbox_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
-  model_version TEXT NOT NULL DEFAULT '1.0.0',
+  model_version TEXT NOT NULL DEFAULT '1.0.0', is_static BOOLEAN NOT NULL DEFAULT FALSE, mass_kg REAL, restitution REAL NOT NULL DEFAULT 0.30, friction REAL NOT NULL DEFAULT 0.75, collision_proxy JSONB NOT NULL DEFAULT '{}'::jsonb, launch_threshold_mps REAL NOT NULL DEFAULT 4.0, cog_y_m REAL NOT NULL DEFAULT 0.55, content_hash CHAR(64) NOT NULL DEFAULT '',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

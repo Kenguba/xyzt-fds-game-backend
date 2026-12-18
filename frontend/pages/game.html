@@ -340,10 +340,16 @@ globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
-import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS } from '/shared/world-core.js';
+import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS, LAYER_STATIC_BLD, LAYER_VEHICLE, LAYER_HERO, LAYER_NPC, LAYER_ZOMBIE, LAYER_JSD_PROXY, WorldSpatialHashGrid, sweptCircleVsBoxTOI, resolveImpulse2D, verifyAndRegisterJsdProxy, applyDitherLodMaterial } from '/shared/world-core.js';
 import { createShutoVehicleCluster } from '/shared/shuto-vehicle-audio.js';
 import { createInfiniteWorldChunks } from '/shared/infinite-world-chunks.js';
+import { createAssetCacheLayer } from '/shared/asset-cache-layer.js';
 const _sharedPool = new SharedResourcePool();
+const _worldGrid = new WorldSpatialHashGrid(4), _qBuf = [];
+const _assetLayer = createAssetCacheLayer({ idbCapMB: 200, memCapMB: 128 });
+window.__worldGrid = _worldGrid; window.__spatialCollisionStats = () => _worldGrid.stats();
+window.__assetLayer = _assetLayer;
+window.__physicsParamTable = { human:{mass:70,e:.1,f:.65,launch:4}, zombie:{mass:75,e:.1,f:.65,launch:4}, bike:{mass:120,e:.25,f:.72,launch:4}, moped:{mass:200,e:.25,f:.74,launch:4}, sports:{mass:1400,e:.3,f:.78,launch:4}, sedan:{mass:1500,e:.3,f:.75,launch:4}, truck:{mass:6000,e:.22,f:.72,launch:4}, bus:{mass:6000,e:.22,f:.72,launch:4}, static:{mass:Infinity,e:.1,f:.8,launch:0} };
 window.__sharedPool = _sharedPool;
 window.__sharedPoolStats = () => _sharedPool.stats();
 
@@ -838,69 +844,13 @@ window.__sharedPool = (function(){
   return { unitBox, unitPlane, getStdMat, stats: () => ({ materials: matMap.size, hits, misses }) };
 })();
 
-// R39: 前端真实二级资源缓存（内存 LRU + CacheStorage 跨刷新持久化，全量接入 GLB/FBX 模型）
-window.__assetCache = (function(){
-  const CACHE_NAME = 'fdsgame-static-r39';
-  const mem = new Map();
-  const MAX_MEM = 160;
-  let csHits = 0, memHits = 0, misses = 0, csWrites = 0, bytesCached = 0;
-  const canUseCS = typeof caches !== 'undefined' && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-  function _putMem(k, b){
-    if(mem.has(k)) mem.delete(k);
-    mem.set(k, b);
-    if(mem.size > MAX_MEM){ const fk = mem.keys().next().value; mem.delete(fk); }
-  }
-  async function getOrFetch(url, loaderFn){
-    const absUrl = (typeof location !== 'undefined' && !/^https?:\/\//i.test(url))
-      ? new URL(url, location.href).href : url;
-    if(mem.has(absUrl)){ memHits++; const b = mem.get(absUrl); _putMem(absUrl, b); return b; }
-    if(canUseCS){
-      try{
-        const c = await caches.open(CACHE_NAME);
-        const m = await c.match(absUrl);
-        if(m){
-          const buf = await m.arrayBuffer();
-          csHits++;
-          bytesCached += buf.byteLength;
-          _putMem(absUrl, buf);
-          return buf;
-        }
-      }catch(_){}
-    }
-    misses++;
-    const res = loaderFn ? await loaderFn(url) : await (async () => {
-      const resp = await fetch(absUrl, { cache: 'default' });
-      if(!resp.ok) throw new Error('HTTP ' + resp.status);
-      return resp.arrayBuffer();
-    })();
-    if(res && res.byteLength){
-      bytesCached += res.byteLength;
-      _putMem(absUrl, res);
-      if(canUseCS && res instanceof ArrayBuffer){
-        try{
-          const c = await caches.open(CACHE_NAME);
-          await c.put(absUrl, new Response(res.slice(0), {
-            status: 200,
-            headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable' }
-          }));
-          csWrites++;
-        }catch(_){}
-      }
-    }
-    return res;
-  }
-  return {
-    cacheName: CACHE_NAME, canUseCS, getOrFetch, getOrFetchArrayBuffer: getOrFetch,
-    stats: () => {
-      const totalHits = csHits + memHits, total = totalHits + misses;
-      return {
-        cacheName: CACHE_NAME, canUseCS, memEntries: mem.size,
-        csHits, memHits, totalHits, misses, csWrites, bytesCached,
-        hitRate: total ? +(totalHits / total * 100).toFixed(1) : 0
-      };
-    }
-  };
-})();
+// R25: 委托至共享四层缓存底座 (_assetLayer: L1 LRU + L2 IDB + L3 CacheStorage + L4 清单哈希)
+window.__assetCache = {
+  cacheName: 'fdsgame-static-v1',
+  getOrFetch: (url, fn) => _assetLayer.getOrFetchStatic(url, fn),
+  getOrFetchArrayBuffer: (url, fn) => _assetLayer.getOrFetchStatic(url, fn),
+  stats: () => _assetLayer.stats()
+};
 
 // R38: 全量数据处理 Worker 池（核数封顶留 >=2 核给主线程 + 64m 区块分工 + Transferable 零拷贝 + P0/P1/P2 优先级 + 忙时暂停 + <=2ms 小片回传组装）
 window.__mainThreadGuard = (function(){
@@ -1173,6 +1123,12 @@ window.__workerPool = (function(){
         }
         const bounds = new Float32Array([cx, cy, cz, Math.sqrt(maxR2), n]);
         self.postMessage({ id, task, bounds: bounds.buffer, workerMs: performance.now() - t0 }, [bounds.buffer]);
+      } else if(task === 'decodeShutoJsdPack'){
+        const bin = Uint8Array.from(atob(payload.b64), c => c.charCodeAt(0));
+        const buf = typeof DecompressionStream !== 'undefined'
+          ? await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+          : bin.buffer;
+        self.postMessage({ id, task, buffer: buf, byteLength: buf.byteLength, workerMs: performance.now() - t0 }, [buf]);
       } else if(task === 'preloadParseAsset'){
         const res = await fetch(payload.url);
         if(!res.ok) throw new Error('HTTP ' + res.status);
@@ -2228,7 +2184,7 @@ function buildTreeDetails(){
 }
 // R36: 看得见的草不许删 — 废除 45m 一刀切删除，改 64m 静态缓存分块零卸载 + 远近密度尺寸渐变 + 雾外滞后隐藏(>260m/<235m)
 const VEG_CFG = Object.freeze({
-  CHUNK_SIZE_M: 64, HYST_HIDE_M: 260, HYST_SHOW_M: 235, VISIBLE_NO_DELETE: true,
+  CHUNK_SIZE_M: 64, HYST_HIDE_M: 160, HYST_SHOW_M: 140, VISIBLE_NO_DELETE: true,
   MOB_DENSITY_MUL: 0.55, MAX_GRASS_PER_CHUNK: 260, MAX_SHRUB_PER_CHUNK: 24, MAX_VINE_PER_CHUNK: 16,
   ATLAS_SLOTS: ['ground_flora_atlas', 'tree_canopy_atlas', 'shrub_vine_atlas'],
   STARTER_24: [
@@ -2322,7 +2278,7 @@ function _buildVegChunk64(cx, cz){
   if(_vegChunks64.size >= 16){
     const oldestKey = _vegChunks64.keys().next().value;
     const old = _vegChunks64.get(oldestKey);
-    if(old){ old.group?.traverse(o=>{if(o.isMesh||o.isInstancedMesh){o.geometry?.dispose?.();}}); scene.remove(old.group); }
+    if(old){ old.group?.traverse(o=>{if(o.isInstancedMesh)o.dispose();}); scene.remove(old.group); }
     _vegChunks64.delete(oldestKey);
   }
   const rec = { key, cx, cz, centerX: x0 + CS*0.5, centerZ: z0 + CS*0.5, group, grassIM, shrubIM, grassCount: gList.length, shrubCount: sList.length, visible: true };
@@ -3391,6 +3347,7 @@ async function loadCharacters(){
       const txt = await (await fetch('/models/jsd/char_cyber_heroine.jsd')).text();
       const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
       const built = await mod.createCharacter(THREE);
+      verifyAndRegisterJsdProxy(THREE, built.root, mod.model, _worldGrid, { isStatic:false, kindHint:'character' });
       const holder = new THREE.Group(); holder.rotation.order = 'YXZ'; holder.visible = false;
       holder.add(built.root); holder.userData.hipsY = 0.92; scene.add(holder);
       const mixer = new THREE.AnimationMixer(holder); mixer._holder = holder;
@@ -3413,37 +3370,27 @@ async function loadCharacters(){
     { code:'sky_flyer', name:'长风机甲', base_hp:120, move_speed:3.8, run_speed:7.2, fly_speed:52, jump_speed:7.2, height_m:2.45 },
     { code:'char_cyber_heroine', name:'赛博女主·星霓', base_hp:110, move_speed:4.6, run_speed:7.4, fly_speed:42, jump_speed:6.8, height_m:1.70 }
   ];
-  // 版本化本地资源缓存（IndexedDB + localStorage 兜底，含版本哈希校验与损坏自动失效重拉）
-  const ASSET_CACHE_VER = 'fds_r5_20261217';
-  const _cacheStats = { hits: 0, misses: 0, invalidations: 0, ver: ASSET_CACHE_VER };
+  const ASSET_CACHE_VER = 'fds_r25_idb';
   window.__fdsAssetCache = {
     version: ASSET_CACHE_VER,
-    stats: () => ({ ..._cacheStats }),
-    async get(key, expectedVer = ASSET_CACHE_VER){
-      const lsKey = 'fds_ac_' + key;
-      try{
-        const raw = localStorage.getItem(lsKey);
-        if(raw){
-          const parsed = JSON.parse(raw);
-          if(parsed && parsed.ver === expectedVer && parsed.data !== undefined){
-            _cacheStats.hits++;
-            return { hit: true, data: parsed.data, ver: parsed.ver };
-          }
-          localStorage.removeItem(lsKey);
-          _cacheStats.invalidations++;
-        }
-      }catch(_e){ try{ localStorage.removeItem(lsKey); }catch{} _cacheStats.invalidations++; }
-      _cacheStats.misses++;
-      return { hit: false, data: null };
-    },
-    async set(key, data, ver = ASSET_CACHE_VER){
-      try{ localStorage.setItem('fds_ac_' + key, JSON.stringify({ ver, ts: Date.now(), data })); return true; }
-      catch(_e){ return false; }
-    },
-    async invalidate(key){
-      try{ localStorage.removeItem('fds_ac_' + key); _cacheStats.invalidations++; }catch(_e){}
-    }
+    stats: () => _assetLayer.stats(),
+    async get(key){ const r = await _assetLayer.getIDB('meta_' + key); return r ? { hit:true, data:r.payload, ver:r.version } : { hit:false, data:null }; },
+    async set(key, data, ver = ASSET_CACHE_VER){ return (await _assetLayer.commitAtomic({ code:'meta_' + key, version:ver, hash:'', payload:data })).ok; },
+    async invalidate(){ }
   };
+  _assetLayer.reconcileManifest((typeof resolveApiBase === 'function') ? resolveApiBase() : '').then(r => {
+    window.__manifestSync = r;
+    const t = window.__physicsParamTable;
+    for (const k of ['sedan','sports','truck','bus','moped','bike']) {
+      const p = _assetLayer.getPhysics(k === 'sports' ? 'veh_shuto_kai_gt' : k === 'sedan' ? 'veh_shuto_sedan' : '');
+      if (p && p.mass_kg) { t[k] = { mass:p.mass_kg, e:p.restitution, f:p.friction, launch:p.launch_threshold_mps }; }
+    }
+    if (window.__vehicleParams) {
+      for (const k of ['sedan','sports','truck','bus','bike']) {
+        if (t[k] && window.__vehicleParams[k]) { window.__vehicleParams[k].massKg = t[k].mass; }
+      }
+    }
+  });
 
   let _heroRoster = [];
   window.__charModels = [];
@@ -3861,26 +3808,41 @@ const keys = new Set();
 addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-// v5嫁接：碰撞空间网格粗筛（16m格，查询只扫邻格；盒数变化自动重建）
-let _colGrid=null,_colGridN=-1; const _colSeen=new Set(); const _colOut=[]; // 预分配复用，调用方勿保留引用
+let _colGridN = -1; const _colOut = [];
 window.__invalidateColliderGrid = () => { _colGridN = -1; };
 const _colQueryObj = { total:0, near:0 };
 const HERO_CAPSULE = Object.freeze({ radius: 0.34, height: 1.65 });
 const MECHA_CAPSULE = Object.freeze({ radius: 0.82, height: 2.45, spanFolded: 1.64, spanOpen: 2.96 });
 function getHeroCapsule(){ return window.__heroKind === 'sky_flyer' ? MECHA_CAPSULE : HERO_CAPSULE; }
 window.__getHeroCapsule = getHeroCapsule;
-function _nearColliders(pos,radius){
-  if(_colGridN!==colliders.length){ _colGrid=new Map(); _colGridN=colliders.length;
-    for(const c of colliders){ const x0=Math.floor(c.minX/16),x1=Math.floor(c.maxX/16),z0=Math.floor(c.minZ/16),z1=Math.floor(c.maxZ/16);
-      for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){ const k=((gx+2048)<<12)|(gz+2048);
-        let arr=_colGrid.get(k); if(!arr){ arr=[]; _colGrid.set(k,arr); } arr.push(c); } } }
-  _colSeen.clear(); const out=_colOut; out.length=0;
-  const x0=Math.floor((pos.x-radius-1)/16),x1=Math.floor((pos.x+radius+1)/16);
-  const z0=Math.floor((pos.z-radius-1)/16),z1=Math.floor((pos.z+radius+1)/16);
-  for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){ const cell=_colGrid.get(((gx+2048)<<12)|(gz+2048)); if(!cell)continue;
-    for(const c of cell) if(!_colSeen.has(c)){ _colSeen.add(c); out.push(c); } }
-  _colQueryObj.total=colliders.length; _colQueryObj.near=out.length; window.__colQuery=_colQueryObj;
-  return out;
+function _syncSpatialDynamic(hx, hz){
+  if(_colGridN !== colliders.length){ _worldGrid.rebuildStatic(colliders); _colGridN = colliders.length; }
+  const IN_RING = 96;
+  if(typeof traffic !== 'undefined') for(let i = 0; i < traffic.length; i++){
+    const v = traffic[i]; if(!v || !v.pos) continue; v._sgId = 'v_' + i;
+    if(Math.abs(v.pos.x - hx) <= IN_RING && Math.abs(v.pos.z - hz) <= IN_RING) _worldGrid.upsertDynamic(v._sgId, v, v.pos.x, v.pos.z, Math.max(v.radius||1.6,(v.len||4.6)*.5), LAYER_VEHICLE);
+    else _worldGrid.removeDynamic(v._sgId);
+  }
+  if(Array.isArray(npcs)) for(let i = 0; i < npcs.length; i++){
+    const n = npcs[i]; if(!n || !n.holder) continue; n._sgId = 'n_' + i;
+    const nx = n.simX !== undefined ? n.simX : n.holder.position.x, nz = n.simZ !== undefined ? n.simZ : n.holder.position.z;
+    if(n.state !== 'lie' && Math.abs(nx - hx) <= IN_RING && Math.abs(nz - hz) <= IN_RING) _worldGrid.upsertDynamic(n._sgId, n, nx, nz, 0.45, LAYER_NPC);
+    else _worldGrid.removeDynamic(n._sgId);
+  }
+  const zl = window.__zombies?.list;
+  if(Array.isArray(zl)) for(let i = 0; i < zl.length; i++){
+    const z = zl[i]; if(!z) continue; z._sgId = 'z_' + i;
+    if(z.state !== 'dead' && Math.abs(z.x - hx) <= IN_RING && Math.abs(z.z - hz) <= IN_RING) _worldGrid.upsertDynamic(z._sgId, z, z.x, z.z, 0.45, LAYER_ZOMBIE);
+    else _worldGrid.removeDynamic(z._sgId);
+  }
+  if(typeof heroState !== 'undefined') _worldGrid.upsertDynamic('hero', heroState, heroState.pos.x, heroState.pos.z, getHeroCapsule().radius, LAYER_HERO);
+}
+window.__syncSpatialDynamic = _syncSpatialDynamic;
+function _nearColliders(pos, radius){
+  if(_colGridN !== colliders.length){ _worldGrid.rebuildStatic(colliders); _colGridN = colliders.length; }
+  _worldGrid.queryRadius(pos.x, pos.z, radius + 4, LAYER_STATIC_BLD | LAYER_JSD_PROXY, _colOut);
+  _colQueryObj.total = colliders.length; _colQueryObj.near = _colOut.length; window.__colQuery = _colQueryObj;
+  return _colOut;
 }
 function resolveCollision(pos, radius, height, opts){
   const cap = getHeroCapsule();
@@ -3926,38 +3888,34 @@ function resolveCollision(pos, radius, height, opts){
   }
   if(window.__gpt63Collide) window.__gpt63Collide(pos, radius);
   if(window.__shipCollide) window.__shipCollide(pos, radius);
-  // 统一载具（含停驻/低速车辆）防穿模外推
-  if(!opts?.skipVehicles && typeof traffic !== 'undefined' && typeof vehCapsule === 'function'){
-    for(let i = 0; i < traffic.length; i++){
-      const v = traffic[i]; if(!v || v === driving) continue;
-      if(pos.y > 2.3) continue;
-      const vc = vehCapsule(v), dx = vc.bx - vc.ax, dz = vc.bz - vc.az, L2 = dx*dx + dz*dz || 1;
-      const t = Math.max(0, Math.min(1, ((pos.x - vc.ax)*dx + (pos.z - vc.az)*dz) / L2));
-      const cx = vc.ax + dx*t, cz = vc.az + dz*t;
-      let ox = pos.x - cx, oz = pos.z - cz; const od = Math.hypot(ox, oz), minD = vc.r + radius;
-      if(od < minD){
-        if(od < 1e-4){ ox = Math.cos(v.heading || 0); oz = -Math.sin(v.heading || 0); } else { ox /= od; oz /= od; }
-        pos.x = cx + ox * minD; pos.z = cz + oz * minD;
+  // 统一动态空间分格防穿模外推（取代 C1 三路全表扫描，平方距离早退）
+  const dMask = (!opts?.skipVehicles && typeof vehCapsule === 'function' ? LAYER_VEHICLE : 0) | (!opts?.skipChars ? (LAYER_NPC | LAYER_ZOMBIE) : 0);
+  if(dMask){
+    const cands = _worldGrid.queryRadius(pos.x, pos.z, radius + 3.2, dMask, _qBuf);
+    for(let i = 0; i < cands.length; i++){
+      const o = cands[i]; if(!o || o === driving) continue;
+      _worldGrid.addNarrowTest();
+      if(o.len !== undefined && o.heading !== undefined){
+        if(pos.y > 2.3) continue;
+        const dx0 = pos.x - o.pos.x, dz0 = pos.z - o.pos.z, maxR = (o.len * .5) + (o.radius || 1.6) + radius;
+        if(dx0*dx0 + dz0*dz0 > maxR*maxR) continue;
+        const vc = vehCapsule(o), dx = vc.bx - vc.ax, dz = vc.bz - vc.az, L2 = dx*dx + dz*dz || 1;
+        const t = Math.max(0, Math.min(1, ((pos.x - vc.ax)*dx + (pos.z - vc.az)*dz) / L2));
+        const cx = vc.ax + dx*t, cz = vc.az + dz*t;
+        let ox = pos.x - cx, oz = pos.z - cz; const minD = vc.r + radius, d2 = ox*ox + oz*oz;
+        if(d2 < minD*minD){
+          const od = Math.sqrt(d2); if(od < 1e-4){ ox = Math.cos(o.heading||0); oz = -Math.sin(o.heading||0); } else { ox /= od; oz /= od; }
+          pos.x = cx + ox * minD; pos.z = cz + oz * minD;
+        }
+      } else if(o.holder && o.state !== 'lie'){
+        const np = o.holder.position; if(Math.abs(np.y - pos.y) > h) continue;
+        let ox = pos.x - np.x, oz = pos.z - np.z; const d2 = ox*ox + oz*oz, minD = radius + 0.34;
+        if(d2 < minD*minD && d2 > 1e-10){ const od = Math.sqrt(d2), p = (minD - od) * 0.65; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
+      } else if(o.x !== undefined && o.state !== 'dead' && o.state !== 'ragdoll'){
+        if(Math.abs(o.y - pos.y) > h) continue;
+        let ox = pos.x - o.x, oz = pos.z - o.z; const d2 = ox*ox + oz*oz, minD = radius + 0.36;
+        if(d2 < minD*minD && d2 > 1e-10){ const od = Math.sqrt(d2), p = (minD - od) * 0.7; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
       }
-    }
-  }
-  // 统一 NPC 与丧尸胶囊防穿模
-  if(!opts?.skipChars && Array.isArray(npcs)){
-    for(let i = 0; i < npcs.length; i++){
-      const n = npcs[i]; if(!n || !n.holder || n.state === 'lie') continue;
-      const np = n.holder.position; if(Math.abs(np.y - pos.y) > h) continue;
-      let ox = pos.x - np.x, oz = pos.z - np.z; const od = Math.hypot(ox, oz), minD = radius + 0.34;
-      if(od < minD && od > 1e-5){ const p = (minD - od) * 0.65; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
-    }
-  }
-  // Round 23: 已拆除全部世界边缘空气墙，支持无限分块地图探索；增加与活体丧尸胶囊防穿模
-  if(!opts?.skipChars && window.__zombies && Array.isArray(window.__zombies.list)){
-    for(let i = 0; i < window.__zombies.list.length; i++){
-      const z = window.__zombies.list[i];
-      if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
-      if(Math.abs(z.y - pos.y) > h) continue;
-      let ox = pos.x - z.x, oz = pos.z - z.z; const od = Math.hypot(ox, oz), minD = radius + 0.36;
-      if(od < minD && od > 1e-5){ const p = (minD - od) * 0.7; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
     }
   }
 }
@@ -4011,15 +3969,15 @@ function updateCharacters(dt, stepMode = false){
     }
     if(hero && hero.jsdUpdate && _ni === 0) hero.jsdUpdate(dt, heroState.speed || 0);
     // Round 23: 行人见丧尸 14m 内惊恐加速逃跑（绕障不穿模）
-    let nearZ = null, nearZD = 14.0;
-    if(window.__zombies && Array.isArray(window.__zombies.list)){
-      for(let zi = 0; zi < window.__zombies.list.length; zi++){
-        const z = window.__zombies.list[zi];
-        if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
-        const zd = Math.hypot(p.x - z.x, p.z - z.z);
-        if(zd < nearZD){ nearZD = zd; nearZ = z; }
-      }
+    let nearZ = null, nearZD2 = 196;
+    const zNear = _worldGrid.queryRadius(p.x, p.z, 14, LAYER_ZOMBIE, _qBuf);
+    for(let zi = 0; zi < zNear.length; zi++){
+      const z = zNear[zi]; if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
+      _worldGrid.addNarrowTest();
+      const d2 = (p.x - z.x)**2 + (p.z - z.z)**2;
+      if(d2 < nearZD2){ nearZD2 = d2; nearZ = z; }
     }
+    const nearZD = nearZ ? Math.sqrt(nearZD2) : 14;
     if(nearZ){
       npc.fleeing = true;
       const fx = (p.x - nearZ.x) / Math.max(0.05, nearZD), fz = (p.z - nearZ.z) / Math.max(0.05, nearZD);
@@ -4092,17 +4050,17 @@ function updateCharacters(dt, stepMode = false){
     while(dh < -Math.PI) dh += Math.PI * 2;
     npc.holder.rotation.y += dh * Math.min(1, dt * 8);
   }
-  // 行人两两分离防重叠穿模
+  // C3: 空间分格行人分离 (id < o._idx 去重 + 平方距离早退)
   for(let i = 0; i < npcs.length; i++){
     const a = npcs[i]; if(!a || !a.holder || !a.holder.visible) continue;
-    const pa = a.holder.position;
-    for(let j = i + 1; j < npcs.length; j++){
-      const b = npcs[j]; if(!b || !b.holder || !b.holder.visible) continue;
-      const pb = b.holder.position;
-      const dx = pb.x - pa.x, dz = pb.z - pa.z, d2 = dx*dx + dz*dz;
+    a._idx = i; const pa = a.holder.position;
+    const nb = _worldGrid.queryCell9(pa.x, pa.z, LAYER_NPC, _qBuf);
+    for(let k = 0; k < nb.length; k++){
+      const b = nb[k]; if(!b || b === a || !b.holder || !b.holder.visible || (b._idx !== undefined && b._idx < i)) continue;
+      _worldGrid.addNarrowTest();
+      const pb = b.holder.position, dx = pb.x - pa.x, dz = pb.z - pa.z, d2 = dx*dx + dz*dz;
       if(d2 < 0.4624 && d2 > 1e-6){
-        const d = Math.sqrt(d2), push = (0.68 - d) * 0.5;
-        const nx = dx / d, nz = dz / d;
+        const d = Math.sqrt(d2), push = (0.68 - d) * 0.5, nx = dx / d, nz = dz / d;
         if(!a.stand){ pa.x -= nx * push; pa.z -= nz * push; }
         if(!b.stand){ pb.x += nx * push; pb.z += nz * push; }
       }
@@ -5556,6 +5514,35 @@ async function _fetchBackendTraffic(){
   }
   throw new Error('traffic HTTP 401/no-token');
 }
+const _jsdModCache = new Map();
+async function _loadJsdCached(url, codeHint){
+  const u = '/' + String(url).replace(/^\//, '');
+  const code = codeHint || u.split('/').pop().replace(/\.jsd.*/, '');
+  const mf = _assetLayer.getManifest(code);
+  const ck = `${u}@${mf?.model_version||'1'}#${mf?.content_hash||''}`;
+  if(_jsdModCache.has(ck)) return _jsdModCache.get(ck);
+  const p = (async () => {
+    const ab = await _assetLayer.getOrFetchStatic(u, async () => (await fetch(u)).arrayBuffer(), mf?.content_hash || '');
+    const txt = new TextDecoder().decode(ab);
+    if(txt.includes('PACK_B64') && window.__workerPool){
+      const m = txt.match(/PACK_B64\s*=\s*"([^"]{200,})"/);
+      if(m) window.__workerPool.run('decodeShutoJsdPack', { b64: m[1] }, [], 1, true).catch(()=>{});
+    }
+    const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+    if(mf?.content_hash && ab instanceof ArrayBuffer) await _assetLayer.commitAtomic({ code, version:mf.model_version||'1.0.0', hash:mf.content_hash, payload:ab }, mf.content_hash).catch(()=>{});
+    return mod;
+  })();
+  _jsdModCache.set(ck, p); return p;
+}
+const _VEH_INT = new Set(['Steering hub','Engine rpm','Road speed','Load','caliper','rotor','RearView','WingView','Ultrasuede','Nappa','Cabin satin','Ice stitching','Spice stitching','Instruments','Dial markings']);
+function _setVehDetail(v, on){ if(v?.holder) v.holder.traverse(o=>{ if(_VEH_INT.has(o.name)) o.visible = on; }); }
+function _buildCachedJsdVehicle(mod, opts = {}){
+  return mod.createVehicle(THREE, opts).then(built => {
+    verifyAndRegisterJsdProxy(THREE, built.root, mod.model, _worldGrid, { isStatic:false, kindHint:'vehicle' });
+    built.root.traverse(o=>{ if(_VEH_INT.has(o.name)) o.visible = false; });
+    return built;
+  });
+}
 async function _ensureSpawnCar(){
   // 出生点并排停两辆 SHUTO：白色 Kai GT 在主角正前方，橙色 Akari R 停其南侧，不参与自动交通
   const specs = [
@@ -5565,14 +5552,13 @@ async function _ensureSpawnCar(){
   for(const spec of specs){
     if(traffic.some(v => v.model === spec.model && v.state === 'parked')) continue;
     try{
-      const txt = await (await fetch('/models/jsd/' + spec.model + '.jsd')).text();
-      const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
-      const built = await mod.createVehicle(THREE);
+      const mod = await _loadJsdCached('/models/jsd/' + spec.model + '.jsd', spec.model);
+      const built = await _buildCachedJsdVehicle(mod);
       const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
       const v = { instanceKey:spec.key, kind:'car', model:spec.model, loop:'', reverse:false,
-        sFrac:0, loopObj:null, s:0, cruise:0, speed:0, heading:Math.PI/2,
-        pos:new THREE.Vector3(spec.x, 0, spec.z), holder, jsdUpdate:built.update, len:spec.len, wid:2.28,
-        state:'parked', wearPct:0, pedal:0, rider:null, riderBones:null, riderKey:'', radius:1.55, maxSpeed:22 };
+        sFrac:0, loopObj:null, s:0, cruise:0, speed:0, heading:Math.PI/2, massKg:mod.model?.params?.mass_kg||1400,
+        pos:new THREE.Vector3(spec.x, 0, spec.z), holder, jsdUpdate:built.update, toggleDoor:built.toggleDoor||null, len:spec.len, wid:2.28,
+        state:'parked', wearPct:0, pedal:0, rider:null, riderBones:null, riderKey:'', radius:1.55, maxSpeed:42 };
       holder.position.copy(v.pos); holder.rotation.y = v.heading; holder.visible = true;
       traffic.push(v);
       window[spec.marker] = { model:v.model, x:v.pos.x, z:v.pos.z, fallback:true };
@@ -5610,13 +5596,8 @@ async function loadTraffic(){
   const templates = {};
   await Promise.allSettled(Object.entries(urlByCode).map(async ([k, url]) => {
     try{
-      if(String(url).endsWith('.jsd')){
-        const txt = await (await fetch('/' + String(url).replace(/^\//,''))).text();
-        const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
-        templates[k] = { isJsd:true, mod };
-      } else {
-        templates[k] = (await loader.loadAsync(url, null, { timeoutMs:12000, retries:1 })).scene;
-      }
+      if(String(url).endsWith('.jsd')) templates[k] = { isJsd:true, mod: await _loadJsdCached(url, k) };
+      else templates[k] = (await loader.loadAsync(url, null, { timeoutMs:12000, retries:1 })).scene;
     }
     catch(e){ (window.__modelLoadFailures ||= []).push(k); }
   }));
@@ -5629,7 +5610,7 @@ async function loadTraffic(){
     if(!loop) continue;
     let mesh, jsdUpdate = null, toggleDoor = null;
     if(tpl.isJsd){
-      const built = await tpl.mod.createVehicle(THREE);
+      const built = await _buildCachedJsdVehicle(tpl.mod);
       jsdUpdate = built.update;
       toggleDoor = built.toggleDoor || null;
       const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
@@ -5770,7 +5751,7 @@ function enterVehicle(v){
     hitFeedback(r.holder.position.x, 1.2, r.holder.position.z);
   }
   driving = v;
-  v.state = 'driven';
+  v.state = 'driven'; _setVehDetail(v, true); window.__forceShadowRefresh = true;
   heroState.speed = 0;
   heroState.pos.copy(v.pos); heroState.pos.y = 0;
   heroState.heading = v.heading;
@@ -5787,7 +5768,7 @@ function enterVehicle(v){
 function exitVehicle(){
   if(!driving) return false;
   const v = driving;
-  driving = null;
+  driving = null; _setVehDetail(v, false); window.__forceShadowRefresh = true;
   v.state = 'parked'; v.speed = 0; _saveTrafficState(v);
   const sideDist = v.kind==='car' ? 1.9 : 1.0;
   heroState.pos.set(v.pos.x - Math.cos(v.heading)*sideDist, 0,
@@ -5859,81 +5840,68 @@ function knockPedestrianByVehicle(v){
   const fx = Math.sin(v.heading) * sgn, fz = Math.cos(v.heading) * sgn;
   let hitTargets = 0;
 
-  const evalImpact = (tx, tz, targetMassKg) => {
+  // C4: 空间分格查询行人与丧尸 + 真实冲量动能模型 (e=0.10, 1500kg撞70kg约减速4.90%)
+  const cands = _worldGrid.queryRadius(v.pos.x, v.pos.z, (v.len || 4.6) * 0.65 + 1.5, LAYER_NPC | LAYER_ZOMBIE, _qBuf);
+  const vvx = Math.sin(v.heading) * v.speed, vvz = Math.cos(v.heading) * v.speed;
+  const applyTargetHit = (tx, tz, tMass) => {
     const t = Math.max(0, Math.min(1, ((tx - cap.ax)*cdx + (tz - cap.az)*cdz) / cL2));
     const cx = cap.ax + cdx*t, cz = cap.az + cdz*t;
-    let ox = tx - cx, oz = tz - cz;
-    const od = Math.hypot(ox, oz), minD = cap.r + 0.44;
-    if(od >= minD) return null;
-    if(od < 1e-4){ ox = Math.cos(v.heading); oz = -Math.sin(v.heading); } else { ox /= od; oz /= od; }
-    const massRatio = massKg / (massKg + targetMassKg);
+    let ox = tx - cx, oz = tz - cz; const d2 = ox*ox + oz*oz, minD = cap.r + 0.44;
+    if(d2 >= minD*minD) return null;
+    _worldGrid.addNarrowTest();
+    const od = Math.sqrt(d2); if(od < 1e-4){ ox = fx; oz = fz; } else { ox /= od; oz /= od; }
+    const imp = resolveImpulse2D(massKg, vvx, vvz, tMass, 0, 0, -ox, -oz, 0.10);
+    const invMR = tMass / (massKg + tMass);
     let dirX = fx * 0.62 + ox * 0.78, dirZ = fz * 0.62 + oz * 0.78;
     const dl = Math.hypot(dirX, dirZ) || 1; dirX /= dl; dirZ /= dl;
-    return { cx, cz, ox, oz, minD, dirX, dirZ, massRatio };
+    return { cx, cz, ox, oz, minD, dirX, dirZ, imp, dvScalar: (1 + 0.10) * invMR * spdAbs };
   };
-
-  for(const npc of npcs){
-    if(npc.infected || (npc.state !== 'walk' && npc.state !== 'stand')) continue;
-    const imp = evalImpact(npc.holder.position.x, npc.holder.position.z, 70);
-    if(!imp) continue;
-    if(spdAbs < 4.0){
-      npc.holder.position.x = imp.cx + imp.ox * (imp.minD + 0.14);
-      npc.holder.position.z = imp.cz + imp.oz * (imp.minD + 0.14);
-      npc.simX = npc.holder.position.x; npc.simZ = npc.holder.position.z;
-    } else {
-      const launchSpd = Math.min(24, spdAbs * (0.82 + 0.58 * imp.massRatio));
-      npc.holder.position.x = imp.cx + imp.ox * (imp.minD + 0.08);
-      npc.holder.position.z = imp.cz + imp.oz * (imp.minD + 0.08);
-      npc.ragVx = imp.dirX * launchSpd;
-      npc.ragVz = imp.dirZ * launchSpd;
-      npc.ragVy = Math.min(11.5, 2.8 + spdAbs * 0.36 * imp.massRatio);
-      npc.spinX = 4.5 + imp.massRatio * 5.0;
-      npc.spinZ = (imp.ox * fz - imp.oz * fx >= 0 ? 1 : -1) * (2.5 + spdAbs * 0.2);
-      npc.bounces = 0;
-      npc.state = 'ragdoll'; npc.stateT = 0;
-      hitTargets++;
-      if(v === driving) hitFeedback(npc.holder.position.x, 1.35, npc.holder.position.z, Math.round(launchSpd * 10), { reason: 'player_vehicle_hit' });
-      else __audioAudit.suppressedAiCalls++;
-    }
-  }
-
-  if(window.__zombies && Array.isArray(window.__zombies.list)){
-    for(const z of window.__zombies.list){
-      if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
-      const imp = evalImpact(z.x, z.z, 75);
-      if(!imp) continue;
+  let totLoss = 0, maxInt = 0;
+  for(let ci = 0; ci < cands.length; ci++){
+    const o = cands[ci]; if(!o) continue;
+    if(o.holder){
+      if(o.infected || (o.state !== 'walk' && o.state !== 'stand')) continue;
+      const h = applyTargetHit(o.holder.position.x, o.holder.position.z, 70); if(!h) continue;
       if(spdAbs < 4.0){
-        z.x = imp.cx + imp.ox * (imp.minD + 0.16);
-        z.z = imp.cz + imp.oz * (imp.minD + 0.16);
+        o.holder.position.x = h.cx + h.ox*(h.minD+0.14); o.holder.position.z = h.cz + h.oz*(h.minD+0.14);
+        o.simX = o.holder.position.x; o.simZ = o.holder.position.z;
       } else {
-        const launchSpd = Math.min(25, spdAbs * (0.86 + 0.56 * imp.massRatio));
-        z.x = imp.cx + imp.ox * (imp.minD + 0.1);
-        z.z = imp.cz + imp.oz * (imp.minD + 0.1);
-        z.ragVx = imp.dirX * launchSpd;
-        z.ragVz = imp.dirZ * launchSpd;
-        z.ragVy = Math.min(12.0, 3.0 + spdAbs * 0.38 * imp.massRatio);
-        z.spinX = 5.0 + imp.massRatio * 5.2;
-        z.spinZ = (imp.ox * fz - imp.oz * fx >= 0 ? 1 : -1) * (2.8 + spdAbs * 0.22);
-        z.bounces = 0;
-        z.hp = Math.max(0, z.hp - Math.round(spdAbs * (4.5 + 3.5 * imp.massRatio)));
-        z.state = 'ragdoll'; z.stateT = 0;
-        hitTargets++;
-        if(v === driving) hitFeedback(z.x, z.y + 1.2, z.z, Math.round(launchSpd * 10), { reason: 'player_vehicle_hit_zombie' });
+        const launchSpd = Math.min(24, Math.max(4, Math.hypot(h.imp.dv2x, h.imp.dv2z)));
+        o.holder.position.x = h.cx + h.ox*(h.minD+0.08); o.holder.position.z = h.cz + h.oz*(h.minD+0.08);
+        o.ragVx = h.dirX * launchSpd; o.ragVz = h.dirZ * launchSpd; o.ragVy = Math.min(11.5, 2.2 + launchSpd * 0.28);
+        o.spinX = 4.5 + 5.0 * (massKg / (massKg + 70)); o.spinZ = (h.ox*fz - h.oz*fx >= 0 ? 1 : -1) * (2.5 + spdAbs * 0.2);
+        o.bounces = 0; o.state = 'ragdoll'; o.stateT = 0; hitTargets++;
+        totLoss += h.dvScalar; maxInt = Math.max(maxInt, h.imp.impactIntensity);
+        if(v === driving) hitFeedback(o.holder.position.x, 1.35, o.holder.position.z, Math.round(launchSpd * 10), { reason:'player_vehicle_hit' });
+        else __audioAudit.suppressedAiCalls++;
+      }
+    } else if(o.x !== undefined && o.state !== 'dead' && o.state !== 'ragdoll'){
+      const h = applyTargetHit(o.x, o.z, 75); if(!h) continue;
+      if(spdAbs < 4.0){ o.x = h.cx + h.ox*(h.minD+0.16); o.z = h.cz + h.oz*(h.minD+0.16); }
+      else {
+        const launchSpd = Math.min(25, Math.max(4, Math.hypot(h.imp.dv2x, h.imp.dv2z)));
+        o.x = h.cx + h.ox*(h.minD+0.1); o.z = h.cz + h.oz*(h.minD+0.1);
+        o.ragVx = h.dirX * launchSpd; o.ragVz = h.dirZ * launchSpd; o.ragVy = Math.min(12.0, 2.2 + launchSpd * 0.28);
+        o.spinX = 5.0 + 5.2 * (massKg / (massKg + 75)); o.spinZ = (h.ox*fz - h.oz*fx >= 0 ? 1 : -1) * (2.8 + spdAbs * 0.22);
+        o.bounces = 0; o.hp = Math.max(0, o.hp - Math.round(spdAbs * 6)); o.state = 'ragdoll'; o.stateT = 0; hitTargets++;
+        totLoss += h.dvScalar; maxInt = Math.max(maxInt, h.imp.impactIntensity);
+        if(v === driving) hitFeedback(o.x, o.y + 1.2, o.z, Math.round(launchSpd * 10), { reason:'player_vehicle_hit_zombie' });
       }
     }
   }
   if(hitTargets > 0){
-    const massLoss = Math.max(0.58, 1 - (72 * hitTargets) / (massKg + 72 * hitTargets) * 2.2);
-    v.speed *= massLoss;
+    v.speed = v.speed >= 0 ? Math.max(0, v.speed - totLoss) : Math.min(0, v.speed + totLoss);
+    if(v === driving && maxInt > 0) window.__shutoAudio?.triggerImpact?.(maxInt);
   }
 }
-// R40: Parameter-driven vehicle config table (zero per-car code duplication)
+window.__knockPedestrianByVehicle = knockPedestrianByVehicle;
+// R40+R25: Parameter-driven vehicle config table aligned with DB physics
 window.__vehicleParams = {
-  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1450, cogY:0.55, suspensionStiff:0.85 },
-  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:4800, cogY:0.95, suspensionStiff:0.70 },
-  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1220, cogY:0.42, suspensionStiff:0.95 },
-  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:9200, cogY:1.15, suspensionStiff:0.65 },
-  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.65, suspensionStiff:0.90 }
+  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1500, cogY:0.55, suspensionStiff:0.85 },
+  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:6000, cogY:0.95, suspensionStiff:0.70 },
+  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1400, cogY:0.42, suspensionStiff:0.95 },
+  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:6000, cogY:0.95, suspensionStiff:0.65 },
+  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.60, suspensionStiff:0.90 }
 };
 function _resolveVehicleClass(v){
   if(!v) return 'sedan';
@@ -5981,7 +5949,7 @@ function updateDriving(dt){
     if(v.drifting && v.driftCharge >= 0.30){
       v.boostLeft = 1.15;
       v.speed = Math.min(maxSpd * 1.28, Math.max(v.speed * 1.28, maxSpd * 0.92));
-      window.__shutoAudio?.triggerBoost();
+      window.__shutoAudio?.triggerBoost(1);
       showToast('漂移小喷！');
     }
     v.drifting = false;
@@ -6004,68 +5972,77 @@ function updateDriving(dt){
 
   const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
   const rx = fz, rz = -fx; // 右侧法向
-  const vx = fx * v.speed + rx * v.latVel;
-  const vz = fz * v.speed + rz * v.latVel;
-  const stepDist = Math.hypot(vx, vz) * dt;
-  const steps = Math.max(1, Math.ceil(stepDist / 0.20));
-  let wallSlideHits = 0;
-  for(let i=0;i<steps;i++){
-    const beforeX = v.pos.x, beforeZ = v.pos.z;
-    const dxStep = vx * dt / steps, dzStep = vz * dt / steps;
-    v.pos.x += dxStep;
-    v.pos.z += dzStep;
-    resolveCollision(v.pos, v.radius);
-    const movedX = v.pos.x - beforeX, movedZ = v.pos.z - beforeZ;
-    const corrX = movedX - dxStep, corrZ = movedZ - dzStep;
-    const corrLen = Math.hypot(corrX, corrZ);
-    if(corrLen > 0.015){
+  const vx = fx * v.speed + rx * v.latVel, vz = fz * v.speed + rz * v.latVel;
+  let stepDx = vx * dt, stepDz = vz * dt, wallSlideHits = 0;
+  const stepDist = Math.hypot(stepDx, stepDz), beforeX = v.pos.x, beforeZ = v.pos.z;
+  // Swept CCD 高速防穿透 (替代 0.2m 切片全表扫描循环)
+  if(stepDist > 0.35){
+    const boxes = _worldGrid.querySegmentAABB(beforeX, beforeZ, beforeX + stepDx, beforeZ + stepDz, v.radius + 1.5, LAYER_STATIC_BLD | LAYER_JSD_PROXY, _qBuf);
+    let bestT = 1.0, bestN = null;
+    for(let bi = 0; bi < boxes.length; bi++){
+      const c = boxes[bi]; if(!c || c.key === 'step' || (v.pos.y + 2.0 < (c.minY??-2)) || (v.pos.y > (c.maxY??999) - 0.35)) continue;
+      _worldGrid.addNarrowTest();
+      const toi = sweptCircleVsBoxTOI(beforeX, beforeZ, stepDx, stepDz, v.radius, c);
+      if(toi.hit && toi.t < bestT){ bestT = toi.t; bestN = toi; }
+    }
+    if(bestN){
+      v.pos.x = beforeX + stepDx * Math.max(0, bestT - 0.01); v.pos.z = beforeZ + stepDz * Math.max(0, bestT - 0.01);
+      const vn = vx * bestN.nx + vz * bestN.nz;
+      const impW = resolveImpulse2D(v.massKg || vp.massKg, vx, vz, Infinity, 0, 0, bestN.nx, bestN.nz, 0.10, bestN.nx * v.radius, bestN.nz * v.radius, ((v.massKg||vp.massKg)*((v.len||4.6)**2+(v.wid||2.1)**2))/12);
+      const postVx = vx + impW.dv1x, postVz = vz + impW.dv1z;
+      const rem = 1 - bestT, tx = -bestN.nz, tz = bestN.nx, vt = (postVx*tx + postVz*tz) * (1 - 0.25 * Math.min(1, Math.abs(vn) / 15));
+      v.pos.x += (postVx * 0.2 + tx * vt) * dt * rem; v.pos.z += (postVz * 0.2 + tz * vt) * dt * rem;
+      v.speed = (tx * vt) * fx + (tz * vt) * fz + (impW.dv1x * fx + impW.dv1z * fz);
+      v.heading += THREE.MathUtils.clamp(impW.dOmega1 * 0.18, -0.35, 0.35);
       wallSlideHits++;
-      // 沿墙体切线滑动：消去法向速度分量，保留切向滑动不卡死不翻车不穿墙
-      const nx = corrX / corrLen, nz = corrZ / corrLen;
-      const vn = vx * nx + vz * nz;
-      if(vn < 0){
-        v.speed *= 0.68;
-        v.latVel *= 0.4;
-      }
-      if(Math.abs(v.speed) > 2.4 && wallSlideHits === 1){
-        hitFeedback(v.pos.x + fx*v.radius, 0.9, v.pos.z + fz*v.radius);
-      }
+      if(Math.abs(vn) > 2.4){ window.__shutoAudio?.triggerImpact?.(impW.impactIntensity); hitFeedback(v.pos.x + fx*v.radius, 0.9, v.pos.z + fz*v.radius); }
+    } else { v.pos.x += stepDx; v.pos.z += stepDz; }
+  } else { v.pos.x += stepDx; v.pos.z += stepDz; }
+  const preResX = v.pos.x, preResZ = v.pos.z;
+  resolveCollision(v.pos, v.radius);
+  const cX = v.pos.x - preResX, cZ = v.pos.z - preResZ, cL = Math.hypot(cX, cZ);
+  if(cL > 0.015){
+    const nx = cX / cL, nz = cZ / cL, vn = vx * nx + vz * nz;
+    if(vn < 0){
+      const impW = resolveImpulse2D(v.massKg || vp.massKg, vx, vz, Infinity, 0, 0, nx, nz, 0.10);
+      v.speed += impW.dv1x * fx + impW.dv1z * fz; v.latVel *= 0.65; wallSlideHits++;
+      if(Math.abs(vn) > 2.4){ window.__shutoAudio?.triggerImpact?.(impW.impactIntensity); hitFeedback(v.pos.x + fx*v.radius, 0.9, v.pos.z + fz*v.radius); }
     }
   }
-  // 与其他车辆碰撞：车身胶囊推开 + 真实动量冲量传递（车头尾不穿）
-  for(const o of traffic){
-    if(o === v) continue;
-    if(Math.hypot(v.pos.x-o.pos.x, v.pos.z-o.pos.z) > v.len + o.len) continue;
-    const ca=vehCapsule(v), cb=vehCapsule(o), hit=segClosest(ca, cb);
-    const overlap = ca.r + cb.r - hit.dist;
+  // 车车碰撞：空间分格查询 + 精确动量冲量 (e=0.30, 唤醒被撞车反冲位移)
+  const vNbrs = _worldGrid.queryRadius(v.pos.x, v.pos.z, 8, LAYER_VEHICLE, _qBuf);
+  for(let vi = 0; vi < vNbrs.length; vi++){
+    const o = vNbrs[vi]; if(!o || o === v) continue;
+    const dx0 = v.pos.x - o.pos.x, dz0 = v.pos.z - o.pos.z, rSum = (v.len || 4.6) + (o.len || 4.6);
+    if(dx0*dx0 + dz0*dz0 > rSum*rSum) continue;
+    _worldGrid.addNarrowTest();
+    const ca = vehCapsule(v), cb = vehCapsule(o), hit = segClosest(ca, cb), overlap = ca.r + cb.r - hit.dist;
     if(overlap > 0){
-      let nx = hit.qx-hit.px, nz = hit.qz-hit.pz;
-      const nl = Math.hypot(nx,nz);
-      if(nl < 0.01){ nx = fx; nz = fz; } else { nx/=nl; nz/=nl; }
-      v.pos.x += nx*(overlap+0.02); v.pos.z += nz*(overlap+0.02);
-      if(window.__realPhysics && window.__realPhysics.computeImpulse){
-        const oClass = _resolveVehicleClass(o);
-        const oMass = (window.__vehicleParams[oClass] || window.__vehicleParams.sedan).massKg;
-        const imp = window.__realPhysics.computeImpulse(
-          vp.massKg, vx, vz, oMass, Math.sin(o.heading)*o.speed, Math.cos(o.heading)*o.speed, nx, nz, 0.25
-        );
-        if(imp && imp.j > 0){
-          v.speed = THREE.MathUtils.clamp(v.speed * 0.52, -4, maxSpd);
-          if(o.state === 'auto') o.speed = Math.max(0, o.speed * 0.4);
-        }
-      } else {
-        v.speed *= 0.48;
+      let nx = hit.qx - hit.px, nz = hit.qz - hit.pz; const nl = Math.hypot(nx, nz);
+      if(nl < 0.01){ nx = fx; nz = fz; } else { nx /= nl; nz /= nl; }
+      v.pos.x += nx * (overlap * 0.5 + 0.02); v.pos.z += nz * (overlap * 0.5 + 0.02);
+      o.pos.x -= nx * (overlap * 0.5); o.pos.z -= nz * (overlap * 0.5);
+      const oClass = _resolveVehicleClass(o), oMass = o.massKg || (window.__vehicleParams[oClass] || window.__vehicleParams.sedan).massKg;
+      const imp = resolveImpulse2D(v.massKg || vp.massKg, vx, vz, oMass, Math.sin(o.heading)*o.speed, Math.cos(o.heading)*o.speed, nx, nz, 0.30);
+      if(imp.j > 0){
+        const nv1x = vx + imp.dv1x, nv1z = vz + imp.dv1z;
+        v.speed = THREE.MathUtils.clamp(nv1x*fx + nv1z*fz, -8, maxSpd);
+        v.latVel = THREE.MathUtils.clamp(nv1x*rx + nv1z*rz, -7.8, 7.8);
+        const ofx = Math.sin(o.heading), ofz = Math.cos(o.heading);
+        if(o.state === 'auto') o.speed = Math.max(0, o.speed + imp.dv2x*ofx + imp.dv2z*ofz);
+        else { o.recoilVx = (o.recoilVx||0) + imp.dv2x; o.recoilVz = (o.recoilVz||0) + imp.dv2z; }
+        if(imp.impactIntensity > 0.05){ window.__shutoAudio?.triggerImpact?.(imp.impactIntensity); hitFeedback(o.pos.x, 0.9, o.pos.z); }
       }
-      if(Math.abs(v.speed) > 2) hitFeedback(o.pos.x, 0.9, o.pos.z);
     }
   }
-  window.__infiniteWorld?.update(v.pos.x, v.pos.z);
+  window.__infiniteWorld?.update(v.pos.x, v.pos.z, vx, vz);
   v.pos.y = groundHeightAt(v.pos.x, v.pos.z, v.pos.y + 1.8);
   v.holder.position.copy(v.pos);
   v.holder.rotation.set(0, v.heading + (v.slipAngle || 0), THREE.MathUtils.clamp(-v.latVel * 0.028 * (1 - vp.suspensionStiff * 0.3), -0.09, 0.09));
   v.pedal += dt * v.speed * 1.9;
-  if(v.jsdUpdate) v.jsdUpdate(dt, v.speed);
-  window.__shutoAudio?.update(dt, { speed: v.speed, maxSpeed: maxSpd, latVel: v.latVel, drifting: !!v.drifting, driftCharge: v.driftCharge || 0, boostLeft: v.boostLeft || 0 });
+  const _shSt = window.__shutoAudio?.getState?.();
+  if(v.jsdUpdate) v.jsdUpdate(dt, { speed:v.speed, steer:ix, rpm:_shSt?.rpm, load:_shSt?.load, brake:throttle<-0.08&&v.speed>0.35?1:0 });
+  window.__shutoAudio?.update(dt, { speed:v.speed, maxSpeed:maxSpd, throttle, braking:throttle<-0.08&&v.speed>0.35?-throttle:0, steer:ix, latVel:v.latVel, drifting:!!v.drifting, driftCharge:v.driftCharge||0, boostLeft:v.boostLeft||0 });
   knockPedestrianByVehicle(v);
   heroState.pos.copy(v.pos); heroState.pos.y = v.pos.y;
   heroState.heading = v.heading;
@@ -6089,97 +6066,86 @@ function updateDriving(dt){
 }
 function updateTraffic(dt){
   if(!traffic.length) return;
-  for(const v of traffic){
+  for(let vi = 0; vi < traffic.length; vi++){
+    const v = traffic[vi]; v._tid = vi;
     if(v.state === 'auto'){
-      const _farCar = Math.hypot(v.pos.x-heroState.pos.x, v.pos.z-heroState.pos.z) > 55;
-      if(_farCar){ v.s += v.speed * dt; placeVehicle(v, dt); continue; }
-      // 跟车：同环线只认 auto 车的 s；被驾/停放车 s 已过期（幽灵车堵路），改由下方全向避让按真实坐标 o.pos 刹停
+      const d2Hero = (v.pos.x - heroState.pos.x)**2 + (v.pos.z - heroState.pos.z)**2;
+      if(d2Hero > 10000){ continue; } // >100m 物理冻结
+      if(d2Hero > 2500){ v.s += v.speed * dt; placeVehicle(v, dt); continue; } // 50~100m 降频仅沿线步进
       let target = v.cruise;
-      for(const o of traffic){
-        if(o === v || o.state !== 'auto' || o.loopObj !== v.loopObj) continue;
-        const minGap = (v.len + o.len) / 2 + 0.7; // 动态：长车中心距下限随车长，长车不穿
-        const safeGap = minGap + 2.4 + v.speed * 0.48;
-        let gap = o.s - v.s;
-        gap = ((gap % v.loopObj.length) + v.loopObj.length) % v.loopObj.length;
-        if(gap > 0.1 && gap < safeGap){
-          if(gap < minGap) target = 0;
-          else target = Math.min(target, Math.max(0,o.speed)*0.95 + (v.cruise-o.speed)*((gap-minGap)/Math.max(0.5,safeGap-minGap)));
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      // C5: 空间分格查询邻近 16m 内车辆，合并跟车与全向避让，消灭双 O(V²) 全表扫描
+      const nearV = _worldGrid.queryRadius(v.pos.x, v.pos.z, 16, LAYER_VEHICLE, _qBuf);
+      for(let ni = 0; ni < nearV.length; ni++){
+        const o = nearV[ni]; if(!o || o === v) continue;
+        _worldGrid.addNarrowTest();
+        if(o.state === 'auto' && o.loopObj === v.loopObj){
+          const minGap = (v.len + o.len) / 2 + 0.7, safeGap = minGap + 2.4 + v.speed * 0.48;
+          let gap = ((o.s - v.s) % v.loopObj.length + v.loopObj.length) % v.loopObj.length;
+          if(gap > 0.1 && gap < safeGap) target = gap < minGap ? 0 : Math.min(target, Math.max(0, o.speed)*0.95 + (v.cruise - o.speed)*((gap - minGap)/Math.max(0.5, safeGap - minGap)));
         }
-      }
-      // 全向避让：不只同环线——交叉环线在路口、停放车、主角驾车在前方都要刹
-      const fx=Math.sin(v.heading), fz=Math.cos(v.heading);
-      for(const o of traffic){
-        if(o === v) continue;
-        const dx=o.pos.x-v.pos.x, dz=o.pos.z-v.pos.z;
-        const dist=Math.hypot(dx,dz);
-        if(dist > 16) continue;
-        const ahead=dx*fx+dz*fz, lat=Math.abs(dx*fz-dz*fx);
-        if(ahead < -1) continue; // 在身后不理
-        const latLimit=(v.wid+o.wid)/2+0.45;
-        const gap=ahead-(v.len+o.len)/2; // 车头到对方车身的净距（近似）
-        const brakeDist=2.2+v.speed*0.85;
+        const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, d2 = dx*dx + dz*dz;
+        if(d2 > 256) continue;
+        const dist = Math.sqrt(d2), ahead = dx*fx + dz*fz, lat = Math.abs(dx*fz - dz*fx);
+        if(ahead < -1) continue;
+        const latLimit = (v.wid + o.wid)/2 + 0.45, gap = ahead - (v.len + o.len)/2, brakeDist = 2.2 + v.speed*0.85;
         if(lat < latLimit && gap < brakeDist){
-          // 对向车道错车：对方朝向相反且横向已有间隔时不刹
-          const oncoming=Math.sin(o.heading)*fx+Math.cos(o.heading)*fz < -0.7;
-          if(oncoming && lat > (v.wid+o.wid)/2+0.12) continue;
-          if(gap < 0.7) target=0;
-          else target=Math.min(target, Math.max(0,o.speed)*0.9+(v.cruise)*((gap-0.7)/Math.max(0.5,brakeDist-0.7)));
+          const oncoming = Math.sin(o.heading)*fx + Math.cos(o.heading)*fz < -0.7;
+          if(!(oncoming && lat > (v.wid + o.wid)/2 + 0.12)){
+            target = gap < 0.7 ? 0 : Math.min(target, Math.max(0, o.speed)*0.9 + v.cruise*((gap - 0.7)/Math.max(0.5, brakeDist - 0.7)));
+          }
         }
-        // 路口横穿：对方在前方近距离横穿（朝向与我垂直）提前让行
-        const cross=Math.abs(Math.sin(o.heading)*fx+Math.cos(o.heading)*fz) < 0.45;
-        if(cross && ahead > 0 && dist < (v.len+o.len)/2+2.6+v.speed*0.5 && o.speed > 0.5)
-          target=Math.min(target, dist < (v.len+o.len)/2+1.4 ? 0 : v.cruise*0.35);
+        if(Math.abs(Math.sin(o.heading)*fx + Math.cos(o.heading)*fz) < 0.45 && ahead > 0 && dist < (v.len+o.len)/2 + 2.6 + v.speed*0.5 && o.speed > 0.5){
+          target = Math.min(target, dist < (v.len + o.len)/2 + 1.4 ? 0 : v.cruise*0.35);
+        }
       }
       const accel = target < v.speed ? 16.0 : 5.5;
       v.speed += THREE.MathUtils.clamp(target - v.speed, -accel*dt, accel*dt);
-      v.s += v.speed * dt;
-      placeVehicle(v, dt);
-      syncRider(v, dt);
-      knockPedestrianByVehicle(v);
-      // R37 Domain 4: 真实物理动量冲量碰撞（车速与质量决定推开/击倒/抛物线撞飞，禁止瞬移穿模）
-      if(!driving && hero && v.speed > 0.4 && window.__realPhysics){
-        window.__realPhysics.resolveVehicleHitHero(v);
-      }
+      v.s += v.speed * dt; placeVehicle(v, dt); syncRider(v, dt);
+      if(d2Hero <= 2500) knockPedestrianByVehicle(v);
+      if(!driving && hero && v.speed > 0.4 && window.__realPhysics && d2Hero < 36) window.__realPhysics.resolveVehicleHitHero(v);
     } else if(v.state === 'parked'){
+      if(v.recoilVx || v.recoilVz){
+        v.pos.x += (v.recoilVx||0) * dt; v.pos.z += (v.recoilVz||0) * dt;
+        const dm = Math.exp(-5.5 * dt); v.recoilVx *= dm; v.recoilVz *= dm;
+        if(Math.abs(v.recoilVx) + Math.abs(v.recoilVz) < 0.05) v.recoilVx = v.recoilVz = 0;
+      }
       v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
     }
   }
-  // 车车分离：胶囊仍重叠时，后车沿环线退回并停住（被驾/停放车不动，自动车让）
-  for(let i=0;i<traffic.length;i++) for(let j=i+1;j<traffic.length;j++){
-    const a=traffic[i], b=traffic[j];
-    if(Math.hypot(a.pos.x-b.pos.x,a.pos.z-b.pos.z) > a.len+b.len) continue;
-    const clear=vehClearance(a,b);
-    if(clear >= 0) continue;
-    const push=-clear+0.03;
-    const moveAuto=(v,other,share)=>{
-      if(v.state!=='auto') return;
-      const fx=Math.sin(v.heading), fz=Math.cos(v.heading);
-      const away=(v.pos.x-other.pos.x)*fx+(v.pos.z-other.pos.z)*fz;
-      // 死区稳定退让：away 近零（路口正交）不逐帧翻符号，沿用上次退让方向
-      if(Math.abs(away) > 0.05) v._sepSign = away > 0 ? 1 : -1;
-      else if(!v._sepSign) v._sepSign = v.pos.x + v.pos.z >= other.pos.x + other.pos.z ? 1 : -1;
-      v.s += v._sepSign*push*share; // 沿环线退开重叠量
-      v.speed=Math.min(v.speed, 0.5);
-      placeVehicle(v,0); syncRider(v,0);
-    };
-    const aAuto=a.state==='auto', bAuto=b.state==='auto';
-    if(aAuto&&bAuto){ moveAuto(a,b,0.5); moveAuto(b,a,0.5); }
-    else if(aAuto) moveAuto(a,b,1);
-    else if(bAuto) moveAuto(b,a,1);
+  // C5 车车分离：空间分格邻域去重 + 平方距离早退
+  for(let i = 0; i < traffic.length; i++){
+    const a = traffic[i]; if(!a || a.state !== 'auto') continue;
+    const nb = _worldGrid.queryRadius(a.pos.x, a.pos.z, 8, LAYER_VEHICLE, _qBuf);
+    for(let k = 0; k < nb.length; k++){
+      const b = nb[k]; if(!b || b === a || (b.state === 'auto' && b._tid < i)) continue;
+      const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, lim = a.len + b.len;
+      if(dx*dx + dz*dz > lim*lim) continue;
+      _worldGrid.addNarrowTest();
+      const clear = vehClearance(a, b); if(clear >= 0) continue;
+      const push = -clear + 0.03;
+      const moveAuto = (v, other, share) => {
+        if(v.state !== 'auto') return;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), away = (v.pos.x - other.pos.x)*fx + (v.pos.z - other.pos.z)*fz;
+        v._sepSign = Math.abs(away) > 0.05 ? (away > 0 ? 1 : -1) : (v._sepSign || (v.pos.x + v.pos.z >= other.pos.x + other.pos.z ? 1 : -1));
+        v.s += v._sepSign * push * share; v.speed = Math.min(v.speed, 0.5); placeVehicle(v, 0); syncRider(v, 0);
+      };
+      if(b.state === 'auto'){ moveAuto(a, b, 0.5); moveAuto(b, a, 0.5); } else moveAuto(a, b, 1);
+    }
   }
   for(const v of traffic){
-    const _dx=v.pos.x-camera.position.x, _dz=v.pos.z-camera.position.z, _d2=_dx*_dx+_dz*_dz;
-    v.holder.visible = v.state==='hero' || _d2 < (v.holder.visible ? 1600 : 1156);
-    if(v.rider) v.rider.holder.visible = _d2 < (v.rider.holder.visible ? 1156 : 784);
+    const _dx = v.pos.x - camera.position.x, _dz = v.pos.z - camera.position.z, _d2 = _dx*_dx + _dz*_dz;
+    const vis = v === driving || v.state === 'hero' || v.state === 'parked' || _d2 < (v.holder.visible ? 1225 : 900);
+    v.holder.visible = vis;
+    if(vis && v.model?.startsWith('veh_shuto')){
+      const nearCam = v === driving || _d2 < 324;
+      const bh = v.holder.getObjectByName?.('halo'); if(bh) bh.visible = nearCam;
+    }
+    if(v.rider) v.rider.holder.visible = _d2 < (v.rider.holder.visible ? 1024 : 784);
   }
-  // R40: updateDriving(dt) moved out of half-rate updateTraffic into 60Hz renderLoop
   if(!driving){
     const near = (hero && mode === 'follow') ? nearestVehicle() : null;
-    if(near){
-      _setBtnVehicle('block', near.v.speed > 0.5 ? '抢车' : '开车');
-    } else {
-      _setBtnVehicle('block', '开车');
-    }
+    _setBtnVehicle('block', near && near.v.speed > 0.5 ? '抢车' : '开车');
   }
 }
 
@@ -6190,9 +6156,10 @@ async function hideProgressBar(delayMs=400){
   try{
     setLoadProgress(95, '正在完成角色模型与天空资源预缓存...');
     await Promise.race([
-      Promise.allSettled([heroReadyPromise, window.__skyMountPromise || Promise.resolve()]),
+      Promise.allSettled([heroReadyPromise, window.__skyMountPromise || Promise.resolve(), trafficPromise]),
       new Promise(r=>setTimeout(r, 1800))
     ]);
+    try{ if(heroState){ window.__cullingSystem?.step(camera, heroState.pos, 0); updateSeedVegetation(heroState.pos.x, heroState.pos.z, clock.elapsedTime); } }catch(_){}
   }catch(_e){}
   setLoadProgress(100, '加载完成 · 正在进入横滨大世界');
   setTimeout(()=>{
@@ -7706,23 +7673,29 @@ function renderLoop(){
   if(!_highAir && (_frameIdx & 1) === 0){ updatePetals(dt * 2, clock.elapsedTime); updateFishing(dt * 2); }
   // R33 固定步长累加器(1/60s) + 平台先行速度继承 + 位置/平台/骨骼同帧同步
   const FIXED_DT = 1 / 60;
-  window.__physAccum = Math.min((window.__physAccum || 0) + dt, FIXED_DT * 4);
+  window.__physAccum = Math.min((window.__physAccum || 0) + dt, FIXED_DT * 2);
   const _fStart = performance.now();
   const _g = window.__mainThreadGuard;
   let _t = _g ? _g.beginPhase('characters') : 0;
-  while(window.__physAccum >= FIXED_DT){
-    heroState.prevPos.copy(heroState.pos);
-    heroState.prevHeading = heroState.heading;
-    if(!_highAir && window.__stepPlatform) window.__stepPlatform(FIXED_DT);
-    if(!_isAirborne){
-      updateCharacters(FIXED_DT, true);
-      if(window.__realPhysics) window.__realPhysics.step(FIXED_DT, clock.elapsedTime);
-    } else {
-      heroAct.busyLeft = Math.max(0, heroAct.busyLeft - FIXED_DT);
-      if(heroAct.hitCheckLeft > 0){ heroAct.hitCheckLeft -= FIXED_DT; if(heroAct.hitCheckLeft <= 0) knockNearestNpc(); }
-      for(const k in heroAct.cdLeft) heroAct.cdLeft[k] = Math.max(0, heroAct.cdLeft[k] - FIXED_DT);
+  if(window.__physAccum >= FIXED_DT){
+    const _pt0 = performance.now();
+    _worldGrid.resetTickStats();
+    _syncSpatialDynamic(heroState.pos.x, heroState.pos.z);
+    while(window.__physAccum >= FIXED_DT){
+      heroState.prevPos.copy(heroState.pos);
+      heroState.prevHeading = heroState.heading;
+      if(!_highAir && window.__stepPlatform) window.__stepPlatform(FIXED_DT);
+      if(!_isAirborne){
+        updateCharacters(FIXED_DT, true);
+        if(window.__realPhysics) window.__realPhysics.step(FIXED_DT, clock.elapsedTime);
+      } else {
+        heroAct.busyLeft = Math.max(0, heroAct.busyLeft - FIXED_DT);
+        if(heroAct.hitCheckLeft > 0){ heroAct.hitCheckLeft -= FIXED_DT; if(heroAct.hitCheckLeft <= 0) knockNearestNpc(); }
+        for(const k in heroAct.cdLeft) heroAct.cdLeft[k] = Math.max(0, heroAct.cdLeft[k] - FIXED_DT);
+      }
+      window.__physAccum -= FIXED_DT;
     }
-    window.__physAccum -= FIXED_DT;
+    _worldGrid.setStepMs(+(performance.now() - _pt0).toFixed(3));
   }
   if(window.__syncPlatformVisual) window.__syncPlatformVisual();
   const _alpha = Math.min(1, Math.max(0, (window.__physAccum || 0) / FIXED_DT));
@@ -7763,12 +7736,18 @@ function renderLoop(){
   _t = _g ? _g.beginPhase('physics') : 0;
   if(!_highAir){ updatePhysics(dt); if(window.__updateGpt63) window.__updateGpt63(dt, false); }
   if(_g) _g.endPhase('physics', _t);
-  // 动态角色（主角/行人NPC/丧尸/车辆/宠物）运动时每帧刷新阴影贴图，彻底消除静止主角观察移动NPC时的阴影拖影
+  // 阴影贴图节流：纹素位移或每 3 帧或传送瞬切触发刷新
   const _texel = (_sr * 2) / _sm;
   const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
   const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
-  sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
-  renderer.shadowMap.needsUpdate = true;
+  const _shSt = (window.__shadowStats ||= { totalFrames:0, updates:0, lastX:1e9, lastZ:1e9, lastF:-9 });
+  _shSt.totalFrames++;
+  if(window.__forceShadowRefresh || Math.abs(_sx - _shSt.lastX) >= _texel || Math.abs(_sz - _shSt.lastZ) >= _texel || (_frameIdx - _shSt.lastF) >= 3){
+    sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
+    renderer.shadowMap.needsUpdate = true;
+    _shSt.lastX = _sx; _shSt.lastZ = _sz; _shSt.lastF = _frameIdx; _shSt.updates++;
+    window.__forceShadowRefresh = false;
+  }
   if(window.__skyFlight && window.__skyFlight.isActive()){
     window.__skyFlight.update(dt, clock.elapsedTime);
   } else {
@@ -7794,7 +7773,7 @@ function renderLoop(){
   /* __realPhysics.step runs inside FIXED_DT substep before renderPos interpolation */
   if(!_highAir && window.__inWorldSoccer) window.__inWorldSoccer.step(dt, clock.elapsedTime);
   _t = _g ? _g.beginPhase('zombies') : 0;
-  window.__infiniteWorld?.update(heroState.pos.x, heroState.pos.z);
+  window.__infiniteWorld?.update(heroState.pos.x, heroState.pos.z, Math.sin(heroState.heading||0)*(heroState.speed||0), Math.cos(heroState.heading||0)*(heroState.speed||0));
   if(!_highAir && window.__zombies) window.__zombies.step(dt, clock.elapsedTime);
   if(_g) _g.endPhase('zombies', _t);
   if(!_highAir && window.__inWorldSailing) window.__inWorldSailing.step(dt, clock.elapsedTime);
@@ -7886,9 +7865,10 @@ window.__zombies = (function(){
   }
 
   function _blocked(nx, nz, ny){
-    for(let i = 0; i < colliders.length; i++){
-      const c = colliders[i];
-      if(c.key === 'step') continue;
+    const cands = _worldGrid.queryCell9(nx, nz, LAYER_STATIC_BLD | LAYER_JSD_PROXY, _qBuf);
+    for(let i = 0; i < cands.length; i++){
+      const c = cands[i]; if(!c || c.key === 'step') continue;
+      _worldGrid.addNarrowTest();
       const minY = c.minY ?? -2, maxY = c.maxY ?? 99;
       if(ny + 1.6 < minY || ny + 0.35 > maxY) continue;
       if(nx + 0.36 > c.minX && nx - 0.36 < c.maxX && nz + 0.36 > c.minZ && nz - 0.36 < c.maxZ) return true;
@@ -7955,11 +7935,11 @@ window.__zombies = (function(){
 
     for(let i = 0; i < list.length; i++){
       const z = list[i];
-      const dx = px - z.x, dz = pz - z.z, dist = Math.hypot(dx, dz);
-      // 距离分级 AI 频率（流畅度最高优先：<35m 全频，35~90m 1/3 频，>90m 1/12 频后台推演）
-      if(dist > 90 && ((_tick + i) % 12 !== 0)) continue;
-      if(dist > 35 && dist <= 90 && ((_tick + i) % 3 !== 0)) continue;
-      const effDt = dist > 90 ? dt * 12 : (dist > 35 ? dt * 3 : dt);
+      const dx = px - z.x, dz = pz - z.z, d2 = dx*dx + dz*dz;
+      // 距离分级对齐第十节：<50m 全频 60Hz，50~100m 1/4 频，>100m 休眠冻结
+      if(d2 > 10000) continue;
+      if(d2 > 2500 && ((_tick + i) & 3) !== 0) continue;
+      const dist = Math.sqrt(d2), effDt = d2 > 2500 ? dt * 4 : dt;
       z.stateT += effDt;
       if(z.cd > 0) z.cd = Math.max(0, z.cd - effDt);
 
@@ -8002,15 +7982,16 @@ window.__zombies = (function(){
         }
       } else if(z.state === 'chase'){
         const inCar = !!(typeof driving !== 'undefined' && driving && driving.kind === 'car');
-        let prey = null, preyD = inCar ? 16.0 : Math.min(12.0, dist * 0.85);
-        if(Array.isArray(npcs)){
-          for(let ni = 0; ni < npcs.length; ni++){
-            const n = npcs[ni];
-            if(!n || n.infected || !n.holder || n.state === 'down' || n.state === 'ragdoll') continue;
-            const nd = Math.hypot(n.holder.position.x - z.x, n.holder.position.z - z.z);
-            if(nd < preyD){ preyD = nd; prey = n; }
-          }
+        let prey = null, preyD2 = (inCar ? 16 : Math.min(12, dist * 0.85)) ** 2;
+        const nCands = _worldGrid.queryRadius(z.x, z.z, 16, LAYER_NPC, _qBuf);
+        for(let ni = 0; ni < nCands.length; ni++){
+          const n = nCands[ni];
+          if(!n || n.infected || !n.holder || n.state === 'down' || n.state === 'ragdoll') continue;
+          _worldGrid.addNarrowTest();
+          const nd2 = (n.holder.position.x - z.x)**2 + (n.holder.position.z - z.z)**2;
+          if(nd2 < preyD2){ preyD2 = nd2; prey = n; }
         }
+        const preyD = prey ? Math.sqrt(preyD2) : 99;
         if(prey){
           const pdx = prey.holder.position.x - z.x, pdz = prey.holder.position.z - z.z;
           if(preyD <= 1.35 && z.cd <= 0){
@@ -8058,26 +8039,24 @@ window.__zombies = (function(){
         }
       }
 
-      // Round 23: 活体丧尸与所有车辆/其他丧尸严格防穿模外推
+      // C7: 空间分格车辆与丧尸分离 (零全表循环)
       if(z.state !== 'dead' && z.state !== 'ragdoll'){
-        if(Array.isArray(traffic) && typeof vehCapsule === 'function'){
-          for(let vi = 0; vi < traffic.length; vi++){
-            const v = traffic[vi]; if(!v) continue;
-            if(Math.hypot(z.x - v.pos.x, z.z - v.pos.z) > (v.len || 4.6) + 1.2) continue;
-            const vc = vehCapsule(v), vdx = vc.bx - vc.ax, vdz = vc.bz - vc.az, vL2 = vdx*vdx + vdz*vdz || 1;
+        const zNb = _worldGrid.queryCell9(z.x, z.z, LAYER_VEHICLE | LAYER_ZOMBIE, _qBuf);
+        for(let k = 0; k < zNb.length; k++){
+          const o = zNb[k]; if(!o || o === z) continue;
+          _worldGrid.addNarrowTest();
+          if(o.len !== undefined && typeof vehCapsule === 'function'){
+            const dx0 = z.x - o.pos.x, dz0 = z.z - o.pos.z, rM = (o.len||4.6)*.5 + 1.2;
+            if(dx0*dx0 + dz0*dz0 > rM*rM) continue;
+            const vc = vehCapsule(o), vdx = vc.bx - vc.ax, vdz = vc.bz - vc.az, vL2 = vdx*vdx + vdz*vdz || 1;
             const vt = Math.max(0, Math.min(1, ((z.x - vc.ax)*vdx + (z.z - vc.az)*vdz) / vL2));
             const cx = vc.ax + vdx*vt, cz = vc.az + vdz*vt;
-            let ox = z.x - cx, oz = z.z - cz; const od = Math.hypot(ox, oz), minD = vc.r + 0.44;
-            if(od < minD){
-              if(od < 1e-4){ ox = Math.cos(v.heading||0); oz = -Math.sin(v.heading||0); } else { ox /= od; oz /= od; }
-              z.x = cx + ox * minD; z.z = cz + oz * minD;
-            }
+            let ox = z.x - cx, oz = z.z - cz; const d2 = ox*ox + oz*oz, minD = vc.r + 0.44;
+            if(d2 < minD*minD){ const od = Math.sqrt(d2); if(od < 1e-4){ ox = Math.cos(o.heading||0); oz = -Math.sin(o.heading||0); } else { ox /= od; oz /= od; } z.x = cx + ox * minD; z.z = cz + oz * minD; }
+          } else if(o.x !== undefined && o.id > z.id && o.state !== 'dead' && o.state !== 'ragdoll'){
+            let ox = z.x - o.x, oz = z.z - o.z; const d2 = ox*ox + oz*oz;
+            if(d2 < 0.5184 && d2 > 1e-8){ const od = Math.sqrt(d2), push = (0.72 - od) * 0.5 / od; z.x += ox*push; z.z += oz*push; o.x -= ox*push; o.z -= oz*push; }
           }
-        }
-        for(let j = i + 1; j < list.length; j++){
-          const o = list[j]; if(!o || o.state === 'dead' || o.state === 'ragdoll') continue;
-          let ox = z.x - o.x, oz = z.z - o.z; const od = Math.hypot(ox, oz), minD = 0.72;
-          if(od < minD && od > 1e-4){ const push = (minD - od) * 0.5; ox /= od; oz /= od; z.x += ox*push; z.z += oz*push; o.x -= ox*push; o.z -= oz*push; }
         }
       }
       // 更新 3 个共享 InstancedMesh（躯干/头/前伸双臂，死亡倒地，撞飞翻滚，攻击前摇举臂）
@@ -8581,21 +8560,9 @@ window.__realPhysics = (function(){
     return false;
   }
 
-  // 动量冲量结算器：严格遵守 J = -(1+e)*v_rel / (1/m1 + 1/m2)，轻物绝不撞飞重物
+  // 动量冲量结算器：直接复用 world-core 精确冲量 (支持 Infinity/null 静态静物，invMass=0)
   function computeImpulse(m1, v1x, v1z, m2, v2x, v2z, nx, nz, restitution = 0.25){
-    const rvx = v1x - v2x, rvz = v1z - v2z;
-    const vRel = rvx * nx + rvz * nz;
-    if(vRel >= 0) return { j:0, dv1x:0, dv1z:0, dv2x:0, dv2z:0, vRel:0 };
-    const invM1 = Number.isFinite(m1) ? 1 / m1 : 0;
-    const invM2 = Number.isFinite(m2) ? 1 / m2 : 0;
-    const denom = invM1 + invM2;
-    if(denom <= 0) return { j:0, dv1x:0, dv1z:0, dv2x:0, dv2z:0, vRel:0 };
-    const j = -(1 + restitution) * vRel / denom;
-    return {
-      j, vRel: -vRel,
-      dv1x: j * invM1 * nx, dv1z: j * invM1 * nz,
-      dv2x: -j * invM2 * nx, dv2z: -j * invM2 * nz
-    };
+    return resolveImpulse2D(m1, v1x, v1z, m2, v2x, v2z, nx, nz, restitution);
   }
 
   function applyImpactToHero(dvx, dvz, impactSpeed, sourceLabel){
@@ -8653,7 +8620,7 @@ window.__realPhysics = (function(){
     if(typeof resolveCollision === 'function') resolveCollision(heroState.pos);
     const vMass = v.massKg || ((v.len || 4) > 5.4 ? 2800 : 1450);
     const vvx = Math.sin(v.heading || 0) * (v.speed || 0), vvz = Math.cos(v.heading || 0) * (v.speed || 0);
-    const hvx = Math.sin(heroState.yaw || 0) * (heroState.speed || 0), hvz = Math.cos(heroState.yaw || 0) * (heroState.speed || 0);
+    const hvx = Math.sin(heroState.heading || 0) * (heroState.speed || 0), hvz = Math.cos(heroState.heading || 0) * (heroState.speed || 0);
     const imp = computeImpulse(heroDyn.massKg, hvx, hvz, vMass, vvx, vvz, nx, nz, 0.30);
     // 车辆按动量略减速
     v.speed = Math.max(0, (v.speed || 0) - Math.hypot(imp.dv2x, imp.dv2z));
@@ -8688,156 +8655,75 @@ window.__realPhysics = (function(){
     if(isFlying){
       heroDyn.state = 'normal'; heroDyn.vx = 0; heroDyn.vz = 0; heroDyn.vy = 0;
     }
-    // 1) 人碰人物理碰撞（主角与近距行人，飞行中跳过地面行人碰撞）
-    if(typeof npcs !== 'undefined' && !driving && !isFlying){
-      const hs = heroState.speed || 0;
-      const _hh = heroState.heading ?? heroState.yaw ?? 0; const hvx = Math.sin(_hh) * hs + heroDyn.vx, hvz = Math.cos(_hh) * hs + heroDyn.vz;
-      for(let i = 0; i < npcs.length; i++){
-        const n = npcs[i]; if(!n || !n.pos) continue;
-        const dx = n.pos.x - heroState.pos.x, dz = n.pos.z - heroState.pos.z;
-        const d = Math.hypot(dx, dz);
-        if(d > 0.01 && d < 0.72){
-          const nx = dx / d, nz = dz / d;
-          const overlap = (0.72 - d) * 0.52;
-          n.pos.x += nx * overlap; n.pos.z += nz * overlap;
-          heroState.pos.x -= nx * overlap; heroState.pos.z -= nz * overlap;
-          const nvx = Math.sin(n.yaw||0)*(n.speed||1), nvz = Math.cos(n.yaw||0)*(n.speed||1);
-          const imp = computeImpulse(68, nvx, nvz, heroDyn.massKg, hvx, hvz, nx, nz, 0.22);
-          if(imp.vRel > 2.2){
-            let bd = bodyDyn.get('npc_'+i);
-            if(!bd){ bd = { vx:0, vy:0, vz:0, state:'knockdown', stateT:0, massKg:68, ref:n }; bodyDyn.set('npc_'+i, bd); }
-            bd.vx = THREE.MathUtils.clamp(imp.dv1x, -12, 12); bd.vz = THREE.MathUtils.clamp(imp.dv1z, -12, 12);
-            bd.state = 'knockdown'; bd.stateT = 0;
-            heroDyn.vx += imp.dv2x * 0.5; heroDyn.vz += imp.dv2z * 0.5;
-            if(heroDyn.state === 'normal'){ heroDyn.state = 'stagger'; heroDyn.stateT = 0; }
+    // 1) 主角近距行人/丧尸物理碰推 (C8: 空间分格统一查询，消除 5 组 O(N²) 重复扫描与 state 互踩)
+    if(!driving && !isFlying){
+      const hs = heroState.speed || 0, hh = heroState.heading || 0;
+      const hvx = Math.sin(hh)*hs + heroDyn.vx, hvz = Math.cos(hh)*hs + heroDyn.vz;
+      const hNbrs = _worldGrid.queryCell9(heroState.pos.x, heroState.pos.z, LAYER_NPC | LAYER_ZOMBIE, _qBuf);
+      for(let i = 0; i < hNbrs.length; i++){
+        const o = hNbrs[i]; if(!o) continue;
+        _worldGrid.addNarrowTest();
+        if(o.holder){
+          if(o.state === 'ragdoll' || o.state === 'lie') continue;
+          const nx0 = o.simX !== undefined ? o.simX : o.holder.position.x, nz0 = o.simZ !== undefined ? o.simZ : o.holder.position.z;
+          const dx = nx0 - heroState.pos.x, dz = nz0 - heroState.pos.z, d2 = dx*dx + dz*dz;
+          if(d2 > 1e-6 && d2 < 0.5184){
+            const d = Math.sqrt(d2), nx = dx/d, nz = dz/d, ov = (0.72 - d) * 0.52;
+            const px = nx0 + nx*ov, pz = nz0 + nz*ov; o.simX = px; o.simZ = pz; o.holder.position.x = px; o.holder.position.z = pz;
+            heroState.pos.x -= nx*ov; heroState.pos.z -= nz*ov;
+            const nvx = Math.sin(o.holder.rotation.y||0)*(o.speed||1), nvz = Math.cos(o.holder.rotation.y||0)*(o.speed||1);
+            const imp = computeImpulse(70, nvx, nvz, heroDyn.massKg, hvx, hvz, nx, nz, 0.10);
+            if(imp.vRel > 2.2){
+              const kid = o._sgId || ('npc_' + i); let bd = bodyDyn.get(kid);
+              if(!bd){ bd = { vx:0, vy:0, vz:0, state:'knockdown', stateT:0, massKg:70, ref:o }; bodyDyn.set(kid, bd); }
+              bd.vx = THREE.MathUtils.clamp(imp.dv1x, -12, 12); bd.vz = THREE.MathUtils.clamp(imp.dv1z, -12, 12);
+              bd.state = 'knockdown'; bd.stateT = 0; heroDyn.vx += imp.dv2x*0.5; heroDyn.vz += imp.dv2z*0.5;
+              if(heroDyn.state === 'normal'){ heroDyn.state = 'stagger'; heroDyn.stateT = 0; }
+            }
+          }
+        } else if(o.x !== undefined && o.state !== 'dead' && o.state !== 'ragdoll'){
+          const dx = o.x - heroState.pos.x, dz = o.z - heroState.pos.z, d2 = dx*dx + dz*dz;
+          if(d2 > 1e-6 && d2 < 0.6084){
+            const d = Math.sqrt(d2), nx = dx/d, nz = dz/d, ov = (0.78 - d) * 0.55;
+            o.x += nx*ov; o.z += nz*ov; heroState.pos.x -= nx*ov; heroState.pos.z -= nz*ov;
+            const imp = computeImpulse(75, 0, 0, heroDyn.massKg, hvx, hvz, nx, nz, 0.10);
+            o.x += imp.dv1x * 0.12; o.z += imp.dv1z * 0.12; heroZombieHits++;
           }
         }
       }
     }
-
-    // 2) 更新主角物理抛物线/摩擦/摔倒爬起状态机
+    // 2) 更新主角物理抛物线/摩擦/摔倒爬起 (无空气墙钳制，无限世界自由撞飞)
     if(heroDyn.state !== 'normal' || Math.hypot(heroDyn.vx, heroDyn.vz) > 0.05 || heroDyn.vy !== 0){
       heroDyn.stateT += dt;
       const gY = groundHeightAt(heroState.pos.x, heroState.pos.z, heroState.pos.y + 1.0);
-      const inWater = (typeof swim !== 'undefined' && swim.active);
-      // 地面/水体物理摩擦衰减
-      const damp = inWater ? Math.pow(0.08, dt) : (heroState.pos.y > gY + 0.08 ? Math.pow(0.85, dt) : Math.pow(0.04, dt));
+      const damp = (typeof swim !== 'undefined' && swim.active) ? Math.pow(0.08, dt) : (heroState.pos.y > gY + 0.08 ? Math.pow(0.85, dt) : Math.pow(0.04, dt));
       heroDyn.vx *= damp; heroDyn.vz *= damp;
-      heroState.pos.x = THREE.MathUtils.clamp(heroState.pos.x + heroDyn.vx * dt, -490, 490);
-      heroState.pos.z = THREE.MathUtils.clamp(heroState.pos.z + heroDyn.vz * dt, -340, 340);
+      heroState.pos.x += heroDyn.vx * dt; heroState.pos.z += heroDyn.vz * dt;
       if(heroState.pos.y > gY + 0.01 || heroDyn.vy > 0){
-        heroDyn.vy += G * dt;
-        heroState.pos.y += heroDyn.vy * dt;
-        if(heroState.pos.y <= gY){
-          heroState.pos.y = gY;
-          if(Math.abs(heroDyn.vy) > 2.8){ heroDyn.vy = -heroDyn.vy * 0.22; } // 落地衰减弹跳，绝不无限弹跳
-          else { heroDyn.vy = 0; if(heroDyn.state === 'launched'){ heroDyn.state = 'knockdown'; heroDyn.stateT = 0; } }
-        }
+        heroDyn.vy += G * dt; heroState.pos.y += heroDyn.vy * dt;
+        if(heroState.pos.y <= gY){ heroState.pos.y = gY; if(Math.abs(heroDyn.vy) > 2.8) heroDyn.vy *= -0.22; else { heroDyn.vy = 0; if(heroDyn.state === 'launched'){ heroDyn.state = 'knockdown'; heroDyn.stateT = 0; } } }
       }
       const _preWX = heroState.pos.x, _preWZ = heroState.pos.z;
       if(typeof resolveCollision === 'function') resolveCollision(heroState.pos);
-      const _wallPush = Math.hypot(heroState.pos.x - _preWX, heroState.pos.z - _preWZ);
-      const _hSpd = Math.hypot(heroDyn.vx, heroDyn.vz);
+      const _wallPush = Math.hypot(heroState.pos.x - _preWX, heroState.pos.z - _preWZ), _hSpd = Math.hypot(heroDyn.vx, heroDyn.vz);
       if(_wallPush > 0.04 && _hSpd > 3.2){
-        const wnx = (heroState.pos.x - _preWX) / _wallPush, wnz = (heroState.pos.z - _preWZ) / _wallPush;
-        const vn = heroDyn.vx * wnx + heroDyn.vz * wnz;
-        if(vn < 0){
-          heroDyn.vx -= 1.35 * vn * wnx; heroDyn.vz -= 1.35 * vn * wnz;
-          wallRebounds++;
-          if(_hSpd > 4.2 && heroDyn.state !== 'knockdown'){ heroDyn.state = 'knockdown'; heroDyn.stateT = 0; _playRealHeroClip('knockdown', _hSpd); }
-        }
+        const wnx = (heroState.pos.x - _preWX)/_wallPush, wnz = (heroState.pos.z - _preWZ)/_wallPush, vn = heroDyn.vx*wnx + heroDyn.vz*wnz;
+        if(vn < 0){ heroDyn.vx -= 1.35*vn*wnx; heroDyn.vz -= 1.35*vn*wnz; wallRebounds++; if(_hSpd > 4.2 && heroDyn.state !== 'knockdown'){ heroDyn.state = 'knockdown'; heroDyn.stateT = 0; _playRealHeroClip('knockdown', _hSpd); } }
       }
       if(heroDyn.state === 'stagger' && heroDyn.stateT >= 0.32) heroDyn.state = 'normal';
       else if(heroDyn.state === 'knockdown' && heroDyn.stateT >= 1.15){ heroDyn.state = 'getup'; heroDyn.stateT = 0; _playRealHeroClip('getup', 1.2); }
       else if(heroDyn.state === 'getup' && heroDyn.stateT >= 0.85){ heroDyn.state = 'normal'; heroDyn.vx = heroDyn.vz = 0; }
       applyPhysicalSkeletonPose();
     }
-
-    // R39: 补齐全覆盖物理碰撞对（车->行人、车->丧尸、人->丧尸、NPC<->NPC）
-    if(typeof traffic !== 'undefined'){
-      for(let ti = 0; ti < traffic.length; ti++){
-        const v = traffic[ti]; if(!v || !v.pos || (v.speed || 0) < 0.15) continue;
-        if(Math.hypot(v.pos.x - heroState.pos.x, v.pos.z - heroState.pos.z) > 75) continue;
-        const vMass = v.massKg || ((v.len || 4) > 5.4 ? 2800 : 1450);
-        const vvx = Math.sin(v.heading||0)*(v.speed||0), vvz = Math.cos(v.heading||0)*(v.speed||0);
-        if(typeof npcs !== 'undefined'){
-          for(let ni = 0; ni < npcs.length; ni++){
-            const n = npcs[ni]; if(!n || !n.pos) continue;
-            const dx = n.pos.x - v.pos.x, dz = n.pos.z - v.pos.z, d = Math.hypot(dx, dz);
-            const minD = (v.radius || 1.4) + 0.4;
-            if(d > 0.01 && d < minD){
-              const nx = dx / d, nz = dz / d;
-              n.pos.x = v.pos.x + nx * (minD + 0.05); n.pos.z = v.pos.z + nz * (minD + 0.05);
-              const imp = computeImpulse(68, 0, 0, vMass, vvx, vvz, nx, nz, 0.28);
-              let bd = bodyDyn.get('npc_'+ni);
-              if(!bd){ bd = { vx:0, vy:0, vz:0, state:'knockdown', stateT:0, massKg:68, ref:n }; bodyDyn.set('npc_'+ni, bd); }
-              bd.vx = THREE.MathUtils.clamp(imp.dv1x, -16, 16); bd.vz = THREE.MathUtils.clamp(imp.dv1z, -16, 16);
-              bd.state = 'knockdown'; bd.stateT = 0; vehNpcHits++;
-            }
-          }
-        }
-        if(window.__zombies && window.__zombies.list){
-          const zl = window.__zombies.list;
-          for(let zi = 0; zi < zl.length; zi++){
-            const z = zl[zi]; if(z.state === 'dead') continue;
-            const dx = z.x - v.pos.x, dz = z.z - v.pos.z, d = Math.hypot(dx, dz);
-            const minD = (v.radius || 1.4) + 0.45;
-            if(d > 0.01 && d < minD){
-              const nx = dx / d, nz = dz / d;
-              const imp = computeImpulse(z.massKg || 75, 0, 0, vMass, vvx, vvz, nx, nz, 0.3);
-              z.x = v.pos.x + nx * (minD + 0.15) + imp.dv1x * 0.18;
-              z.z = v.pos.z + nz * (minD + 0.15) + imp.dv1z * 0.18;
-              z.state = 'stagger'; vehZombieHits++;
-            }
-          }
-        }
-      }
-    }
-    if(window.__zombies && window.__zombies.list && !driving){
-      const zl = window.__zombies.list;
-      const hs = heroState.speed || 0, hvx = Math.sin(heroState.yaw||0)*hs, hvz = Math.cos(heroState.yaw||0)*hs;
-      for(let zi = 0; zi < zl.length; zi++){
-        const z = zl[zi]; if(z.state === 'dead') continue;
-        const dx = z.x - heroState.pos.x, dz = z.z - heroState.pos.z, d = Math.hypot(dx, dz);
-        if(d > 0.01 && d < 0.78){
-          const nx = dx / d, nz = dz / d, ov = (0.78 - d) * 0.55;
-          z.x += nx * ov; z.z += nz * ov; heroState.pos.x -= nx * ov; heroState.pos.z -= nz * ov;
-          const imp = computeImpulse(z.massKg || 75, 0, 0, heroDyn.massKg, hvx, hvz, nx, nz, 0.25);
-          z.x += imp.dv1x * 0.12; z.z += imp.dv1z * 0.12;
-          heroZombieHits++;
-        }
-      }
-    }
-    if(typeof npcs !== 'undefined'){
-      for(let i = 0; i < Math.min(npcs.length, 32); i++){
-        const a = npcs[i]; if(!a || !a.pos) continue;
-        if(Math.hypot(a.pos.x - heroState.pos.x, a.pos.z - heroState.pos.z) > 45) continue;
-        for(let j = i + 1; j < Math.min(npcs.length, 32); j++){
-          const b = npcs[j]; if(!b || !b.pos) continue;
-          const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz);
-          if(d > 0.01 && d < 0.68){
-            const nx = dx / d, nz = dz / d, ov = (0.68 - d) * 0.5;
-            b.pos.x += nx * ov; b.pos.z += nz * ov; a.pos.x -= nx * ov; a.pos.z -= nz * ov;
-            npcNpcHits++;
-          }
-        }
-      }
-    }
-
-    // 3) 更新被撞倒的 NPC 滑行与起身
+    // 3) 更新被撞倒的 NPC 滑行与起身 (无空气墙钳制)
     for(const [id, bd] of bodyDyn){
-      bd.stateT += dt;
-      const damp = Math.pow(0.04, dt);
-      bd.vx *= damp; bd.vz *= damp;
-      if(bd.ref && bd.ref.pos){
-        bd.ref.pos.x = THREE.MathUtils.clamp(bd.ref.pos.x + bd.vx * dt, -490, 490);
-        bd.ref.pos.z = THREE.MathUtils.clamp(bd.ref.pos.z + bd.vz * dt, -340, 340);
-        if(bd.ref.holder) bd.ref.holder.rotation.x = bd.state === 'knockdown' ? -1.35 : 0;
+      bd.stateT += dt; const damp = Math.pow(0.04, dt); bd.vx *= damp; bd.vz *= damp;
+      if(bd.ref && bd.ref.holder){
+        bd.ref.holder.position.x += bd.vx * dt; bd.ref.holder.position.z += bd.vz * dt;
+        bd.ref.simX = bd.ref.holder.position.x; bd.ref.simZ = bd.ref.holder.position.z;
+        bd.ref.holder.rotation.x = bd.state === 'knockdown' ? -1.35 : 0;
       }
-      if(bd.stateT > 1.8){
-        if(bd.ref && bd.ref.holder) bd.ref.holder.rotation.x = 0;
-        bodyDyn.delete(id);
-      }
+      if(bd.stateT > 1.8){ if(bd.ref && bd.ref.holder) bd.ref.holder.rotation.x = 0; bodyDyn.delete(id); }
     }
   }
 
@@ -10984,14 +10870,16 @@ window.__portPerf = function(){
   window.__fdsWorldStore = chunkSync.worldStore;
   window.__fdsDeriveLocalGuestUid = deriveLocalGuestUid;
 
-  // 粗筛空间网格 -> 精筛 AABB 碰撞查询（与后端包围盒口径一致）
-  window.__collisionCheck = function(pos, r=0.35){
-    const hits = [];
-    for(let i=0;i<colliders.length;i++){
-      const c = colliders[i];
-      if(pos.x+r > c.minX && pos.x-r < c.maxX && pos.z+r > c.minZ && pos.z-r < c.maxZ) hits.push(i);
+  // B3: 委托统一 4m 空间分格查询 (零全表 colliders 扫描)
+  window.__collisionCheck = function(pos, r = 0.35){
+    if(_colGridN !== colliders.length){ _worldGrid.rebuildStatic(colliders); _colGridN = colliders.length; }
+    const hits = [], cands = _worldGrid.queryRadius(pos.x, pos.z, r + 4, LAYER_STATIC_BLD | LAYER_JSD_PROXY, _qBuf);
+    for(let i = 0; i < cands.length; i++){
+      const c = cands[i];
+      if(c.ux !== undefined){ const rx=pos.x-c.cx,rz=pos.z-c.cz,lx=Math.abs(rx*c.ux+rz*c.uz),lz=Math.abs(rx*c.vx+rz*c.vz); if(lx<c.hx+r && lz<c.hz+r) hits.push(i); }
+      else if(pos.x+r > c.minX && pos.x-r < c.maxX && pos.z+r > c.minZ && pos.z-r < c.maxZ) hits.push(i);
     }
-    return { broadphaseChecked: colliders.length, hitCount: hits.length, hits };
+    return { broadphaseChecked: cands.length, totalColliders: colliders.length, hitCount: hits.length, hits };
   };
 
   // 全场实例化审计（InstancedMesh 批次数、实例总数、非实例化原因与 DrawCalls 预算）
@@ -11192,59 +11080,13 @@ window.__portPerf = function(){
 // R40 UNIFIED ARCHITECTURE & CORE SYSTEMS (Domains 2, 3, 5, 6, 7)
 // ============================================================================
 
-// --- Domain 7: Shared Spatial Hash Grid (deduplicates O(N^2) scans across culling/detection/entities) ---
-window.__sharedSpatialGrid = (function(){
-  const CELL = 10;
-  const buckets = new Map();
-  let lastFrame = -1;
-  function clear(){ buckets.clear(); }
-  function insert(x, z, item){
-    const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
-    let b = buckets.get(k);
-    if(!b){ b = []; buckets.set(k, b); }
-    b.push(item);
-  }
-  function queryRadius(x, z, r){
-    const cx0 = Math.floor((x - r) / CELL), cx1 = Math.floor((x + r) / CELL);
-    const cz0 = Math.floor((z - r) / CELL), cz1 = Math.floor((z + r) / CELL);
-    const r2 = r * r, out = [];
-    for(let cx = cx0; cx <= cx1; cx++){
-      for(let cz = cz0; cz <= cz1; cz++){
-        const b = buckets.get(cx + ',' + cz);
-        if(!b) continue;
-        for(let i = 0; i < b.length; i++){
-          const it = b[i];
-          const dx = it.x - x, dz = it.z - z;
-          if(dx*dx + dz*dz <= r2) out.push(it);
-        }
-      }
-    }
-    return out;
-  }
-  function rebuild(frameIdx){
-    if(frameIdx === lastFrame) return;
-    lastFrame = frameIdx;
-    buckets.clear();
-    if(typeof npcs !== 'undefined'){
-      for(let i = 0; i < npcs.length; i++){
-        const n = npcs[i]; if(!n || !n.holder) continue;
-        insert(n.holder.position.x, n.holder.position.z, { kind:'pedestrian', ref:n, x:n.holder.position.x, z:n.holder.position.z });
-      }
-    }
-    if(typeof traffic !== 'undefined'){
-      for(let i = 0; i < traffic.length; i++){
-        const v = traffic[i]; if(!v || !v.pos) continue;
-        insert(v.pos.x, v.pos.z, { kind:'vehicle', ref:v, x:v.pos.x, z:v.pos.z });
-      }
-    }
-    const zList = Array.isArray(window.__zombies?.list) ? window.__zombies.list : [];
-    for(let i = 0; i < zList.length; i++){
-      const z = zList[i]; if(!z) continue;
-      insert(z.x, z.z, { kind:'zombie', ref:z, x:z.x, z:z.z });
-    }
-  }
-  return { CELL, clear, insert, queryRadius, rebuild, bucketCount: () => buckets.size };
-})();
+// R25: __sharedSpatialGrid 委托统一 4m _worldGrid (消除双 10m 网格重复实现)
+window.__sharedSpatialGrid = {
+  CELL: 4, clear(){}, insert(){},
+  queryRadius: (x, z, r) => _worldGrid.queryRadius(x, z, r, LAYER_VEHICLE | LAYER_NPC | LAYER_ZOMBIE, _qBuf).map(ref => ({ kind: ref.len!==undefined?'vehicle':ref.holder?'pedestrian':'zombie', ref, x: ref.pos?ref.pos.x:ref.holder?ref.holder.position.x:ref.x, z: ref.pos?ref.pos.z:ref.holder?ref.holder.position.z:ref.z })),
+  rebuild: () => _syncSpatialDynamic(heroState?.pos?.x || 0, heroState?.pos?.z || 0),
+  bucketCount: () => _worldGrid.stats().dynamicCells
+};
 
 // --- Domain 2: CPU Budget Cap + City-Wide Frustum/Occlusion/LOD Culling + Invisible Downclocking ---
 window.__cpuBudget = (function(){
@@ -11350,62 +11192,62 @@ window.__cullingSystem = (function(){
       if(_farLod && _farLod.im) _farLod.im.instanceMatrix.needsUpdate = true;
       window.__npcLodStats = { nearFull: _nearFull, farDot: _farDot, hidden: _hiddenN, drawCalls: _farLod ? 1 : 0, nearShowM: 46, nearHideM: 54, farMaxM: _isAir ? 420 : 260 };
     }
-    // 3. R50+R16: 空间分块视口 + 滞回防闪烁 + LOD0近精/LOD1远低模 + 视野外整块剔除
+    // 3. 统一距离画质档位控制器：步行/跑动/驾驶/飞行连续缩放 + 4x4 Bayer 屏幕抖动溶解 + 速度×提前量方向预测 + 远景垫底至雾终
     const bgGrp = window.__backendSync && window.__backendSync.getGroup ? window.__backendSync.getGroup() : null;
     let glbVis = 0, glbCulled = 0, lod1Vis = 0, lod1Culled = 0;
+    const isCruise = !!(window.__skyFlight && window.__skyFlight.isActive());
+    const spd = Math.min(80, Math.abs(heroState.speed || 0)), alt = Math.max(0, heroState.pos.y || 0);
+    const scaleMul = 1 + spd * 0.015 + Math.min(1.6, alt * 0.018);
+    const nearR = Math.round((isCruise ? 220 : (_isMob ? (driving ? 115 : 88) : 110)) * scaleMul);
+    const farR = Math.round(260 * scaleMul + spd * 2.0), landR = Math.round(210 * scaleMul);
+    const turnFast = Math.abs(_cy - _lastCamYaw) > 0.61; // |Δyaw|>35° 优先刷新方向队列
+    if(turnFast && window.__streamCoreModels) window.__streamCoreModels(true);
+    if(window.__skylineProxy && window.__skylineProxy.im){
+      const spIm = window.__skylineProxy.im; spIm.visible = true; // LOD2 远景垫底贯穿雾终 (2200m)
+      if(!spIm.material.userData?._ditherApplied) applyDitherLodMaterial(spIm.material, { value: 1.0 });
+    }
     if(bgGrp && bgGrp.children.length){
-      const isCruise = !!(window.__skyFlight && window.__skyFlight.isActive());
-      const nearR = isCruise ? 220 : (_isMob ? ((typeof driving !== 'undefined' && driving) ? 115 : 88) : 110);
-      const farR = isCruise ? 440 : 260;
-      const landR = isCruise ? 320 : 210;
-      const refX = isCruise ? cam.position.x : heroPos.x;
-      const refZ = isCruise ? cam.position.z : heroPos.z;
-      if(window.__stadiumObjs && window.__stadiumObjs.length){
-        const _curS = !!window.__stadiumObjs[0]?.visible;
-        const _stadVis = Math.hypot(-152 - refX, -84 - refZ) < ((isCruise ? 280 : 135) + (_curS ? 18 : 0));
-        for(const _so of window.__stadiumObjs) if(_so) _so.visible = _stadVis;
-      }
-      if(window.__poolObjs && window.__poolObjs.length){
-        const _curP = !!window.__poolObjs[0]?.visible;
-        const _pv = Math.hypot(-196 - refX, -84 - refZ) < ((isCruise ? 280 : 135) + (_curP ? 18 : 0));
-        for(const _po of window.__poolObjs) if(_po) _po.visible = _pv;
-      }
-      if(window.__skylineProxy && window.__skylineProxy.im && window.__backendBuildingsActive) window.__skylineProxy.im.visible = false;
-      if(typeof mainShipGroup !== 'undefined' && mainShipGroup){
-        mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < ((isCruise ? 320 : 175) + (mainShipGroup.visible ? 18 : 0));
-      }
-      if(typeof portYardHLOD !== 'undefined' && portYardHLOD){
-        portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < ((isCruise ? 340 : 170) + (portYardHLOD.visible ? 18 : 0));
-      }
+      const refX = isCruise ? cam.position.x : heroPos.x, refZ = isCruise ? cam.position.z : heroPos.z;
+      const leadX = refX + Math.sin(heroState.heading || 0) * (spd * 1.5), leadZ = refZ + Math.cos(heroState.heading || 0) * (spd * 1.5);
+      if(window.__stadiumObjs?.length){ const _sv = Math.hypot(-152 - refX, -84 - refZ) < landR; for(const _so of window.__stadiumObjs) if(_so) _so.visible = _sv; }
+      if(window.__poolObjs?.length){ const _pv = Math.hypot(-196 - refX, -84 - refZ) < landR; for(const _po of window.__poolObjs) if(_po) _po.visible = _pv; }
+      if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
+      if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
       const _lod0ActiveChunks = new Set();
       for(let i = 0; i < bgGrp.children.length; i++){
-        const o = bgGrp.children[i];
-        if(!o || !o.userData || !o.userData.backendChunkInst) continue;
-        const dx = o.userData.cx - refX, dz = o.userData.cz - refZ, d2 = dx*dx + dz*dz;
-        const baseLim = o.userData.isLandmark ? landR : nearR;
-        const effLim = baseLim + (o.visible ? 18 : 0);
+        const o = bgGrp.children[i]; if(!o?.userData?.backendChunkInst) continue;
+        const d2 = Math.min((o.userData.cx - refX)**2 + (o.userData.cz - refZ)**2, (o.userData.cx - leadX)**2 + (o.userData.cz - leadZ)**2);
+        const effLim = (o.userData.isLandmark ? landR : nearR) + (o.visible ? 18 : 0);
         if(d2 > effLim * effLim){ o.visible = false; frustumCulledCount++; glbCulled++; continue; }
         _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
         _sph.radius = (o.userData.radius || 72) + (o.visible ? 12 : 0);
         const vis = d2 < 4225 || _frustum.intersectsSphere(_sph);
         o.visible = vis;
-        if(vis){ _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++; }
-        else { frustumCulledCount++; glbCulled++; }
+        if(vis){
+          const fU = (o.userData._lodFadeU ||= { value: 1 });
+          if(o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
+          fU.value = THREE.MathUtils.clamp((effLim - Math.sqrt(d2)) / 24, 0.08, 1.0);
+          _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++;
+        } else { frustumCulledCount++; glbCulled++; }
       }
       for(let i = 0; i < bgGrp.children.length; i++){
-        const o = bgGrp.children[i];
-        if(!o || !o.userData || !o.userData.backendChunkLod) continue;
+        const o = bgGrp.children[i]; if(!o?.userData?.backendChunkLod) continue;
         if(_lod0ActiveChunks.has(o.userData.chunkKey)){ o.visible = false; lod1Culled++; continue; }
         const dx = o.userData.cx - refX, dz = o.userData.cz - refZ, d2 = dx*dx + dz*dz;
         const effFar = farR + (o.visible ? 18 : 0);
         if(d2 > effFar * effFar){ o.visible = false; frustumCulledCount++; lod1Culled++; continue; }
         _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
         _sph.radius = (o.userData.radius || 96) + (o.visible ? 12 : 0);
-        const vis = _frustum.intersectsSphere(_sph);
-        o.visible = vis;
-        if(vis){ visibleCount++; lod1Vis++; } else { frustumCulledCount++; lod1Culled++; }
+        const vis = _frustum.intersectsSphere(_sph); o.visible = vis;
+        if(vis){
+          const fU = (o.userData._lodFadeU ||= { value: 1 });
+          if(o.material && !o.material.userData?._ditherApplied) applyDitherLodMaterial(o.material, fU);
+          fU.value = THREE.MathUtils.clamp((effFar - Math.sqrt(d2)) / 36, 0.12, 1.0);
+          visibleCount++; lod1Vis++;
+        } else { frustumCulledCount++; lod1Culled++; }
       }
     }
+    window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:true, skylineBackdrop:true };
     window.__backendGlbCullStats = { visible: glbVis, culled: glbCulled, lod1Visible: lod1Vis, lod1Culled: lod1Culled };
     if(typeof traffic !== 'undefined'){
       for(let i = 0; i < traffic.length; i++){

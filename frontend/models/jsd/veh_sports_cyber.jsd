@@ -1,10 +1,10 @@
 // Shikhar Cyber Sports Car (.jsd) — 4.60 x 1.95 x 1.25 m, upward-opening scissor doors (+1.02 rad)
 export const model = {
-  id: 'veh_sports_cyber',
+  id: 'veh_sports_cyber', code: 'veh_sports_cyber',
   name: 'Shikhar 赛博跑车',
   category: 'vehicle',
   version: '1.0.0',
-  space: { length_m: 4.60, width_m: 1.95, height_m: 1.25, up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' },
+  space: { length_m: 4.63, width_m: 2.14, height_m: 1.24, bbox_min: [-1.07, 0, -2.3], bbox_max: [1.07, 1.24, 2.33], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' },
   doors: { type: 'scissor', max_rad: 1.02 }
 };
 

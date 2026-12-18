@@ -1,10 +1,10 @@
 // SHUTO Neon Commercial Tower (.jsd) — 18 x 16 x 46 m
 export const model = {
-  id: 'bld_shuto_tower',
+  id: 'bld_shuto_tower', code: 'bld_shuto_tower',
   name: 'SHUTO 霓虹商厦',
   category: 'scene',
   version: '1.0.0',
-  space: { width_m: 18, depth_m: 16, height_m: 46, up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+  space: { width_m: 18.3, depth_m: 16, height_m: 46, bbox_min: [-9, 0, -8], bbox_max: [9.3, 46, 8], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
 };
 
 export async function createSceneModel(THREE) {

@@ -1,10 +1,10 @@
 // Shikhar Cyber Heroine (.jsd) — 1.70m selectable free cyber protagonist
 export const model = {
-  id: 'char_cyber_heroine',
+  id: 'char_cyber_heroine', code: 'char_cyber_heroine',
   name: '赛博女主·星霓',
   category: 'character',
   version: '1.0.0',
-  space: { height_m: 1.70, width_m: 0.58, depth_m: 0.36, up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+  space: { height_m: 1.79, width_m: 0.54, depth_m: 0.38, bbox_min: [-0.27, 0, -0.23], bbox_max: [0.27, 1.79, 0.15], up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
 };
 
 export async function createCharacter(THREE) {

@@ -1482,7 +1482,7 @@ export function alignAndVerifyModelBBox(THREE, obj, spaceSpec = {}, tol = 0.05) 
   const bv = new THREE.Vector3();
   let hasMesh = false;
   obj.traverse((o) => {
-    if (o.isMesh && !o.userData?.isMechaFx) {
+    if (o.isMesh && !o.userData?.isMechaFx && o.material?.blending !== THREE.AdditiveBlending) {
       hasMesh = true;
       box.expandByObject(o);
     }
@@ -2284,4 +2284,66 @@ export function createHeroTurntable(THREE, radius = 1.12) {
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(r * 1.38, 64), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.y = -(hMain + hSub) - 0.003; g.add(shadow);
   return g;
+}
+
+export const LAYER_STATIC_BLD=1,LAYER_VEHICLE=2,LAYER_HERO=4,LAYER_NPC=8,LAYER_ZOMBIE=16,LAYER_JSD_PROXY=32,LAYER_DEBRIS=64;
+export function WorldSpatialHashGrid(cs=4){
+  const sC=new Map(),dC=new Map(),dM=new Map(),seen=new Set(),inv=1/cs,kOf=(gx,gz)=>((gx+32768)<<16)|((gz+32768)&0xffff),st={broadphasePairs:0,narrowphaseTests:0,staticCount:0,stepMs:0};
+  const tog=(m,e,x0,z0,x1,z1,add)=>{for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const k=kOf(x,z);let a=m.get(k);if(add){if(!a){a=[];m.set(k,a);}a.push(e);}else if(a){const i=a.indexOf(e);if(i>=0){a[i]=a[a.length-1];a.pop();}}}};
+  function registerStatic(item,x0,z0,x1,z1,mask=LAYER_STATIC_BLD){tog(sC,{item,mask},Math.floor(x0*inv),Math.floor(z0*inv),Math.floor(x1*inv),Math.floor(z1*inv),1);st.staticCount++;}
+  function rebuildStatic(list){sC.clear();st.staticCount=0;for(const c of list){if(!c)continue;const ax=c.ux!==undefined?Math.abs(c.ux)*c.hx+Math.abs(c.vx)*c.hz:0,az=c.ux!==undefined?Math.abs(c.uz)*c.hx+Math.abs(c.vz)*c.hz:0;registerStatic(c,c.ux!==undefined?c.cx-ax:c.minX,c.ux!==undefined?c.cz-az:c.minZ,c.ux!==undefined?c.cx+ax:c.maxX,c.ux!==undefined?c.cz+az:c.maxZ,c.isJsdProxy?LAYER_JSD_PROXY:LAYER_STATIC_BLD);}}
+  function upsertDynamic(id,item,x,z,r=.5,mask=LAYER_NPC){
+    const x0=Math.floor((x-r)*inv),x1=Math.floor((x+r)*inv),z0=Math.floor((z-r)*inv),z1=Math.floor((z+r)*inv),rec=dM.get(id);
+    if(rec&&rec.x0===x0&&rec.x1===x1&&rec.z0===z0&&rec.z1===z1&&rec.mask===mask){rec.e.item=item;return;}
+    if(rec)tog(dC,rec.e,rec.x0,rec.z0,rec.x1,rec.z1,0);
+    const e=rec?rec.e:{item,mask};e.item=item;e.mask=mask;tog(dC,e,x0,z0,x1,z1,1);
+    if(rec){rec.x0=x0;rec.x1=x1;rec.z0=z0;rec.z1=z1;rec.mask=mask;}else dM.set(id,{x0,x1,z0,z1,mask,e});
+  }
+  function removeDynamic(id){const r=dM.get(id);if(r){tog(dC,r.e,r.x0,r.z0,r.x1,r.z1,0);dM.delete(id);}}
+  function queryBox(minX,minZ,maxX,maxZ,mask=255,out=[]){
+    out.length=0;seen.clear();const x0=Math.floor(minX*inv),x1=Math.floor(maxX*inv),z0=Math.floor(minZ*inv),z1=Math.floor(maxZ*inv),uS=(mask&33)!==0,uD=(mask&94)!==0;
+    for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const k=kOf(gx,gz);for(const mp of(uS&&uD?[sC,dC]:uS?[sC]:uD?[dC]:[])){const a=mp.get(k);if(a)for(let i=0;i<a.length;i++){const e=a[i];if((e.mask&mask)&&!seen.has(e.item)){seen.add(e.item);out.push(e.item);}}}}
+    st.broadphasePairs+=out.length;return out;
+  }
+  return{registerStatic,rebuildStatic,upsertDynamic,removeDynamic,queryCell9:(x,z,m=255,o=[])=>queryBox(x-cs,z-cs,x+cs,z+cs,m,o),queryRadius:(x,z,r,m=255,o=[])=>queryBox(x-r,z-r,x+r,z+r,m,o),querySegmentAABB:(x0,z0,x1,z1,p=2,m=255,o=[])=>queryBox(Math.min(x0,x1)-p,Math.min(z0,z1)-p,Math.max(x0,x1)+p,Math.max(z0,z1)+p,m,o),addNarrowTest:(n=1)=>{st.narrowphaseTests+=n;},setStepMs:v=>{st.stepMs=v;},resetTickStats:()=>{st.broadphasePairs=0;st.narrowphaseTests=0;},stats:()=>({...st,cellSize:cs,staticCells:sC.size,dynamicCells:dC.size,dynamicCount:dM.size})};
+}
+export function sweptCircleVsBoxTOI(x0,z0,dx,dz,r,c){
+  let ax=x0,az=z0,adx=dx,adz=dz,ux=1,uz=0,vx=0,vz=1,xA,xB,zA,zB;
+  if(c.ux!==undefined){ux=c.ux;uz=c.uz;vx=c.vx;vz=c.vz;const rx=x0-c.cx,rz=z0-c.cz;ax=rx*ux+rz*uz;az=rx*vx+rz*vz;adx=dx*ux+dz*uz;adz=dx*vx+dz*vz;xA=-c.hx-r;xB=c.hx+r;zA=-c.hz-r;zB=c.hz+r;}
+  else{xA=c.minX-r;xB=c.maxX+r;zA=c.minZ-r;zB=c.maxZ+r;}
+  let t0=0,t1=1,lx=0,lz=0;
+  for(const[p,d,lo,hi,axN]of[[ax,adx,xA,xB,0],[az,adz,zA,zB,1]]){
+    if(Math.abs(d)<1e-8){if(p<lo||p>hi)return{hit:false};continue;}
+    let a=(lo-p)/d,b=(hi-p)/d,s=d>0?-1:1;if(a>b){const t=a;a=b;b=t;}
+    if(a>t0){t0=a;lx=axN?0:s;lz=axN?s:0;}if(b<t1)t1=b;if(t0>t1)return{hit:false};
+  }
+  return{hit:t0>=0&&t0<=1&&(lx!==0||lz!==0),t:t0,nx:lx*ux+lz*vx,nz:lx*uz+lz*vz};
+}
+export function resolveImpulse2D(m1,v1x,v1z,m2,v2x,v2z,nx,nz,e=.2,rx=0,rz=0,I1=0){
+  const vr=(v1x-v2x)*nx+(v1z-v2z)*nz;if(vr>=0)return{j:0,vRel:0,dv1x:0,dv1z:0,dv2x:0,dv2z:0,dEk:0,dOmega1:0,impactIntensity:0};
+  const i1=m1>0&&Number.isFinite(m1)?1/m1:0,i2=m2>0&&Number.isFinite(m2)?1/m2:0,dn=i1+i2;
+  if(dn<=0)return{j:0,vRel:0,dv1x:0,dv1z:0,dv2x:0,dv2z:0,dEk:0,dOmega1:0,impactIntensity:0};
+  const mu=1/dn,j=-(1+e)*mu*vr,dEk=.5*mu*vr*vr*(1-e*e),jx=j*nx,jz=j*nz;
+  return{j,vRel:-vr,dv1x:jx*i1,dv1z:jz*i1,dv2x:-jx*i2,dv2z:-jz*i2,dEk,dOmega1:I1>0?(rx*jz-rz*jx)/I1:0,impactIntensity:Math.min(1,Math.sqrt(dEk/3e4))};
+}
+export function deriveCollisionProxyFromSpace(spec={},kind='building'){
+  const s=spec.space||spec.spatial_spec||spec,b=spec.bbox_spec||{},mn=Array.isArray(s.bbox_min)?s.bbox_min:b.min,mx=Array.isArray(s.bbox_max)?s.bbox_max:b.max;
+  const w=mn&&mx?+(mx[0]-mn[0]).toFixed(4):+(s.width_m||b.w||2),h=mn&&mx?+(mx[1]-mn[1]).toFixed(4):+(s.height_m||b.h||2),l=mn&&mx?+(mx[2]-mn[2]).toFixed(4):+(s.length_m||s.depth_m||b.l||2);
+  if(kind==='vehicle')return{shape:'capsule',w,h,l,r:+(w*.5).toFixed(4),halfLen:+Math.max(0,(l-w)*.5).toFixed(4),anchor:'foot_bottom_center',tol_m:.05};
+  if(kind==='character')return{shape:'capsule',r:+Math.max(.28,Math.max(w,l)*.5).toFixed(4),h,anchor:'foot_bottom_center',tol_m:.05};
+  return{shape:'box',w,h,l,hx:+(w*.5).toFixed(4),hy:+(h*.5).toFixed(4),hz:+(l*.5).toFixed(4),anchor:'foot_bottom_center',tol_m:.05};
+}
+export function verifyAndRegisterJsdProxy(THREE,root,ms={},grid=null,opts={}){
+  const sp=ms.space||ms.spatial_spec||{},code=ms.code||ms.id||'jsd',chk=alignAndVerifyModelBBox(THREE,root,sp,.05);
+  const px=deriveCollisionProxyFromSpace(ms,opts.kindHint||(ms.category==='vehicle'?'vehicle':ms.category==='character'?'character':'building'));
+  const au=(globalThis.__jsdAudit||={passed:[],rejected:[],proxies:{}});au.proxies[code]={...px,ok:chk.ok,maxErr:chk.maxErr,isStatic:!!opts.isStatic};
+  if(!chk.ok){au.rejected.push({code,maxErr:chk.maxErr,errAxis:chk.errAxis});return{ok:false,chk,proxy:px};}
+  if(!au.passed.includes(code))au.passed.push(code);
+  if(grid&&opts.isStatic&&opts.pos){const p=opts.pos,y=opts.yaw||0,c=Math.cos(y),s=Math.sin(y),hx=px.hx||px.w*.5||1,hz=px.hz||px.l*.5||1;grid.registerStatic({cx:p.x||0,cz:p.z||0,ux:c,uz:-s,vx:s,vz:c,hx,hz,minY:p.y||0,maxY:(p.y||0)+(px.h||4),isJsdProxy:true,code},(p.x||0)-hx-hz,(p.z||0)-hx-hz,(p.x||0)+hx+hz,(p.z||0)+hx+hz,LAYER_JSD_PROXY);}
+  return{ok:true,chk,proxy:px};
+}
+export function applyDitherLodMaterial(mat,fadeU={value:1}){
+  if(!mat||mat.userData?._ditherApplied)return mat;mat.userData._ditherApplied=true;mat.userData._lodFade=fadeU;const pc=mat.onBeforeCompile;
+  mat.onBeforeCompile=(sh,r)=>{if(pc)pc(sh,r);sh.uniforms.uLodFade=fadeU;sh.fragmentShader='uniform float uLodFade;\n'+sh.fragmentShader.replace('#include <dithering_fragment>',`if(uLodFade<.999){vec2 dxy=floor(mod(gl_FragCoord.xy,4.));if(uLodFade<=(mod(dxy.x*3.+dxy.y*5.,16.)+.5)/16.)discard;}\n#include <dithering_fragment>`);};
+  return mat;
 }
