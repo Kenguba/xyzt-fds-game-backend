@@ -3858,7 +3858,7 @@ function resolveCollision(pos, radius, height, opts){
       const cMaxY = c.maxY !== undefined ? c.maxY : 9999;
       if(capTop < cMinY + 0.05 || pos.y > cMaxY - 0.35) continue;
     }
-    if(c.e&&!opts?.skipChars&&radius<=.65){const e=c.e,r=radius,x=pos.x,z=pos.z,d=Math.abs(x-(e.minX+e.maxX)/2)<=e.dw/2-r*.35&&pos.y<e.by+e.dh-.1;if((x>c.minX&&x<c.maxX&&z>c.minZ&&z<c.maxZ)||(d&&z>=e.maxZ-r&&z<=c.maxZ+r)){pos.x=Math.max(e.minX+r,Math.min(x,e.maxX-r));pos.z=Math.max(e.minZ+r,d?z:Math.min(z,e.maxZ-r));continue;}}
+    if(c.e&&!opts?.skipChars&&radius<=.65){const e=c.e,r=radius,x=pos.x,z=pos.z,d=e.op>.55&&Math.abs(x-(e.minX+e.maxX)/2)<=e.dw/2-r*.35&&pos.y<e.by+e.dh-.1;if((x>c.minX&&x<c.maxX&&z>c.minZ&&z<c.maxZ)||(d&&z>=e.maxZ-r&&z<=c.maxZ+r)){pos.x=Math.max(e.minX+r,Math.min(x,e.maxX-r));pos.z=Math.max(e.minZ+r,d?z:Math.min(z,e.maxZ-r));continue;}}
     if(c.ux !== undefined){
       const rx=pos.x-c.cx, rz=pos.z-c.cz, lx=rx*c.ux+rz*c.uz, lz=rx*c.vx+rz*c.vz;
       const qx=Math.max(-c.hx,Math.min(lx,c.hx)), qz=Math.max(-c.hz,Math.min(lz,c.hz));
@@ -6254,14 +6254,20 @@ const progressWrap = document.getElementById('progressWrap');
 async function hideProgressBar(delayMs=400){
   if(window.__progressHidden) return;
   try{
-    setLoadProgress(95, '正在完成角色模型与天空资源预缓存...');
+    const _t0=performance.now();
+    setLoadProgress(93,'正在预加载共用建筑壳、外观贴图与车辆模型...');
     await Promise.race([
-      Promise.allSettled([heroReadyPromise, window.__skyMountPromise || Promise.resolve(), trafficPromise]),
-      new Promise(r=>setTimeout(r, 1800))
+      Promise.allSettled([heroReadyPromise,window.__skyMountPromise||Promise.resolve(),trafficPromise]),
+      new Promise(r=>setTimeout(r,2200))
     ]);
-    try{ if(heroState){ window.__cullingSystem?.step(camera, heroState.pos, 0); updateSeedVegetation(heroState.pos.x, heroState.pos.z, clock.elapsedTime); } }catch(_){}
+    setLoadProgress(97,'正在预编译着色器与上传 GPU 几何...');
+    try{
+      if(heroState){window.__cullingSystem?.step(camera,heroState.pos,0);updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);window.__sharedBuildingSpace?.tickDoors(heroState.pos,0);}
+      renderer.compile(scene,camera);renderer.render(scene,camera);
+      window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:window.__fdsAssetCache?.stats?.().hits||0};
+    }catch(_){}
   }catch(_e){}
-  setLoadProgress(100, '加载完成 · 正在进入横滨大世界');
+  setLoadProgress(100,'全部渲染就绪 · 正在进入横滨大世界');
   setTimeout(()=>{
     if(!progressWrap) return;
     progressWrap.classList.add('hidden');
@@ -7772,7 +7778,7 @@ function renderLoop(){
   }
   const _isAirborne = !!(window.__skyFlight && window.__skyFlight.isActive());
   const _highAir = _isAirborne && (camera.position.y > 16 || heroState.pos.y > 16);
-  if(!_highAir&&(_frameIdx&1)===0){updatePetals(dt*2,clock.elapsedTime);updateFishing(dt*2);(_frameIdx&7)||window.__interiorShellPool?.update(heroState.pos);}
+  if(!_highAir&&(_frameIdx&1)===0){updatePetals(dt*2,clock.elapsedTime);updateFishing(dt*2);window.__sharedBuildingSpace?.tickDoors(heroState.pos,dt*2);}
   // R33 固定步长累加器(1/60s) + 平台先行速度继承 + 位置/平台/骨骼同帧同步
   const FIXED_DT = 1 / 60;
   window.__physAccum = Math.min((window.__physAccum || 0) + dt, FIXED_DT * 2);
@@ -12025,7 +12031,7 @@ c.e=e;B.push(e);const mf=sp.interior_mode==='full_multi_floor'?fl:Math.min(fl,2)
 for(let f=1;f<mf;f++)heightZones.push({...e,y:by+f*fh});
 if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.maxX-.1,minZ:e.minZ+.4,maxZ:e.maxZ-.4,y0:by+fh,y1:by,axis:'z',stepH:.26});
 }colliders.push(c);}
-        window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
+        window.__sharedBuildingSpace?.build(B);window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
         if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
         if(typeof window.__regroundNpcs === 'function') window.__regroundNpcs();
         window.__colliderAudit = () => ({
@@ -12228,18 +12234,50 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
   }
   return { syncBuildings, syncViewport, loadViaductJsd, status, getGroup: () => backendGroup };
 })();
-window.__interiorShellPool=(()=>{
-const P=[],pal=[[0xc8a97e,0xefe6d5,0x9c7a54],[0xd6d2c8,0xf4f0e8,0x8d6e63],[0xc9cfd6,0xe2e6eb,0x5c6b7a]].map(a=>a.map(color=>new THREE.MeshLambertMaterial({color})));
-const bOf=m=>/mixed|comm|urban|arcade/.test(m)?1:/office|land|fact|cust|shuto_t|kunlun/.test(m)?2:0;let sp=0,rc=0;
-function update(p){
-const D=e=>Math.max(e.minX-p.x,0,p.x-e.maxX)**2+Math.max(e.minZ-p.z,0,p.z-e.maxZ)**2,N=(window.__r30Blds||[]).filter(e=>D(e)<196).sort((a,b)=>D(a)-D(b)).slice(0,4);
-for(const s of P)if(s.e&&!N.includes(s.e)){s.g.visible=!(s.e=0);rc++;}
-for(const e of N){if(P.some(s=>s.e===e))continue;let s=P.find(x=>!x.e);
-if(!s){const g=new THREE.Group(),c=[];for(let i=0;i<9;i++)g.add(c[i]=new THREE.Mesh(window.__sharedPool.unitBox));scene.add(g);P.push(s={g,c});}
-const k=bOf(e.m),t=pal[k],{minX:x0,maxX:x1,minZ:z0,maxZ:z1,by:y,fh:h,dw,dh}=e,w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,ym=y+h/2,sw=(w-dw)/2||.1,lh=h>dh?h-dh:.1;
-[[cx,y,cz,w,.1,d],[cx,y+h,cz,w,.1,d],[cx,ym,z0,w,h,.1],[x0,ym,cz,.1,h,d],[x1,ym,cz,.1,h,d],[x0+sw/2,ym,z1,sw,h,.1],[x1-sw/2,ym,z1,sw,h,.1],[cx,y+dh+lh/2,z1,dw,lh,.1],[x1-.6,y+h/4,cz,1,h/2,d/2]].forEach(([x,Y,z,u,v,l],i)=>{const m=s.c[i];m.position.set(x,Y,z);m.scale.set(u,v,l);m.material=t[i?i>7?2:1:0];});
-s.c[8].visible=e.fl>1||k==1;s.e=e;s.b=k;s.g.visible=true;sp++;}}
-return{update,batch:bOf,status:()=>({pool:P.length,active:P.filter(s=>s.e).map(s=>[s.e.backendId,s.b+1]),sp,rc})};
+window.__sharedBuildingSpace=window.__interiorShellPool=(()=>{
+const pal=[[0xc8a97e,0xefe6d5,0x9c7a54,0x8b5a2b],[0xd6d2c8,0xf4f0e8,0x8d6e63,0x6e7b8b],[0xc9cfd6,0xe2e6eb,0x5c6b7a,0x4a5b6c]];
+const bOf=m=>/mixed|comm|urban|arcade/.test(m)?1:/office|land|fact|cust|shuto_t|kunlun/.test(m)?2:0;
+const _m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler(),_c=new THREE.Color(),mat=new THREE.MeshLambertMaterial({color:0xffffff});
+let grp=null,drIM=null,blds=[],animN=0,openN=0;
+function setD(i,e){
+  const a=e.op*1.48,hx=e.cx-e.dw/2;
+  _p.set(hx+Math.cos(a)*e.dw/2,e.by+e.dh/2,e.maxZ-Math.sin(a)*e.dw/2);
+  _q.setFromEuler(_e.set(0,a,0));_s.set(e.dw,e.dh,.1);
+  _m.compose(_p,_q,_s);drIM.setMatrixAt(i,_m);
+}
+function build(list){
+  if(grp){scene.remove(grp);grp=drIM=null;}
+  blds=list||[];const n=blds.length;if(!n)return;
+  const g=window.__sharedPool.unitBox,mk=(k,cnt)=>{const im=new THREE.InstancedMesh(g,mat,cnt);im.frustumCulled=false;im.userData.sharedShell=k;return im;};
+  grp=new THREE.Group();grp.name='shared_building_space';
+  const flIM=mk('floor',n*2),wlIM=mk('wall',n*6),stIM=mk('stair',n);drIM=mk('door',n);
+  const put=(im,idx,x,y,z,u,v,l,col)=>{_p.set(x,y,z);_q.identity();_s.set(u,v,l);_m.compose(_p,_q,_s);im.setMatrixAt(idx,_m);im.setColorAt(idx,_c.setHex(col));};
+  for(let i=0;i<n;i++){
+    const e=blds[i],k=bOf(e.m),t=pal[k],{minX:x0,maxX:x1,minZ:z0,maxZ:z1,by:y,fh:h,dw,dh}=e,w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,ym=y+h/2,sw=Math.max(.1,(w-dw)/2),lh=Math.max(.1,h-dh);
+    e.cx=cx;e.t=0;e.op=0;
+    put(flIM,i*2,cx,y,cz,w,.1,d,t[0]);put(flIM,i*2+1,cx,y+h,cz,w,.1,d,t[0]);
+    put(wlIM,i*6,cx,ym,z0,w,h,.1,t[1]);put(wlIM,i*6+1,x0,ym,cz,.1,h,d,t[1]);put(wlIM,i*6+2,x1,ym,cz,.1,h,d,t[1]);
+    put(wlIM,i*6+3,x0+sw/2,ym,z1,sw,h,.1,t[1]);put(wlIM,i*6+4,x1-sw/2,ym,z1,sw,h,.1,t[1]);put(wlIM,i*6+5,cx,y+dh+lh/2,z1,dw,lh,.1,t[1]);
+    if(e.fl>1||k===1)put(stIM,i,x1-.6,y+h/4,cz,1,h/2,d/2,t[2]);else put(stIM,i,cx,y-99,cz,0,0,0,t[2]);
+    setD(i,e);drIM.setColorAt(i,_c.setHex(t[3]));
+  }
+  for(const im of[flIM,wlIM,stIM,drIM]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;grp.add(im);}
+  scene.add(grp);
+}
+function tickDoors(p,dt){
+  if(!drIM||!blds.length)return;
+  let dirty=false;animN=0;openN=0;
+  for(let i=0;i<blds.length;i++){
+    const e=blds[i],dx=p.x-e.cx,dz=p.z-e.maxZ,d2=dx*dx+dz*dz;
+    if(d2>324&&e.t===0)continue;
+    animN++;
+    const near=Math.abs(p.y-e.by)<e.dh+1.5&&d2<(e.t>.5?19.36:10.24),nt=Math.max(0,Math.min(1,e.t+(near?dt:-dt)/.42));
+    if(nt!==e.t){e.t=nt;e.op=nt<.5?4*nt*nt*nt:1-Math.pow(-2*nt+2,3)/2;setD(i,e);dirty=true;}
+    if(e.op>.55)openN++;
+  }
+  if(dirty)drIM.instanceMatrix.needsUpdate=true;
+}
+return{build,tickDoors,update:p=>tickDoors(p,.033),batch:bOf,status:()=>({mode:'permanent_instanced_shared',instances:blds.length,drawCalls:grp?4:0,animNear:animN,doorsOpen:openN})};
 })();
 
 // [Changfeng 1:1 Sky Script-Zone Fusion] Official backend /api/script-zones (sky_changfeng_cloudsea)

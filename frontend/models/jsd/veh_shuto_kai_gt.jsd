@@ -20,39 +20,27 @@ async function unpack(THREE) {
   const len = new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len)));
   let offset = 4 + len;
-  const meshes = { A: {}, B: {}, W: {} };
-  for (const [kind, key, n, ni] of header.parts) {
-    const g = new THREE.BufferGeometry();
-    const input = new Int16Array(b.buffer, b.byteOffset + offset, 6 * n);
-    const p = new Float32Array(n * 3), normal = new Int16Array(n * 3), shade = new Uint8Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const y = input[6*i+1] * .0001, x = Math.abs(input[6*i]) * .0001, z = input[6*i+2] * .0001;
-      const ao = kind === 'W' ? .61 + .39 * Math.min(1, Math.max(0, (input[6*i] * .0001 + .03) * 6.1))
-        : Math.min(1, .37 + Math.max(0, y) * 1.01) * (Math.abs(z) < 1.93 && y < .68 && x < .775 ? .53 : 1);
-      for (let c = 0; c < 3; c++) { p[3*i+c] = input[6*i+c] * .0001; normal[3*i+c] = input[6*i+3+c]; shade[3*i+c] = Math.round(255 * ao); }
+  const S=header.styles,meshes={A:{},B:{},W:{}},B={A:{},B:{},W:{}},
+    bk=(k,d)=>d==='W'?(k==='tire'||k==='caliper'?k:'_W'):/^Wheel /.test(k)?'_S':/View$/.test(k)?'_R':/^(ice|Inst)/.test(k)?'_C':!/^(paint|pearl|carbon|glass|chmsl|lens|red|Flux|Ignition|warm|amber|Tach|Speed|Boost)/.test(k)?(S[k][1]>.5?'_M':'_D'):k;
+  Object.assign(S,{_M:['ffffff',.78,.22,0],_D:['ffffff',.14,.48,0],_S:['ffffff',.15,.45,0],_R:['ffffff',.94,.09,0],_C:['b8e6ff',.06,.22,3.2],_W:['ffffff',.78,.25,0]});
+  for(const[d,k,n,ni]of header.parts){const g=bk(k,d),s=B[d][g]||(B[d][g]={v:0,i:0,vo:0,io:0,u:/^(paint|pearl|glass|_R)$/.test(g)});s.v+=n;s.i+=ni;}
+  for(const d in B)for(const g in B[d]){const s=B[d][g];s.p=new Float32Array(s.v*3);s.n=new Int16Array(s.v*3);s.c=new Uint8Array(s.v*3);s.ix=new Uint16Array(s.i);if(s.u)s.uv=new Float32Array(s.v*2);}
+  const cl=v=>Math.min(1,Math.max(0,v));
+  for(const[d,k,n,ni]of header.parts){
+    const g=bk(k,d),s=B[d][g],inp=new Int16Array(b.buffer,b.byteOffset+offset,6*n),vo=s.vo,mg=g!==k,h=mg?parseInt(S[k][0],16):0xffffff,cr=[h>>16&255,h>>8&255,h&255];
+    for(let i=0;i<n;i++){
+      const y=inp[6*i+1]*.0001,x=Math.abs(inp[6*i])*.0001,z=inp[6*i+2]*.0001,
+        ao=d==='W'?.61+.39*cl((inp[6*i]*.0001+.03)*6.1):Math.min(1,.37+Math.max(0,y)*1.01)*(Math.abs(z)<1.93&&y<.68&&x<.775?.53:1);
+      for(let c=0;c<3;c++){s.p[(vo+i)*3+c]=inp[6*i+c]*.0001;s.n[(vo+i)*3+c]=inp[6*i+3+c];s.c[(vo+i)*3+c]=Math.round(ao*cr[c]);}
+      if(s.uv){const X=s.p[(vo+i)*3],Y=s.p[(vo+i)*3+1],Z=s.p[(vo+i)*3+2];
+        if(k==='WingView'){const sg=Math.sign(X),dx=X-sg*.981,dz=Z+(KIND==='A'?.452:.19);s.uv[(vo+i)*2]=cl(.5+(dx*Math.cos(.39)+sg*dz*Math.sin(.39))/.224);s.uv[(vo+i)*2+1]=cl(.5+(Y-.93)/.092);}
+        else if(k==='RearView'){s.uv[(vo+i)*2]=cl(.5+(X-.057)/.208);s.uv[(vo+i)*2+1]=cl(.5+(Y-(KIND==='A'?1.064:1.195))/.058);}
+        else{s.uv[(vo+i)*2]=(k==='glass'?X*(1.84-.84*Y):X+.73*Y)*.91;s.uv[(vo+i)*2+1]=((k==='glass'?.07:.49)*Y-Z)*.91;}}
     }
-    offset += n * 12;
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3, true));
-    g.setAttribute('color', new THREE.BufferAttribute(shade, 3, true));
-    if (key === 'paint' || key === 'pearl' || key === 'glass' || key === 'WingView' || key === 'RearView') {
-      const uv = new Float32Array(2 * n), clamp = v => Math.min(1, Math.max(0, v));
-      for (let i = 0; i < n; i++) {
-        const x = p[3*i], y = p[3*i+1], z = p[3*i+2];
-        if (key === 'WingView') { const sign = Math.sign(x), dx = x - sign * .981, dz = z + (KIND === 'A' ? .452 : .190);
-          uv[i*2] = clamp(.5 + (dx * Math.cos(.39) + sign * dz * Math.sin(.39)) / .224); uv[i*2+1] = clamp(.5 + (y - .93) / .092); }
-        else if (key === 'RearView') { uv[i*2] = clamp(.5 + (x - .057) / .208); uv[i*2+1] = clamp(.5 + (y - (KIND === 'A' ? 1.064 : 1.195)) / .058); }
-        else { uv[i*2] = (key === 'glass' ? x * (1.84 - .84 * y) : x + .73 * y) * .91; uv[i*2+1] = ((key === 'glass' ? .07 : .49) * y - z) * .91; }
-      }
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    }
-    g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.buffer, b.byteOffset + offset, ni), 1));
-    offset += ni * 2;
-    g.computeBoundingSphere();
-    meshes[kind][key] = g;
+    offset+=n*12;const ix=new Uint16Array(b.buffer,b.byteOffset+offset,ni);for(let i=0;i<ni;i++)s.ix[s.io++]=ix[i]+vo;offset+=ni*2;s.vo+=n;
   }
-  _cache = { meshes, wheels: header.wheels, styles: header.styles };
-  return _cache;
+  for(const d in B)for(const k in B[d]){const s=B[d][k],g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(s.p,3));g.setAttribute('normal',new THREE.BufferAttribute(s.n,3,true));g.setAttribute('color',new THREE.BufferAttribute(s.c,3,true));if(s.uv)g.setAttribute('uv',new THREE.BufferAttribute(s.uv,2));g.setIndex(new THREE.BufferAttribute(s.ix,1));g.computeBoundingSphere();meshes[d][k]=g;}
+  return _cache={meshes,wheels:header.wheels,styles:S};
 }
 let _pC, _dC, _hG; const _shM = {}, _dM = /^(paint|pearl|Ignition|Flux|chmsl|red|lens)$/;
 function plate(THREE) {
@@ -98,62 +86,30 @@ export async function createVehicle(THREE, opts = {}) {
   const root = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group(), chassis = new THREE.Group(), materials = {};
   root.name = model.name; inner.rotation.y = Math.PI; root.add(inner); inner.add(chassis); chassis.add(body); body.position.y = -.385;
   const { meshes, styles, wheels } = cache;
-  function fill(where, geos, caliper) {
-    for (const key in geos) {
-      if (!materials[key]) {
-        const sh = !_dM.test(key);
-        if (sh && _shM[key]) materials[key] = _shM[key];
-        else {
-          const [hex, metalness, roughness, power] = styles[key], base = parseInt(hex, 16);
-          const o = { color:base, roughness, metalness, vertexColors:true, side:key==='glass'?THREE.DoubleSide:THREE.FrontSide, emissive:power?base:0, emissiveIntensity:power, envMapIntensity:1.03 };
-          if (key === 'paint' || key === 'pearl') {
-            o.clearcoat = .91; o.clearcoatRoughness = .077; o.envMapIntensity = 1.32;
-            if (opts.paintHex != null) o.color = opts.paintHex;
-            materials[key] = new THREE.MeshPhysicalMaterial(o);
-          } else {
-            if (key === 'glass') { o.envMapIntensity = 2.04; o.transparent = true; o.opacity = .828; o.depthWrite = true; }
-            if (key === 'Cabin satin' || key === 'Nappa' || key === 'Ultrasuede') o.envMapIntensity = .26;
-            materials[key] = new THREE.MeshStandardMaterial(o);
-          }
-          materials[key].name = key; if (sh) _shM[key] = materials[key];
-        }
-      }
-      const m = new THREE.Mesh(geos[key], materials[key]); m.name = key; m.castShadow = /^(paint|pearl|carbon)$/.test(key); m.receiveShadow = true;
-      (key === 'caliper' ? caliper : where).add(m);
-    }
-  }
-  const halo = lensBloom(THREE);
-  fill(body, meshes[KIND]); body.add(plate(THREE), dialMarks(THREE), halo);
-  const dy = INDEX * .038, dz = INDEX * .149;
-  function pivot(name, x, y, z, labels) {
-    const p = new THREE.Group(); p.name = name; p.position.set(x, y + dy, z + dz);
-    for (const label of labels) { const m = body.getObjectByName(label); if (m) { m.position.sub(p.position); p.add(m); } }
-    body.add(p); return p;
-  }
-  const steering = pivot('Steering hub', .369, .706, -.191, ['Wheel leather', 'Wheel insert', 'Wheel marker']);
-  const column = new THREE.Vector3(0, .27, 1).normalize();
-  const tach = pivot('Engine rpm', .367, .731, -.361, ['Tachometer']);
-  const speedo = pivot('Road speed', .462, .731, -.361, ['Speedometer']);
-  const boost = pivot('Load', .272, .731, -.361, ['Boost']);
-  const axles = wheels[0].map(([x, y, z], i) => {
-    const steer = new THREE.Group(), spin = new THREE.Group();
-    steer.position.set(x, y, z); steer.scale.x = i % 2 === 0 ? -1 : 1; steer.add(spin); inner.add(steer);
-    fill(spin, meshes.W, steer);
-    return { steer, spin, y };
-  });
-  chassis.position.y = .385;
-  function update(dt, s = {}) {
-    const speed = typeof s === 'number' ? s : (s.speed || 0);
-    steering.quaternion.setFromAxisAngle(column, -10.3 * (s.steer || 0));
-    tach.rotation.z = -4.43 * Math.min(1, Math.max(0, s.rpm || speed * 95 + 975) / 9000);
-    speedo.rotation.z = -4.43 * Math.min(1, Math.abs(speed) * 3.6 / 320);
-    boost.rotation.z = -4.43 * Math.min(1, Math.max(0, s.load || 0));
-    chassis.position.y = .385 + (s.heave || 0); chassis.rotation.x = s.pitch || 0; chassis.rotation.z = s.roll || 0;
-    for (let i = 0; i < 4; i++) {
-      const { steer, spin } = axles[i];
-      if (i < 2) steer.rotation.y = -(s.steer || 0);
-      spin.rotation.x = (spin.rotation.x - dt * speed / .348) % (2 * Math.PI);
-    }
+  const mat=(k,ds)=>{if(!materials[k]){const sh=!_dM.test(k);if(sh&&_shM[k])materials[k]=_shM[k];else{
+    const[h,m,r,p]=styles[k],b=parseInt(h,16),o={color:b,roughness:r,metalness:m,vertexColors:true,side:ds||k==='glass'?THREE.DoubleSide:THREE.FrontSide,emissive:p?b:0,emissiveIntensity:p,envMapIntensity:1.03};
+    if(k==='paint'||k==='pearl'){o.clearcoat=.91;o.clearcoatRoughness=.077;o.envMapIntensity=1.32;if(opts.paintHex!=null)o.color=opts.paintHex;materials[k]=new THREE.MeshPhysicalMaterial(o);}
+    else{if(k==='glass'){o.envMapIntensity=2.04;o.transparent=true;o.opacity=.828;o.depthWrite=true;}materials[k]=new THREE.MeshStandardMaterial(o);}
+    materials[k].name=k;if(sh)_shM[k]=materials[k];}}return materials[k];};
+  for(const k in meshes[KIND]){const m=new THREE.Mesh(meshes[KIND][k],mat(k));m.name=k;m.castShadow=/^(paint|pearl|carbon)$/.test(k);m.receiveShadow=true;body.add(m);}
+  const halo=lensBloom(THREE);body.add(plate(THREE),dialMarks(THREE),halo);
+  const dy=INDEX*.038,dz=INDEX*.149,pv=(n,x,y,z,k)=>{const p=new THREE.Group();p.name=n;p.position.set(x,y+dy,z+dz);const m=body.getObjectByName(k);if(m){m.position.sub(p.position);p.add(m);}body.add(p);return p;};
+  const steering=pv('Steering hub',.369,.706,-.191,'_S'),col=new THREE.Vector3(0,.27,1).normalize(),tach=pv('Engine rpm',.367,.731,-.361,'Tachometer'),speedo=pv('Road speed',.462,.731,-.361,'Speedometer'),boost=pv('Load',.272,.731,-.361,'Boost');
+  const mkW=k=>{const im=new THREE.InstancedMesh(meshes.W[k],mat(k,1),4);im.name=k;im.receiveShadow=true;inner.add(im);return im;};
+  const wT=mkW('tire'),wA=mkW('_W'),wC=mkW('caliper'),_m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler(0,0,0,'YXZ');let sp=0;
+  chassis.position.y=.385;
+  function update(dt,s={}){
+    const speed=typeof s==='number'?s:(s.speed||0);
+    steering.quaternion.setFromAxisAngle(col,-10.3*(s.steer||0));
+    tach.rotation.z=-4.43*Math.min(1,Math.max(0,s.rpm||speed*95+975)/9e3);
+    speedo.rotation.z=-4.43*Math.min(1,Math.abs(speed)*3.6/320);
+    boost.rotation.z=-4.43*Math.min(1,Math.max(0,s.load||0));
+    chassis.position.y=.385+(s.heave||0);chassis.rotation.x=s.pitch||0;chassis.rotation.z=s.roll||0;
+    sp=(sp-dt*speed/.348)%6.283185;
+    for(let i=0;i<4;i++){const[x,y,z]=wheels[0][i],st=i<2?-(s.steer||0):0;_p.set(x,y,z);_s.set(i%2?1:-1,1,1);
+      _q.setFromEuler(_e.set(0,st,0));_m.compose(_p,_q,_s);wC.setMatrixAt(i,_m);
+      _q.setFromEuler(_e.set(sp,st,0));_m.compose(_p,_q,_s);wT.setMatrixAt(i,_m);wA.setMatrixAt(i,_m);}
+    wC.instanceMatrix.needsUpdate=wT.instanceMatrix.needsUpdate=wA.instanceMatrix.needsUpdate=true;
     const b = s.brake || 0;
     const rev = Math.min(1, (s.rpm || (speed * 95 + 975)) / 8300);
     halo.material.uniforms.power.value = 1.0 + b * 1.4;
