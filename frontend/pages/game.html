@@ -5524,12 +5524,7 @@ async function _loadJsdCached(url, codeHint){
   const p = (async () => {
     const ab = await _assetLayer.getOrFetchStatic(u, async () => (await fetch(u)).arrayBuffer(), mf?.content_hash || '');
     const txt = new TextDecoder().decode(ab);
-    if(txt.includes('PACK_B64') && window.__workerPool){
-      const m = txt.match(/PACK_B64\s*=\s*"([^"]{200,})"/);
-      if(m) window.__workerPool.run('decodeShutoJsdPack', { b64: m[1] }, [], 1, true).catch(()=>{});
-    }
     const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
-    if(mf?.content_hash && ab instanceof ArrayBuffer) await _assetLayer.commitAtomic({ code, version:mf.model_version||'1.0.0', hash:mf.content_hash, payload:ab }, mf.content_hash).catch(()=>{});
     return mod;
   })();
   _jsdModCache.set(ck, p); return p;

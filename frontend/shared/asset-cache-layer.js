@@ -37,7 +37,7 @@ export function createAssetCacheLayer(opts={}){
     store.put({...rec,bytes:rb,lastAccess:Date.now()});await new Promise((s,j)=>{tx.oncomplete=s;tx.onerror=j;});return{ok:true,bytes:rb};
   }
   async function getOrFetchStatic(url,fn,hk=''){
-    const abs=!/^https?:\/\//i.test(url)&&globalThis.location?new URL(url,location.href).href:url,mk=hk?`${abs}#${hk}`:abs,mh=getMem(mk);
+    const abs=!/^https?:\/\//i.test(url)&&globalThis.location?new URL(url,location.href).href:url,mk=abs,mh=getMem(mk);
     if(mh)return mh;
     const csOk=typeof caches!=='undefined'&&(location?.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location?.hostname||''));
     if(csOk)try{const m=await(await caches.open(CS)).match(mk);if(m){const b=await m.arrayBuffer();st.csHits++;st.bytesCached+=b.byteLength;putMem(mk,b,b.byteLength);return b;}}catch{}
@@ -50,7 +50,7 @@ export function createAssetCacheLayer(opts={}){
       const r=await fetch((base||'')+'/api/models/manifest',{headers:etag?{'If-None-Match':etag}:{}});
       if(r.status===304)return{ok:true,status:304,manifestSize:mf.size};if(!r.ok)return{ok:false,status:r.status};
       etag=r.headers.get('etag')||etag;const j=await r.json();st.unchanged=st.missing=st.changed=0;
-      for(const it of(j.items||[])){mf.set(it.model_code,it);const cur=await getIDB(it.model_code);if(!cur)st.missing++;else if(cur.hash&&it.content_hash&&cur.hash===it.content_hash&&cur.version===it.model_version)st.unchanged++;else st.changed++;}
+      await Promise.all((j.items||[]).map(async it=>{mf.set(it.model_code,it);const cur=await getIDB(it.model_code);if(!cur)st.missing++;else if(cur.hash&&it.content_hash&&cur.hash===it.content_hash&&cur.version===it.model_version)st.unchanged++;else st.changed++;}));
       return{ok:true,status:200,count:mf.size,unchanged:st.unchanged,missing:st.missing,changed:st.changed};
     }catch(e){return{ok:false,error:String(e)};}
   }
