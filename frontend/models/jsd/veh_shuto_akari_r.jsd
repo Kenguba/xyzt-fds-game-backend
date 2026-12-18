@@ -54,36 +54,34 @@ async function unpack(THREE) {
   _cache = { meshes, wheels: header.wheels, styles: header.styles };
   return _cache;
 }
+let _pC, _dC, _hG; const _shM = {}, _dM = /^(paint|pearl|Ignition|Flux|chmsl|red|lens)$/;
 function plate(THREE) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
-  const x = c.getContext('2d'); x.fillStyle = '#f1eee6'; x.fillRect(0, 0, 512, 256);
-  x.strokeStyle = '#97a4a4'; x.lineWidth = 8; x.strokeRect(2, 2, 508, 252);
-  x.fillStyle = '#11362f'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = '700 59px "Yu Gothic","Meiryo",sans-serif'; x.fillText(INDEX ? '横浜  330' : '品川  301', 256, 52);
-  x.font = 'bold 68px "Yu Gothic","Meiryo",sans-serif'; x.fillText(INDEX ? 'み' : 'さ', 57, 166);
-  x.font = '700 153px Arial,sans-serif'; x.fillText(INDEX ? '66-03' : '13-88', 288, 175, 373);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(.337, .167),
-    new THREE.MeshStandardMaterial({ map: tex, metalness: .16, roughness: .45, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: .68 }));
-  mesh.position.set(0, .482, (INDEX ? 2.24 : 2.28) + .055); mesh.name = 'Registration'; return mesh;
+  if (!_pC) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const x = c.getContext('2d'); x.fillStyle = '#f1eee6'; x.fillRect(0, 0, 512, 256);
+    x.strokeStyle = '#97a4a4'; x.lineWidth = 8; x.strokeRect(2, 2, 508, 252);
+    x.fillStyle = '#11362f'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 59px "Yu Gothic","Meiryo",sans-serif'; x.fillText(INDEX ? '横浜  330' : '品川  301', 256, 52);
+    x.font = 'bold 68px "Yu Gothic","Meiryo",sans-serif'; x.fillText(INDEX ? 'み' : 'さ', 57, 166);
+    x.font = '700 153px Arial,sans-serif'; x.fillText(INDEX ? '66-03' : '13-88', 288, 175, 373);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    _pC = [new THREE.PlaneGeometry(.337,.167), new THREE.MeshStandardMaterial({map:t,metalness:.16,roughness:.45,emissiveMap:t,emissive:0xffffff,emissiveIntensity:.68})];
+  }
+  const m = new THREE.Mesh(_pC[0], _pC[1]); m.position.set(0,.482,(INDEX?2.24:2.28)+.055); m.name='Registration'; return m;
 }
 function dialMarks(THREE) {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 384;
-  const ctx = c.getContext('2d'), scale = 3200;
-  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-  for (const [cx, r, count, step, units] of [[-.095,.038,5,20,'LOAD'],[0,.055,9,1,'×1000'],[.095,.038,4,80,'km/h']]) {
-    const x = 512 + scale * cx, rr = r * scale;
-    ctx.font = 'bold ' + (cx ? 21 : 29) + 'px Arial';
-    for (let i = 0; i <= count; i++) { const a = Math.PI + .64 - 4.43 * i / count;
-      ctx.fillStyle = cx === 0 && i >= 8 ? '#fc7e57' : '#d3ecfc';
-      ctx.fillText(String(i * step), x + Math.cos(a) * .535 * rr, 192 - Math.sin(a) * .535 * rr); }
-    ctx.fillStyle = '#92bfd7'; ctx.font = 'bold ' + (cx ? 18 : 22) + 'px Arial';
-    ctx.fillText(units, x, 192 + rr * .55);
+  if (!_dC) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 384;
+    const q = c.getContext('2d'), s = 3200; q.textBaseline = 'middle'; q.textAlign = 'center';
+    for (const [cx,r,n,st,u] of [[-.095,.038,5,20,'LOAD'],[0,.055,9,1,'×1000'],[.095,.038,4,80,'km/h']]) {
+      const x = 512+s*cx, rr = r*s; q.font = 'bold '+(cx?21:29)+'px Arial';
+      for (let i=0;i<=n;i++){const a=Math.PI+.64-4.43*i/n;q.fillStyle=cx===0&&i>=8?'#fc7e57':'#d3ecfc';q.fillText(String(i*st),x+Math.cos(a)*.535*rr,192-Math.sin(a)*.535*rr);}
+      q.fillStyle='#92bfd7'; q.font='bold '+(cx?18:22)+'px Arial'; q.fillText(u,x,192+rr*.55);
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    _dC = [new THREE.PlaneGeometry(.32,.12), new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:.89,depthWrite:false,alphaTest:.12})];
   }
-  const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(.32, .12),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: .89, depthWrite: false, alphaTest: .12 }));
-  mesh.name = 'Dial markings'; mesh.position.set(.367, .731 + .038 * INDEX, -.3645 + .149 * INDEX); return mesh;
+  const m = new THREE.Mesh(_dC[0], _dC[1]); m.name='Dial markings'; m.position.set(.367,.731+.038*INDEX,-.3645+.149*INDEX); return m;
 }
 function lensBloom(THREE) {
   const material = new THREE.ShaderMaterial({
@@ -92,7 +90,7 @@ function lensBloom(THREE) {
     vertexShader: 'varying vec2 q; varying float gate; void main(){ q=position.xy; vec3 V=normalize(cameraPosition-modelMatrix[3].xyz); gate=smoothstep(.10,.72,dot(V,modelMatrix[2].xyz)); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: 'uniform float power,kai; varying vec2 q; varying float gate; void main(){ float x=abs(q.x),y=q.y; float first=exp(-8.4*length(vec2(x-.60,y*1.6))); float second=exp(-9.4*length(vec2(x-.787,y*1.4))); float flare=exp(-4.9*abs(x-.604)-96.*abs(y-.008)); float line=exp(-9.*max(0.,x-.72)-24.*abs(y-.035)); float attenuation=exp(-2.7*abs(y))*(1.-smoothstep(1.03,1.49,x)); float halo=(.45*first+.26*second+.34*flare+.135*line*(1.-kai))*attenuation; gl_FragColor=vec4(1.,.009,.014,gate*power*halo); }'
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.09), material);
+  const m = new THREE.Mesh(_hG||(_hG=new THREE.PlaneGeometry(3,1.09)), material);
   m.position.set(0, INDEX ? .759 : .737, INDEX ? 2.340 : 2.389); m.name = 'Rear lens scatter'; m.renderOrder = 25; return m;
 }
 export async function createVehicle(THREE, opts = {}) {
@@ -103,21 +101,24 @@ export async function createVehicle(THREE, opts = {}) {
   function fill(where, geos, caliper) {
     for (const key in geos) {
       if (!materials[key]) {
-        const [hex, metalness, roughness, power] = styles[key], base = parseInt(hex, 16);
-        const options = { color: base, roughness, metalness, vertexColors: true, side: THREE.DoubleSide,
-          emissive: power ? base : 0, emissiveIntensity: power, envMapIntensity: 1.03 };
-        if (key === 'paint' || key === 'pearl') {
-          options.clearcoat = .91; options.clearcoatRoughness = .077; options.envMapIntensity = 1.32;
-          if (opts.paintHex != null) options.color = opts.paintHex;
-          materials[key] = new THREE.MeshPhysicalMaterial(options);
-        } else {
-          if (key === 'glass') { options.envMapIntensity = 2.04; options.transparent = true; options.opacity = .828; options.depthWrite = true; }
-          if (key === 'Cabin satin' || key === 'Nappa' || key === 'Ultrasuede') options.envMapIntensity = .26;
-          materials[key] = new THREE.MeshStandardMaterial(options);
+        const sh = !_dM.test(key);
+        if (sh && _shM[key]) materials[key] = _shM[key];
+        else {
+          const [hex, metalness, roughness, power] = styles[key], base = parseInt(hex, 16);
+          const o = { color:base, roughness, metalness, vertexColors:true, side:key==='glass'?THREE.DoubleSide:THREE.FrontSide, emissive:power?base:0, emissiveIntensity:power, envMapIntensity:1.03 };
+          if (key === 'paint' || key === 'pearl') {
+            o.clearcoat = .91; o.clearcoatRoughness = .077; o.envMapIntensity = 1.32;
+            if (opts.paintHex != null) o.color = opts.paintHex;
+            materials[key] = new THREE.MeshPhysicalMaterial(o);
+          } else {
+            if (key === 'glass') { o.envMapIntensity = 2.04; o.transparent = true; o.opacity = .828; o.depthWrite = true; }
+            if (key === 'Cabin satin' || key === 'Nappa' || key === 'Ultrasuede') o.envMapIntensity = .26;
+            materials[key] = new THREE.MeshStandardMaterial(o);
+          }
+          materials[key].name = key; if (sh) _shM[key] = materials[key];
         }
-        materials[key].name = key;
       }
-      const m = new THREE.Mesh(geos[key], materials[key]); m.name = key; m.castShadow = true; m.receiveShadow = true;
+      const m = new THREE.Mesh(geos[key], materials[key]); m.name = key; m.castShadow = /^(paint|pearl|carbon)$/.test(key); m.receiveShadow = true;
       (key === 'caliper' ? caliper : where).add(m);
     }
   }

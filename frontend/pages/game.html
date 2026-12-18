@@ -4379,7 +4379,7 @@ function updateFollowCamera(dt){
     const c = nearC[j];
     const maxY = c.maxY !== undefined ? c.maxY : 12;
     const minY = c.minY !== undefined ? c.minY : -2;
-    if(oy > maxY + 1.2) continue;
+    if(oy > maxY + 1.2 && dy >= 0) continue;
     let tmin = 0, tmax = dist;
     if(Math.abs(dy) < 1e-6){ if(oy <= minY || oy >= maxY) continue; }
     else { let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
@@ -4403,7 +4403,8 @@ function updateFollowCamera(dt){
   if(snapCamera || dist < _camCurDist){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
   else _camCurDist += (dist - _camCurDist) * (1 - Math.exp(-dt * 8));
   camTargetPos.copy(_camFocus).addScaledVector(_camDir, _camCurDist);
-  camTargetPos.y = Math.max(camTargetPos.y, 0.7);
+  const camGnd = groundHeightAt(camTargetPos.x, camTargetPos.z, _camFocus.y + 1) + 0.45;
+  camTargetPos.y = Math.max(camTargetPos.y, Math.max(0.7, camGnd));
   camera.position.copy(camTargetPos);
   if(shakeT>0){ const a=shakeT/0.18*0.055; // 命中震屏
     camera.position.x+=(Math.random()*2-1)*a; camera.position.y+=(Math.random()*2-1)*a; }
@@ -5296,7 +5297,8 @@ function teleportHero(x, z){
   }
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
-  heroState.pos.set(x, groundHeightAt(x, z, 2), z); resetHeroMotion();
+  heroState.pos.set(x, groundHeightAt(x, z, 2), z); resolveCollision(heroState.pos);
+  heroState.pos.y = groundHeightAt(heroState.pos.x, heroState.pos.z, heroState.pos.y + 1.2); resetHeroMotion();
   heroState.heading = Math.PI; heroState.speed = 0;
   _syncHeroVisualTransform();
   camYaw = 0; camDist = 3.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
@@ -5780,9 +5782,17 @@ function exitVehicle(){
   const exitSpd = v.speed || 0;
   if(Math.abs(exitSpd) > 3){ v.state = 'coasting'; } // 高速跳车:车惯性滑行减速停下
   else { v.state = 'parked'; v.speed = 0; _saveTrafficState(v); }
-  const sideDist = v.kind==='car' ? 1.9 : 1.0;
-  const ex=v.pos.x-Math.cos(v.heading)*sideDist, ez=v.pos.z+Math.sin(v.heading)*sideDist, gy=groundHeightAt(ex,ez,(v.pos.y||0)+1);
-  heroState.pos.set(ex,gy,ez); resolveCollision(heroState.pos);
+  const sd = v.kind==='car' ? 1.9 : 1.0, fl = (v.len||4.4)*0.5+0.9, ch = Math.cos(v.heading), sh = Math.sin(v.heading);
+  const dirs = [[-ch*sd,sh*sd],[ch*sd,-sh*sd],[-sh*fl,-ch*fl],[sh*fl,ch*fl]];
+  let ex = v.pos.x + dirs[0][0], ez = v.pos.z + dirs[0][1], bestPen = 1e9;
+  for(const [ox,oz] of dirs){
+    const tx = v.pos.x+ox, tz = v.pos.z+oz, tp = {x:tx, y:(v.pos.y||0)+0.2, z:tz};
+    resolveCollision(tp);
+    const pen = Math.hypot(tp.x-tx, tp.z-tz);
+    if(pen < bestPen){ bestPen = pen; ex = tp.x; ez = tp.z; if(pen < 0.08) break; }
+  }
+  const gy = groundHeightAt(ex, ez, (v.pos.y||0)+1);
+  heroState.pos.set(ex, gy, ez); resolveCollision(heroState.pos);
   heroState.heading=v.heading; heroState.speed=0;
   if(Math.abs(exitSpd)>3){ const fx=Math.sin(v.heading),fz=Math.cos(v.heading);
     heroAct.roll={ vx:(fx*exitSpd+fz*(v.latVel||0))*.85, vz:(fz*exitSpd-fx*(v.latVel||0))*.85, vy:0, ang:0 };
@@ -6012,6 +6022,7 @@ function updateDriving(dt){
       const postVx = vx + impW.dv1x, postVz = vz + impW.dv1z;
       const rem = 1 - bestT, tx = -bestN.nz, tz = bestN.nx, vt = (postVx*tx + postVz*tz) * (1 - 0.25 * Math.min(1, Math.abs(vn) / 15));
       v.pos.x += (postVx * 0.2 + tx * vt) * dt * rem; v.pos.z += (postVz * 0.2 + tz * vt) * dt * rem;
+      resolveCollision(v.pos, v.radius, undefined, { skipChars:true, skipVehicles:true });
       v.speed = (tx * vt) * fx + (tz * vt) * fz + (impW.dv1x * fx + impW.dv1z * fz);
       v.heading += THREE.MathUtils.clamp(impW.dOmega1 * 0.18, -0.35, 0.35);
       wallSlideHits++;
@@ -6021,6 +6032,7 @@ function updateDriving(dt){
   const preResX = v.pos.x, preResZ = v.pos.z;
   resolveCollision(v.pos, v.radius, undefined, { skipChars:true, skipVehicles:true });
   const cX = v.pos.x - preResX, cZ = v.pos.z - preResZ, cL = Math.hypot(cX, cZ);
+  if(cL > v.radius * 0.9){ v.pos.x = beforeX; v.pos.z = beforeZ; v.speed *= 0.25; v.latVel *= 0.25; }
   if(cL > 0.015){
     const nx = cX / cL, nz = cZ / cL, vn = vx * nx + vz * nz;
     if(vn < 0){
@@ -6203,10 +6215,10 @@ function updateTraffic(dt){
   }
   // C5 车车分离：空间分格邻域去重 + 平方距离早退
   for(let i = 0; i < traffic.length; i++){
-    const a = traffic[i]; if(!a || a.state !== 'auto') continue;
+    const a = traffic[i]; if(!a || a.state === 'driven') continue;
     const nb = _worldGrid.queryRadius(a.pos.x, a.pos.z, 8, LAYER_VEHICLE, _qBuf);
     for(let k = 0; k < nb.length; k++){
-      const b = nb[k]; if(!b || b === a || (b.state === 'auto' && b._tid < i)) continue;
+      const b = nb[k]; if(!b || b === a || (b._tid < i && b.state !== 'driven')) continue;
       const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, lim = a.len + b.len;
       if(dx*dx + dz*dz > lim*lim) continue;
       _worldGrid.addNarrowTest();
@@ -6218,7 +6230,13 @@ function updateTraffic(dt){
         v._sepSign = Math.abs(away) > 0.05 ? (away > 0 ? 1 : -1) : (v._sepSign || (v.pos.x + v.pos.z >= other.pos.x + other.pos.z ? 1 : -1));
         v.s += v._sepSign * push * share; v.speed = Math.min(v.speed, 0.5); placeVehicle(v, 0); syncRider(v, 0);
       };
-      if(b.state === 'auto'){ moveAuto(a, b, 0.5); moveAuto(b, a, 0.5); } else moveAuto(a, b, 1);
+      if(a.state === 'auto' && b.state === 'auto'){ moveAuto(a, b, 0.5); moveAuto(b, a, 0.5); }
+      else if(a.state === 'auto') moveAuto(a, b, 1);
+      else if(b.state === 'auto') moveAuto(b, a, 1);
+      else { const dl = Math.hypot(dx, dz) || 1, ux = dx/dl, uz = dz/dl;
+        a.pos.x += ux*push*0.5; a.pos.z += uz*push*0.5; b.pos.x -= ux*push*0.5; b.pos.z -= uz*push*0.5;
+        resolveCollision(a.pos, a.radius, undefined, {skipChars:true,skipVehicles:true});
+        resolveCollision(b.pos, b.radius, undefined, {skipChars:true,skipVehicles:true}); }
     }
   }
   for(const v of traffic){
@@ -6264,7 +6282,7 @@ async function loadScene(){
     try{
       const bs = await Promise.race([window.__backendSync.syncBuildings(), new Promise(r=>setTimeout(()=>r(window.__backendSync.status()), 8000))]);
       if(bs && (bs.ok || bs.source === 'live_backend_db')){
-        buildTreeDetails();
+        buildTreeDetails(); window.__resnapWorldItems?.();
         setLoadProgress(88, `后端正本就绪 · ${bs.buildingsTotal || 342} 栋建筑 · ${bs.manifestTemplatesTotal || 97} 模型模板`);
         window.__previewReady = true;
         window.__previewFailures = [];
@@ -6919,7 +6937,8 @@ function updateNpcGrowth(dYears, deadDt=0){
       L.deadT+=deadDt;
       if(L.deadT>5){ // 5 真实秒后新生
         L.age=0; L.gen++; L.deadT=0; GROWTH.births++;
-        npc.holder.position.set(L.home.x,0,L.home.z);
+        const _rp={x:L.home.x,y:0,z:L.home.z}; resolveCollision(_rp,0.36,1.72,{skipChars:true});
+        npc.holder.position.set(_rp.x,groundHeightAt(_rp.x,_rp.z,1),_rp.z);
         npc.holder.rotation.x=0; npc.state=npc.stand?'stand':'walk'; npc.stateT=0;
         npc.play(npc.stand?(npc.actions[npc.standAnim]?npc.standAnim:'Idle'):(L.baseSpeed>2?'Run':'Walk'),0.2);
         applyNpcLife(npc);
@@ -7092,7 +7111,8 @@ function updatePet(rawDt, t){
   const moving=d>2.2;
   if(moving){ const sp=Math.min(d-1.6, rawDt*(d>8?7:3.2));
     pp.x+=dx/d*sp; pp.z+=dz/d*sp; petCat.g.rotation.y=Math.atan2(-dz,dx); }
-  pp.y=groundHeightAt(pp.x,pp.z,pp.y);
+  resolveCollision(pp,0.35,0.9,{skipChars:true});
+  pp.y=groundHeightAt(pp.x,pp.z,pp.y+0.65);
   if(petCat.mixer){ petCat.play(petCat.bounce>0.4?'eat':moving?(d>8?'run':'walk'):'idle');
     petCat.mixer.update(rawDt); }
   ACCOUNT.pet.age=+age.toFixed(3); ACCOUNT.pet.stage=lifeStage(age,life);
@@ -13307,7 +13327,7 @@ window.__roadNetwork = (function(){
       const d = Math.hypot(x - (r.x1 + t*dx), z - (r.z1 + t*dz));
       if(d <= r.width * 0.55){
         const deckY = r.y1 + t*(r.y2 - r.y1) + 0.12;
-        if(curY >= deckY - 2.6 && Math.abs(deckY - curY) < bestDist){
+        if(curY >= deckY - 1.15 && Math.abs(deckY - curY) < bestDist){
           bestDist = Math.abs(deckY - curY); bestY = deckY;
         }
       }
@@ -14197,18 +14217,23 @@ window.__pickupInventory = (function(){
   const boxIM = new THREE.InstancedMesh(boxGeo, boxMat, worldItems.length);
   const ringIM = new THREE.InstancedMesh(ringGeo, ringMat, worldItems.length);
   const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1,1,1), _c = new THREE.Color();
-  worldItems.forEach((it, i) => {
-    const gy = (typeof groundHeightAt === 'function') ? groundHeightAt(it.x, it.z, 1) : 0;
-    it.y = gy;
-    _p.set(it.x, gy + 0.45, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
-    _c.setHex(it.color); boxIM.setColorAt(i, _c);
-    _p.set(it.x, gy + 0.05, it.z); _m.compose(_p, _q, _s); ringIM.setMatrixAt(i, _m);
-  });
-  boxIM.instanceMatrix.needsUpdate = true;
-  if(boxIM.instanceColor) boxIM.instanceColor.needsUpdate = true;
-  ringIM.instanceMatrix.needsUpdate = true;
+  function resnapWorldItems(){
+    worldItems.forEach((it, i) => {
+      if(it.taken || it.crushed) return;
+      if(typeof resolveCollision === 'function'){ const p = {x:it.x, y:0, z:it.z}; resolveCollision(p, 0.45, 0.8, {skipChars:true,skipVehicles:true}); it.x = p.x; it.z = p.z; }
+      const gy = (typeof groundHeightAt === 'function') ? groundHeightAt(it.x, it.z, 1.2) : 0;
+      it.y = gy;
+      _p.set(it.x, gy + 0.45, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
+      _c.setHex(it.color); boxIM.setColorAt(i, _c);
+      _p.set(it.x, gy + 0.05, it.z); _m.compose(_p, _q, _s); ringIM.setMatrixAt(i, _m);
+    });
+    boxIM.instanceMatrix.needsUpdate = true;
+    if(boxIM.instanceColor) boxIM.instanceColor.needsUpdate = true;
+    ringIM.instanceMatrix.needsUpdate = true;
+  }
+  resnapWorldItems();
   grp.add(boxIM, ringIM);
-  scene.add(grp); window.__pickupGrp = grp; window.__worldItems = worldItems; window.__hideWorldItem = _hideWorldItem;
+  scene.add(grp); window.__pickupGrp = grp; window.__worldItems = worldItems; window.__hideWorldItem = _hideWorldItem; window.__resnapWorldItems = resnapWorldItems;
 
   function _apiBase(){ return (window.__API_BASE || (window.location.hostname.includes('jpedu.asia') ? 'https://api.game.jpedu.asia' : '')); }
   function _authHdr(){ const t = localStorage.getItem('fds_token') || ''; return t ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } : { 'Content-Type': 'application/json' }; }

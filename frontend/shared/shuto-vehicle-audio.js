@@ -70,7 +70,7 @@ function makeMotor(rate) {
   }
   return{set,render};
 }
-const WORKLET_SRC=`${makeMotor.toString()}\nclass Motor extends AudioWorkletProcessor{constructor(){super();this.motor=makeMotor(sampleRate);this.port.onmessage=e=>this.motor.set(e.data)}process(i,o){this.motor.render(o[0][0],o[0][1]||o[0][0]);return true}}\nregisterProcessor('shuto-motor',Motor);`;
+const WORKLET_SRC=`${makeMotor.toString()}\nclass Motor extends AudioWorkletProcessor{constructor(){super();this.m=makeMotor(sampleRate);this.port.onmessage=({data:d})=>{if(d?.w){WebAssembly.instantiate(d.w,{env:Math}).then(r=>{const x=r.instance.exports,b=x.memory.buffer,F=Float32Array;x.init(sampleRate);this.w=[x,new F(b,x.outL(),2048),new F(b,x.outR(),2048)];this.port.postMessage(1)}).catch(()=>{});return}this.w?this.w[0].set(d.rpm||900,d.load||0,d.slip||0,d.wet||0,d.speed||0,d.car||0,d.impact||0,d.gear||1,+!!d.boostPulse,d.passL||0,d.passR||0,d.passHz||110):this.m.set(d)}}process(i,o){const[L,R=L]=o[0],w=this.w;if(w){const n=L.length;w[0].render(n);L.set(w[1].subarray(0,n));if(R!==L)R.set(w[2].subarray(0,n))}else this.m.render(L,R);return true}}\nregisterProcessor('shuto-motor',Motor);`;
 const unit=x=>Math.max(0,Math.min(1,x)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 
 export function createShutoVehicleCluster(){
@@ -108,7 +108,7 @@ export function createShutoVehicleCluster(){
       if(!ctx)ctx=new AC();
       if(ctx.audioWorklet&&window.AudioWorkletNode){
         const local=location?.protocol==='file:',url=local?'data:text/javascript;charset=utf-8,'+encodeURIComponent(WORKLET_SRC):URL.createObjectURL(new Blob([WORKLET_SRC],{type:'text/javascript'}));
-        try{await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'shuto-motor',{outputChannelCount:[2]});push=d=>node.port.postMessage(d);backend='worklet';}catch(_){}
+        try{await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'shuto-motor',{outputChannelCount:[2]});push=d=>node.port.postMessage(d);backend='worklet';node.port.onmessage=e=>{if(e.data===1)backend='worklet_wasm'};if(!local&&self.WebAssembly)fetch(new URL('./wasm/shuto_motor.wasm',import.meta.url)).then(r=>r.ok&&r.arrayBuffer()).then(w=>w&&node?.port.postMessage({w},[w])).catch(()=>{});}catch(_){}
         finally{if(!local)URL.revokeObjectURL(url);}
       }
       if(!node&&ctx.createScriptProcessor){
