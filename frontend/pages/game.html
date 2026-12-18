@@ -6089,7 +6089,19 @@ function updateDriving(dt){
 const _skidPool = (() => {
   const MAX = 700;
   const geo = new THREE.PlaneGeometry(0.32, 1); geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ color:0x14161a, transparent:true, opacity:0.55, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2 });
+  // 程序生成胎纹贴图:人字花纹块+中央沟+两侧肩部块,拼成轮胎印样式
+  const _tc = document.createElement('canvas'); _tc.width = 128; _tc.height = 128;
+  const _g = _tc.getContext('2d'); _g.clearRect(0,0,128,128); _g.fillStyle = 'rgba(18,20,24,0.92)';
+  for(let r=0;r<4;r++){ const y=r*32;
+    _g.save(); _g.translate(64,y+16);
+    _g.rotate(0.5); _g.fillRect(-58,-7,52,14); _g.restore();
+    _g.save(); _g.translate(64,y+16);
+    _g.rotate(-0.5); _g.fillRect(6,-7,52,14); _g.restore();
+    _g.fillRect(0,y+2,14,28); _g.fillRect(114,y+2,14,28);
+  }
+  _g.globalCompositeOperation='destination-out'; _g.fillRect(60,0,8,128);
+  const _tex = new THREE.CanvasTexture(_tc); _tex.wrapS=_tex.wrapT=THREE.RepeatWrapping; _tex.repeat.set(1,2);
+  const mat = new THREE.MeshBasicMaterial({ map:_tex, transparent:true, opacity:0.62, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2 });
   const im = new THREE.InstancedMesh(geo, mat, MAX);
   im.frustumCulled = false; im.renderOrder = 3; im.count = MAX;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pv = new THREE.Vector3(), sv = new THREE.Vector3(1,1,0.001);
