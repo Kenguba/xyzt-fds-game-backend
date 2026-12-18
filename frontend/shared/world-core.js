@@ -1238,7 +1238,7 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
       const seg = { id: r.id, kind: String(r.kind || 'core'), x1_mm: r.x1_mm, z1_mm: r.z1_mm, x2_mm: r.x2_mm, z2_mm: r.z2_mm,
         x1, z1, x2, z2, y1: (r.y1_mm || 0) / 1000, y2: (r.y2_mm || 0) / 1000,
         deckH: (r.deck_h_mm || 0) / 1000, pierSp: (r.pier_spacing_mm || 0) / 1000,
-        width: Math.max(2.0, (r.width_mm || 7500) / 1000), len };
+        width: Math.max(14.0, (r.width_mm || 14000) / 1000), lanes: r.lane_count || 4, len };
       const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
       if (!(seg.kind === 'bridge' || seg.y1 > 0.05 || seg.y2 > 0.05) && minX >= 134.5 && maxX <= 154.5) continue;
       segList.push(seg);
@@ -1283,9 +1283,12 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
         const A = frames[i], B = frames[i+1], dx = B.x - A.x, dz = B.z - A.z, hl = Math.hypot(dx, dz);
         if(hl < 1e-3) continue;
         const prev = acc; acc += hl; const step = 6;
+        const angY = -Math.atan2(dz, dx), angP = Math.atan2(B.y - A.y, hl);
+        const mx = (A.x + B.x) * 0.5, my = (A.y + B.y) * 0.5 + 0.03, mz = (A.z + B.z) * 0.5;
+        for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(hl, 0.03, 0.12), mx + A.nx * sg, my, mz + A.nz * sg, angY, angP);
         for(let d = Math.ceil(prev / step) * step - prev; d < hl; d += step){
           const t = d / hl, x = A.x + dx * t, z = A.z + dz * t, y = A.y + (B.y - A.y) * t + 0.03;
-          push('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.2), x, y, z, -Math.atan2(dz, dx), Math.atan2(B.y - A.y, hl));
+          for(const sg of [-1, 1]) push('dash', 0xf4f1e6, new THREE.BoxGeometry(Math.min(2.4, hl * 0.85), 0.03, 0.16), x + A.nx * sg * (A.w * 0.25), y, z + A.nz * sg * (A.w * 0.25), angY, angP);
         }
       }
     };
@@ -1422,14 +1425,16 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
           }
         }
         for(const endT of [0.4, len - 0.4]) push('pier', 0x8a9096, new THREE.BoxGeometry(1.2, 0.9, r.width + 2.8), x1 + ux*endT, -0.45, z1 + uz*endT, ry);
-        for(let t = 5; t < len; t += 10) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.18 + yo, z1 + uz*t, ry);
+        for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(len, 0.03, 0.12), cx + px*sg, 0.18 + yo, cz + pz*sg, ry);
+        for(let t = 5; t < len; t += 10) for(const sg of [-1, 1]) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.16), x1 + ux*t + px*sg*(r.width*0.25), 0.18 + yo, z1 + uz*t + pz*sg*(r.width*0.25), ry);
       } else {
         push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
         if(r.kind !== 'quay'){
           for(const sg of [-1, 1]) push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
         }
         const step = core ? 5 : 10;
-        for(let t = step / 2; t < len; t += step) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.2), x1 + ux*t, 0.14 + yo, z1 + uz*t, ry);
+        for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(len, 0.03, 0.12), cx + px*sg, 0.14 + yo, cz + pz*sg, ry);
+        for(let t = step / 2; t < len; t += step) for(const sg of [-1, 1]) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.16), x1 + ux*t + px*sg*(r.width*0.25), 0.14 + yo, z1 + uz*t + pz*sg*(r.width*0.25), ry);
       }
     }
 

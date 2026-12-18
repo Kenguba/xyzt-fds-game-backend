@@ -187,7 +187,21 @@ function makeViewer(el, m, { withActions = false } = {}) {
         built.root.rotation.y = 0.6;
         holder.add(built.root);
         v.jsdVehicleUpdate = built.update;
+        v.toggleDoor = built.toggleDoor || null;
         cam.position.set(4.6, 2.2, 5.4); cam.lookAt(0, 0.55, 0);
+        el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
+      }
+      if (String(m.model_asset || '').endsWith('.jsd')) {
+        const txt = await (await fetch(m.model_asset)).text();
+        const mod = await import(URL.createObjectURL(new Blob([txt], { type: 'text/javascript' })));
+        const built = mod.createCharacter ? await mod.createCharacter(THREE) : (mod.createSceneModel ? await mod.createSceneModel(THREE) : await mod.createVehicle(THREE));
+        holder.add(built.root);
+        v.jsdVehicleUpdate = built.update || null;
+        v.toggleDoor = built.toggleDoor || null;
+        const box = new THREE.Box3().setFromObject(built.root);
+        const sz = box.getSize(new THREE.Vector3());
+        const d = Math.max(sz.x, sz.y, sz.z, 1.8) * 1.9;
+        cam.position.set(d * 0.72, sz.y * 0.62, d); cam.lookAt(0, sz.y * 0.45, 0);
         el.querySelector('.loading')?.remove(); el.dispatchEvent(new CustomEvent('jsd-ready')); return;
       }
       if (isJsdProp && !m.model_asset) {
@@ -292,6 +306,15 @@ function openModal(m) {
   const pickBar = document.getElementById('pickBar');
   actBox.innerHTML = ''; pickBar.style.display = 'none';
   modalViewer = makeViewer(mv, m, { withActions: true });
+  mv.addEventListener('jsd-ready', () => {
+    if (modalViewer && typeof modalViewer.toggleDoor === 'function') {
+      const btn = document.createElement('button');
+      btn.className = 'act';
+      btn.textContent = '剪刀门 开/关';
+      btn.onclick = () => { const open = modalViewer.toggleDoor(); btn.classList.toggle('active', !!open); };
+      actBox.appendChild(btn);
+    }
+  });
   let curStyle = m.style_variant || 'camp_lush', curSeason = 'summer', closeView = false;
   const renderPickBar = () => {
     pickBar.style.display = 'flex';

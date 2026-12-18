@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}</style>
+<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}body.driving-mode #actBtns,body.driving-mode #fishCard,body.driving-mode #combatHud{display:none!important}
+</style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
@@ -340,6 +341,8 @@ globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
 import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS } from '/shared/world-core.js';
+import { createShutoVehicleCluster } from '/shared/shuto-vehicle-audio.js';
+import { createInfiniteWorldChunks } from '/shared/infinite-world-chunks.js';
 const _sharedPool = new SharedResourcePool();
 window.__sharedPool = _sharedPool;
 window.__sharedPoolStats = () => _sharedPool.stats();
@@ -2822,10 +2825,21 @@ function knockNearestNpc(){
     if(_segmentBlockedByWall(px, py, pz, nx, 1.2, nz)) continue;
     best = npc; bestDist = dist;
   }
-  window.__lastKnock = best ? { hit:true, key:best.key, dist:+bestDist.toFixed(2), gjk:true, wallBlocked:false, bladeReach:reach } : { hit:false, wallBlocked:wallBlockedSwing, bladeReach:reach };
+  const fxX = px + fwdX * (isMecha ? 1.65 : 1.3), fxZ = pz + fwdZ * (isMecha ? 1.65 : 1.3);
+  const zHits = (!wallBlockedSwing && window.__zombies) ? window.__zombies.hitByPlayer(fxX, heroState.pos.y, fxZ, isMecha ? 3.5 : 3.2, isMecha ? 42 : 30) : 0;
+  let vehHit = false;
+  if(!wallBlockedSwing && Array.isArray(traffic)){
+    for(const v of traffic){
+      if(!v || v === driving) continue;
+      if(Math.hypot(v.pos.x - fxX, v.pos.z - fxZ) < (v.radius || 1.5) + 1.15){ vehHit = true; break; }
+    }
+  }
+  const hitAny = !!(best || zHits > 0 || vehHit || wallBlockedSwing);
+  window.__lastKnock = best
+    ? { hit:true, hitAny:true, fxSpawned:true, zHits, vehHit, key:best.key, dist:+bestDist.toFixed(2), gjk:true, wallBlocked:false, bladeReach:reach }
+    : { hit:false, hitAny, fxSpawned:hitAny, zHits, vehHit, wallBlocked:wallBlockedSwing, bladeReach:reach };
   hitSound('slash');
-  slashFx(px + fwdX * (isMecha ? 1.65 : 1.3), pz + fwdZ * (isMecha ? 1.65 : 1.3), heroState.heading);
-  if(!wallBlockedSwing && window.__zombies) window.__zombies.hitByPlayer(px + fwdX * (isMecha ? 1.65 : 1.3), heroState.pos.y, pz + fwdZ * (isMecha ? 1.65 : 1.3), isMecha ? 3.5 : 3.2, isMecha ? 42 : 30);
+  if(hitAny) slashFx(fxX, fxZ, heroState.heading);
   if(!best) return;
   showToast('GJK 命中！伤害 120');
   const dx = best.holder.position.x - heroState.pos.x;
@@ -2838,9 +2852,32 @@ function knockNearestNpc(){
   else best.play('Idle', 0.12);
 }
 function updateNpcKnock(npc, dt){
+  if(npc.infected){ npc.holder.visible = false; return true; }
   if(npc.state === 'walk' || npc.state === 'stand') return false;
   npc.stateT += dt;
   const t = npc.stateT;
+  if(npc.state === 'ragdoll'){
+    npc.ragVy = (npc.ragVy || 0) - 19.6 * dt;
+    npc.holder.position.x += (npc.ragVx || 0) * dt;
+    npc.holder.position.z += (npc.ragVz || 0) * dt;
+    npc.holder.position.y += npc.ragVy * dt;
+    npc.holder.rotation.x += (npc.spinX || 5.2) * dt;
+    npc.holder.rotation.z += (npc.spinZ || 2.8) * dt;
+    const gy = groundHeightAt(npc.holder.position.x, npc.holder.position.z, npc.holder.position.y + 1.2);
+    if(npc.holder.position.y <= gy){
+      npc.holder.position.y = gy;
+      if(Math.abs(npc.ragVy) > 2.6 && (npc.bounces || 0) < 2){
+        npc.ragVy = -npc.ragVy * 0.34;
+        npc.ragVx *= 0.58; npc.ragVz *= 0.58;
+        npc.bounces = (npc.bounces || 0) + 1;
+      } else {
+        npc.ragVx = 0; npc.ragVy = 0; npc.ragVz = 0;
+        npc.holder.rotation.x = -1.5; npc.holder.rotation.z = 0;
+        npc.state = 'down'; npc.stateT = 0;
+      }
+    }
+    return true;
+  }
   if(npc.state === 'hit'){
     // 受击后仰（无 Hit clip 的行人程序摆）
     if(!npc.actions.Hit) npc.holder.rotation.x = -0.42 * Math.sin(Math.min(t / 0.35, 1) * Math.PI * 0.5);
@@ -3302,19 +3339,32 @@ async function loadCharacters(){
   // 长风机甲构造与挂载已前置于模块顶层（防预加载未完成时选人空台/小士兵替身）
   window.__mountChangfengBigMecha?.();
 
+  (async ()=>{
+    try{
+      const txt = await (await fetch('/models/jsd/char_cyber_heroine.jsd')).text();
+      const mod = await import(URL.createObjectURL(new Blob([txt], { type:'text/javascript' })));
+      const built = await mod.createCharacter(THREE);
+      const holder = new THREE.Group(); holder.rotation.order = 'YXZ'; holder.visible = false;
+      holder.add(built.root); holder.userData.hipsY = 0.92; scene.add(holder);
+      const mixer = new THREE.AnimationMixer(holder); mixer._holder = holder;
+      window.__heroCyberHeroine = { holder, mixer, actions:{}, jsdUpdate: built.update, play(){}, playOnce(){ return 0; }, get current(){ return null; } };
+    }catch(_e){}
+  })();
   const _heroGetter = {
     soldier: ()=>window.__heroSoldier,
     ranger: ()=>window.__heroRanger,
     robert: ()=>window.__heroRobert,
     yuki: ()=>window.__heroYuki,
-    sky_flyer: ()=>window.__heroSkyFlyer
+    sky_flyer: ()=>window.__heroSkyFlyer,
+    char_cyber_heroine: ()=>window.__heroCyberHeroine || window.__heroYuki
   };
   const _offlineRoster = [
     { code:'soldier', name:'士兵', base_hp:100, move_speed:3.2, run_speed:6.2, fly_speed:38, jump_speed:6.4, height_m:1.72 },
     { code:'ranger', name:'游侠', base_hp:100, move_speed:3.4, run_speed:6.6, fly_speed:38, jump_speed:6.6, height_m:1.72 },
     { code:'robert', name:'罗伯特', base_hp:100, move_speed:3.2, run_speed:6.2, fly_speed:38, jump_speed:6.4, height_m:1.72 },
     { code:'yuki', name:'雪女', base_hp:100, move_speed:3.3, run_speed:6.4, fly_speed:38, jump_speed:6.5, height_m:1.68 },
-    { code:'sky_flyer', name:'长风机甲', base_hp:120, move_speed:3.8, run_speed:7.2, fly_speed:52, jump_speed:7.2, height_m:2.45 }
+    { code:'sky_flyer', name:'长风机甲', base_hp:120, move_speed:3.8, run_speed:7.2, fly_speed:52, jump_speed:7.2, height_m:2.45 },
+    { code:'char_cyber_heroine', name:'赛博女主·星霓', base_hp:110, move_speed:4.6, run_speed:7.4, fly_speed:42, jump_speed:6.8, height_m:1.70 }
   ];
   // 版本化本地资源缓存（IndexedDB + localStorage 兜底，含版本哈希校验与损坏自动失效重拉）
   const ASSET_CACHE_VER = 'fds_r5_20261217';
@@ -3853,8 +3903,16 @@ function resolveCollision(pos, radius, height, opts){
       if(od < minD && od > 1e-5){ const p = (minD - od) * 0.65; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
     }
   }
-  pos.x = THREE.MathUtils.clamp(pos.x, -1130, 970);
-  pos.z = THREE.MathUtils.clamp(pos.z, -1520, 580);
+  // Round 23: 已拆除全部世界边缘空气墙，支持无限分块地图探索；增加与活体丧尸胶囊防穿模
+  if(!opts?.skipChars && window.__zombies && Array.isArray(window.__zombies.list)){
+    for(let i = 0; i < window.__zombies.list.length; i++){
+      const z = window.__zombies.list[i];
+      if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
+      if(Math.abs(z.y - pos.y) > h) continue;
+      let ox = pos.x - z.x, oz = pos.z - z.z; const od = Math.hypot(ox, oz), minD = radius + 0.36;
+      if(od < minD && od > 1e-5){ const p = (minD - od) * 0.7; pos.x += (ox/od)*p; pos.z += (oz/od)*p; }
+    }
+  }
 }
 
 const clock = new THREE.Clock();
@@ -3903,6 +3961,32 @@ function updateCharacters(dt, stepMode = false){
       if(od<minD){ if(od<0.01){ ox=Math.cos(driving.heading); oz=-Math.sin(driving.heading); }
         else { ox/=od; oz/=od; }
         p.x=cx+ox*minD; p.z=cz+oz*minD; }
+    }
+    if(hero && hero.jsdUpdate && _ni === 0) hero.jsdUpdate(dt, heroState.speed || 0);
+    // Round 23: 行人见丧尸 14m 内惊恐加速逃跑（绕障不穿模）
+    let nearZ = null, nearZD = 14.0;
+    if(window.__zombies && Array.isArray(window.__zombies.list)){
+      for(let zi = 0; zi < window.__zombies.list.length; zi++){
+        const z = window.__zombies.list[zi];
+        if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
+        const zd = Math.hypot(p.x - z.x, p.z - z.z);
+        if(zd < nearZD){ nearZD = zd; nearZ = z; }
+      }
+    }
+    if(nearZ){
+      npc.fleeing = true;
+      const fx = (p.x - nearZ.x) / Math.max(0.05, nearZD), fz = (p.z - nearZ.z) / Math.max(0.05, nearZD);
+      const fleeSpd = 5.2;
+      p.x += fx * fleeSpd * dt; p.z += fz * fleeSpd * dt;
+      resolveCollision(p, 0.36, 1.72, { skipChars: true });
+      p.y = groundHeightAt(p.x, p.z, p.y + 0.55);
+      npc.simX = p.x; npc.simY = p.y; npc.simZ = p.z;
+      npc.holder.position.set(p.x, p.y, p.z);
+      npc.holder.rotation.y = Math.atan2(fx, fz);
+      if(npc.actions.Run && npc.curAnim !== 'Run'){ npc.play('Run', 0.15); npc.curAnim = 'Run'; }
+      continue;
+    } else if(npc.fleeing){
+      npc.fleeing = false; npc.curAnim = '';
     }
     if(npc.stand){
       resolveCollision(p, 0.36, 1.72, { skipChars: true });
@@ -4461,8 +4545,11 @@ function groundHeightAt(x, z, curY = Infinity){
   }
   if(window.__gpt63GroundY) y = Math.max(y, window.__gpt63GroundY(x, z, curY));
   if(window.__shipGroundY) y = Math.max(y, window.__shipGroundY(x, z, curY));
+  if(window.__infiniteWorld) y = Math.max(y, window.__infiniteWorld.getHeightAt(x, z));
   return y;
 }
+window.__infiniteWorld = createInfiniteWorldChunks(THREE, scene);
+window.__shutoAudio = createShutoVehicleCluster();
 window.__groundHeightAt = groundHeightAt;
 const EXP = { buildings:0, enterable:0, windows:0, windows2f:0, instances:0, roadIntrusions:0, merged:'canonical-backend-only', collision:'AABB-backend+TerrainV1', treesFine:0, ladders:ladders.length };
 const coordHash = (x,z)=>{ let h = (Math.round(x*10)*374761393 + Math.round(z*10)*668265263) | 0; h = (h ^ (h>>13)) * 1274126177; return ((h ^ (h>>16)) >>> 0); };
@@ -5490,13 +5577,14 @@ async function loadTraffic(){
   for(const item of (data.instances || [])){
     const tpl = templates[item.model_code];
     if(!tpl) continue;
-    const lane = Number(item.lane_offset) || (item.kind==='car' ? 1.8 : item.kind==='moped' ? 2.7 : 3.1);
+    const lane = Number(item.lane_offset) || (item.kind==='car' ? 1.75 : item.kind==='moped' ? 5.25 : 5.90);
     const loop = getLoop(item.loop, !!item.reverse, lane);
     if(!loop) continue;
-    let mesh, jsdUpdate = null;
+    let mesh, jsdUpdate = null, toggleDoor = null;
     if(tpl.isJsd){
       const built = await tpl.mod.createVehicle(THREE);
       jsdUpdate = built.update;
+      toggleDoor = built.toggleDoor || null;
       const holder = new THREE.Group(); holder.add(built.root); scene.add(holder);
       const bb = tpl.mod.model?.space || {};
       mesh = { holder, len: Number(bb.length_m) || 4.6, wid: Number(bb.width_m) || 2.28 };
@@ -5519,6 +5607,7 @@ async function loadTraffic(){
       pos: new THREE.Vector3(Number(item.pos_x)||0, Number(item.pos_y)||0, Number(item.pos_z)||0),
       holder: mesh.holder,
       jsdUpdate,
+      toggleDoor,
       len: mesh.len,
       wid: mesh.wid,
       state: item.state === 'parked' ? 'parked' : 'auto',
@@ -5642,6 +5731,8 @@ function enterVehicle(v){
   camDist = v.kind==='car' ? 9.5 : 7;
   camYaw = v.heading - Math.PI;
   snapCamera = true;
+  document.body.classList.add('driving-mode');
+  window.__shutoAudio?.setDriving(v);
   _setBtnVehicle('block', '下车');
   window.__driveState = { kind:v.kind, model:v.model, speed:v.speed };
   return true;
@@ -5660,6 +5751,8 @@ function exitVehicle(){
   if(hero){ hero.holder.visible = true; hero.holder.position.copy(heroState.pos);
     hero.holder.rotation.set(0, heroState.heading, 0); }
   camDist = 7; snapCamera = true;
+  document.body.classList.remove('driving-mode');
+  window.__shutoAudio?.setDriving(null);
   _setBtnVehicle('block', '开车');
   window.__driveState = null;
   return true;
@@ -5673,6 +5766,7 @@ window.__traffic = traffic;
 window.__updateTraffic = updateTraffic; // 确定性步进验证用
 window.__enterVehicle = enterVehicle;
 window.__exitVehicle = exitVehicle;
+window.addEventListener('keydown', e => { if((e.key||'').toLowerCase()==='o'){ const tv = driving || (nearestVehicle(6)?.v); if(tv && typeof tv.toggleDoor==='function'){ const open = tv.toggleDoor(); showToast(open ? '剪刀门已升起' : '剪刀门已关闭'); } } });
 window.__nearestVehicle = () => { const n = nearestVehicle(6);
   return n ? { kind:n.v.kind, model:n.v.model, dist:+n.dist.toFixed(2), speed:+n.v.speed.toFixed(2) } : null; };
 // 车身胶囊：沿车头方向线段（半长=(长-宽)/2）+半径半宽，车车最近距判定不穿模
@@ -5707,21 +5801,83 @@ function vehClearance(a, b){
 }
 window.__vehClearance = vehClearance;
 function knockPedestrianByVehicle(v){
-  if(Math.abs(v.speed) < 1.2) return;
+  const spdAbs = Math.abs(v.speed);
+  if(spdAbs < 0.35) return;
+  const vClass = _resolveVehicleClass(v);
+  const vp = window.__vehicleParams[vClass] || window.__vehicleParams.sedan;
+  const massKg = v.massKg || vp.massKg || 1450;
+  const cap = vehCapsule(v);
+  const cdx = cap.bx - cap.ax, cdz = cap.bz - cap.az, cL2 = cdx*cdx + cdz*cdz || 1;
+  const sgn = v.speed >= 0 ? 1 : -1;
+  const fx = Math.sin(v.heading) * sgn, fz = Math.cos(v.heading) * sgn;
+  let hitTargets = 0;
+
+  const evalImpact = (tx, tz, targetMassKg) => {
+    const t = Math.max(0, Math.min(1, ((tx - cap.ax)*cdx + (tz - cap.az)*cdz) / cL2));
+    const cx = cap.ax + cdx*t, cz = cap.az + cdz*t;
+    let ox = tx - cx, oz = tz - cz;
+    const od = Math.hypot(ox, oz), minD = cap.r + 0.44;
+    if(od >= minD) return null;
+    if(od < 1e-4){ ox = Math.cos(v.heading); oz = -Math.sin(v.heading); } else { ox /= od; oz /= od; }
+    const massRatio = massKg / (massKg + targetMassKg);
+    let dirX = fx * 0.62 + ox * 0.78, dirZ = fz * 0.62 + oz * 0.78;
+    const dl = Math.hypot(dirX, dirZ) || 1; dirX /= dl; dirZ /= dl;
+    return { cx, cz, ox, oz, minD, dirX, dirZ, massRatio };
+  };
+
   for(const npc of npcs){
-    if(npc.state !== 'walk' && npc.state !== 'stand') continue;
-    const dx = npc.holder.position.x - v.pos.x, dz = npc.holder.position.z - v.pos.z;
-    if(Math.hypot(dx,dz) > v.radius + 0.55) continue;
-    npc.holder.rotation.y = v.heading;
-    npc.knockX = Math.sin(v.heading); npc.knockZ = Math.cos(v.heading);
-    npc.state = 'hit'; npc.stateT = 0;
-    // Round 19 fix: only play impact sound/hitstop/shake when the player is driving this vehicle
-    if(v === driving){
-      hitFeedback(npc.holder.position.x, 1.35, npc.holder.position.z, 120, { reason: 'player_vehicle_hit' });
+    if(npc.infected || (npc.state !== 'walk' && npc.state !== 'stand')) continue;
+    const imp = evalImpact(npc.holder.position.x, npc.holder.position.z, 70);
+    if(!imp) continue;
+    if(spdAbs < 4.0){
+      npc.holder.position.x = imp.cx + imp.ox * (imp.minD + 0.14);
+      npc.holder.position.z = imp.cz + imp.oz * (imp.minD + 0.14);
+      npc.simX = npc.holder.position.x; npc.simZ = npc.holder.position.z;
     } else {
-      __audioAudit.suppressedAiCalls++;
+      const launchSpd = Math.min(24, spdAbs * (0.82 + 0.58 * imp.massRatio));
+      npc.holder.position.x = imp.cx + imp.ox * (imp.minD + 0.08);
+      npc.holder.position.z = imp.cz + imp.oz * (imp.minD + 0.08);
+      npc.ragVx = imp.dirX * launchSpd;
+      npc.ragVz = imp.dirZ * launchSpd;
+      npc.ragVy = Math.min(11.5, 2.8 + spdAbs * 0.36 * imp.massRatio);
+      npc.spinX = 4.5 + imp.massRatio * 5.0;
+      npc.spinZ = (imp.ox * fz - imp.oz * fx >= 0 ? 1 : -1) * (2.5 + spdAbs * 0.2);
+      npc.bounces = 0;
+      npc.state = 'ragdoll'; npc.stateT = 0;
+      hitTargets++;
+      if(v === driving) hitFeedback(npc.holder.position.x, 1.35, npc.holder.position.z, Math.round(launchSpd * 10), { reason: 'player_vehicle_hit' });
+      else __audioAudit.suppressedAiCalls++;
     }
-    v.speed *= 0.72;
+  }
+
+  if(window.__zombies && Array.isArray(window.__zombies.list)){
+    for(const z of window.__zombies.list){
+      if(!z || z.state === 'dead' || z.state === 'ragdoll') continue;
+      const imp = evalImpact(z.x, z.z, 75);
+      if(!imp) continue;
+      if(spdAbs < 4.0){
+        z.x = imp.cx + imp.ox * (imp.minD + 0.16);
+        z.z = imp.cz + imp.oz * (imp.minD + 0.16);
+      } else {
+        const launchSpd = Math.min(25, spdAbs * (0.86 + 0.56 * imp.massRatio));
+        z.x = imp.cx + imp.ox * (imp.minD + 0.1);
+        z.z = imp.cz + imp.oz * (imp.minD + 0.1);
+        z.ragVx = imp.dirX * launchSpd;
+        z.ragVz = imp.dirZ * launchSpd;
+        z.ragVy = Math.min(12.0, 3.0 + spdAbs * 0.38 * imp.massRatio);
+        z.spinX = 5.0 + imp.massRatio * 5.2;
+        z.spinZ = (imp.ox * fz - imp.oz * fx >= 0 ? 1 : -1) * (2.8 + spdAbs * 0.22);
+        z.bounces = 0;
+        z.hp = Math.max(0, z.hp - Math.round(spdAbs * (4.5 + 3.5 * imp.massRatio)));
+        z.state = 'ragdoll'; z.stateT = 0;
+        hitTargets++;
+        if(v === driving) hitFeedback(z.x, z.y + 1.2, z.z, Math.round(launchSpd * 10), { reason: 'player_vehicle_hit_zombie' });
+      }
+    }
+  }
+  if(hitTargets > 0){
+    const massLoss = Math.max(0.58, 1 - (72 * hitTargets) / (massKg + 72 * hitTargets) * 2.2);
+    v.speed *= massLoss;
   }
 }
 // R40: Parameter-driven vehicle config table (zero per-car code duplication)
@@ -5764,16 +5920,40 @@ function updateDriving(dt){
     v.speed -= v.speed * Math.min(1, dt * 1.15);            // 自然阻尼滑行
   }
   v.speed = THREE.MathUtils.clamp(v.speed, -6.5, maxSpd);
-  // 真实转向与侧滑漂移分量（无原地打转、高速自然漂移回正）
+  // QQ 飞车式 Shift 漂移 + 蓄气释放小喷（1.28x 瞬时提速）
   if(typeof v.latVel !== 'number') v.latVel = 0;
+  if(typeof v.driftCharge !== 'number') v.driftCharge = 0;
+  if(typeof v.boostLeft !== 'number') v.boostLeft = 0;
+  if(typeof v.slipAngle !== 'number') v.slipAngle = 0;
+  const shiftHeld = keys.has('shift');
+  const wantDrift = shiftHeld && Math.abs(v.speed) > 5.2 && Math.abs(ix) > 0.08;
+  if(wantDrift){
+    v.drifting = true;
+    v.driftCharge = Math.min(1, v.driftCharge + dt * 0.68);
+  } else {
+    if(v.drifting && v.driftCharge >= 0.30){
+      v.boostLeft = 1.15;
+      v.speed = Math.min(maxSpd * 1.28, Math.max(v.speed * 1.28, maxSpd * 0.92));
+      window.__shutoAudio?.triggerBoost();
+      showToast('漂移小喷！');
+    }
+    v.drifting = false;
+    v.driftCharge = Math.max(0, v.driftCharge - dt * 0.45);
+  }
+  if(v.boostLeft > 0){
+    v.boostLeft = Math.max(0, v.boostLeft - dt);
+    v.speed = Math.min(maxSpd * 1.28, v.speed + vp.accel * 0.55 * dt);
+  }
   if(Math.abs(v.speed) > 0.12){
     const speedFactor = Math.min(1, Math.abs(v.speed) / 4.5 + 0.22);
-    const turnDelta = -ix * vp.steerRate * speedFactor * dt * Math.sign(v.speed);
+    const driftMul = v.drifting ? 1.48 : 1.0;
+    const turnDelta = -ix * vp.steerRate * driftMul * speedFactor * dt * Math.sign(v.speed);
     v.heading += turnDelta;
-    v.latVel += -ix * Math.abs(v.speed) * vp.driftFactor * dt * 2.4;
+    v.latVel += -ix * Math.abs(v.speed) * vp.driftFactor * (v.drifting ? 3.8 : 2.4) * dt;
   }
-  v.latVel *= Math.exp(-vp.grip * dt);
-  v.latVel = THREE.MathUtils.clamp(v.latVel, -5.5, 5.5);
+  v.latVel *= Math.exp(-(v.drifting ? vp.grip * 0.45 : vp.grip) * dt);
+  v.latVel = THREE.MathUtils.clamp(v.latVel, -7.8, 7.8);
+  v.slipAngle += ((v.drifting ? -ix * 0.28 : 0) - v.slipAngle) * Math.min(1, dt * 8);
 
   const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
   const rx = fz, rz = -fx; // 右侧法向
@@ -5832,12 +6012,15 @@ function updateDriving(dt){
       if(Math.abs(v.speed) > 2) hitFeedback(o.pos.x, 0.9, o.pos.z);
     }
   }
-  v.pos.y = 0;
+  window.__infiniteWorld?.update(v.pos.x, v.pos.z);
+  v.pos.y = groundHeightAt(v.pos.x, v.pos.z, v.pos.y + 1.8);
   v.holder.position.copy(v.pos);
-  v.holder.rotation.set(0, v.heading, THREE.MathUtils.clamp(-v.latVel * 0.028 * (1 - vp.suspensionStiff * 0.3), -0.09, 0.09));
+  v.holder.rotation.set(0, v.heading + (v.slipAngle || 0), THREE.MathUtils.clamp(-v.latVel * 0.028 * (1 - vp.suspensionStiff * 0.3), -0.09, 0.09));
   v.pedal += dt * v.speed * 1.9;
+  if(v.jsdUpdate) v.jsdUpdate(dt, v.speed);
+  window.__shutoAudio?.update(dt, { speed: v.speed, maxSpeed: maxSpd, latVel: v.latVel, drifting: !!v.drifting, driftCharge: v.driftCharge || 0, boostLeft: v.boostLeft || 0 });
   knockPedestrianByVehicle(v);
-  heroState.pos.copy(v.pos); heroState.pos.y = 0;
+  heroState.pos.copy(v.pos); heroState.pos.y = v.pos.y;
   heroState.heading = v.heading;
   heroState.speed = Math.abs(v.speed);
   if(hero && v.kind !== 'car'){
@@ -7564,6 +7747,7 @@ function renderLoop(){
   /* __realPhysics.step runs inside FIXED_DT substep before renderPos interpolation */
   if(!_highAir && window.__inWorldSoccer) window.__inWorldSoccer.step(dt, clock.elapsedTime);
   _t = _g ? _g.beginPhase('zombies') : 0;
+  window.__infiniteWorld?.update(heroState.pos.x, heroState.pos.z);
   if(!_highAir && window.__zombies) window.__zombies.step(dt, clock.elapsedTime);
   if(_g) _g.endPhase('zombies', _t);
   if(!_highAir && window.__inWorldSailing) window.__inWorldSailing.step(dt, clock.elapsedTime);
@@ -7609,9 +7793,11 @@ window.__zombies = (function(){
   const bodyMat = window.__sharedPool.getStdMat(0x4b5d4e, 0.85, 0.05);
   const headMat = window.__sharedPool.getStdMat(0x7c9678, 0.78, 0.05);
   const armMat  = window.__sharedPool.getStdMat(0x5e785c, 0.82, 0.05);
-  const bodyIM = new THREE.InstancedMesh(bodyGeo, bodyMat, CFG.count);
-  const headIM = new THREE.InstancedMesh(headGeo, headMat, CFG.count);
-  const armIM  = new THREE.InstancedMesh(armGeo, armMat, CFG.count);
+  const MAX_ZOMBIES = 96;
+  const bodyIM = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_ZOMBIES);
+  const headIM = new THREE.InstancedMesh(headGeo, headMat, MAX_ZOMBIES);
+  const armIM  = new THREE.InstancedMesh(armGeo, armMat, MAX_ZOMBIES);
+  bodyIM.count = headIM.count = armIM.count = CFG.count;
   [bodyIM, headIM, armIM].forEach(im => { im.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,2,0),260); im.frustumCulled = true; im.userData.dynamic = true; scene.add(im); });
 
   const flashEl = document.createElement('div');
@@ -7638,7 +7824,19 @@ window.__zombies = (function(){
     });
   }
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1,1,1);
-  let _kills = 0, _hitsOnPlayer = 0, _tick = 0;
+  let _kills = 0, _hitsOnPlayer = 0, _infections = 0, _tick = 0;
+  function spawnInfected(x, y, z, yaw = 0){
+    if(list.length >= MAX_ZOMBIES) return null;
+    const zmb = {
+      id: list.length, homeX: x, homeZ: z, x, y: groundHeightAt(x, z, (y||0)+1.2), z, yaw,
+      hp: CFG.maxHp, state: 'chase', stateT: 0, cd: 0.6, phase: list.length * 0.7,
+      lastKnownX: x, lastKnownZ: z, kills: 0, hitsDealt: 0, infectedFromNpc: true
+    };
+    list.push(zmb);
+    bodyIM.count = headIM.count = armIM.count = list.length;
+    _infections++;
+    return zmb;
+  }
 
   function _blocked(nx, nz, ny){
     for(let i = 0; i < colliders.length; i++){
@@ -7662,6 +7860,8 @@ window.__zombies = (function(){
   }
   function _damagePlayer(zmb){
     if(typeof heroHealth === 'undefined' || heroHealth.dead) return;
+    // Round 23: 玩家躲在汽车内时丧尸无法伤及车内人员，只能在车外围攻
+    if(typeof driving !== 'undefined' && driving && driving.kind === 'car') return;
     _hitsOnPlayer++; zmb.hitsDealt++;
     heroHealth.hp = Math.max(0, heroHealth.hp - CFG.damage);
     heroHealth.lastDamage = CFG.damage;
@@ -7716,7 +7916,25 @@ window.__zombies = (function(){
       z.stateT += effDt;
       if(z.cd > 0) z.cd = Math.max(0, z.cd - effDt);
 
-      if(z.state === 'dead'){
+      if(z.state === 'ragdoll'){
+        z.ragVy = (z.ragVy || 0) - 19.6 * dt;
+        z.x += (z.ragVx || 0) * dt;
+        z.z += (z.ragVz || 0) * dt;
+        z.y += z.ragVy * dt;
+        z.rotX = (z.rotX || 0) + (z.spinX || 5.2) * dt;
+        z.rotZ = (z.rotZ || 0) + (z.spinZ || 2.8) * dt;
+        const gy = groundHeightAt(z.x, z.z, z.y + 1.2);
+        if(z.y <= gy){
+          z.y = gy;
+          if(Math.abs(z.ragVy) > 2.6 && (z.bounces || 0) < 2){
+            z.ragVy = -z.ragVy * 0.34; z.ragVx *= 0.56; z.ragVz *= 0.56; z.bounces = (z.bounces || 0) + 1;
+          } else {
+            z.ragVx = z.ragVy = z.ragVz = 0; z.rotX = 0; z.rotZ = 0;
+            if(z.hp <= 0){ z.state = 'dead'; z.stateT = 0; _kills++; }
+            else { z.state = 'stagger'; z.stateT = 0; }
+          }
+        }
+      } else if(z.state === 'dead'){
         if(z.stateT >= CFG.deadCleanSec){
           // 视野外远处安全补位刷新，绝不刷在玩家脸上
           const ang = (i * 2.1 + t) % (Math.PI * 2);
@@ -7736,8 +7954,38 @@ window.__zombies = (function(){
           z.cd = CFG.cooldownSec; z.state = 'chase'; z.stateT = 0;
         }
       } else if(z.state === 'chase'){
-        if(heroHealth.dead || dist > CFG.loseR){
+        const inCar = !!(typeof driving !== 'undefined' && driving && driving.kind === 'car');
+        let prey = null, preyD = inCar ? 16.0 : Math.min(12.0, dist * 0.85);
+        if(Array.isArray(npcs)){
+          for(let ni = 0; ni < npcs.length; ni++){
+            const n = npcs[ni];
+            if(!n || n.infected || !n.holder || n.state === 'down' || n.state === 'ragdoll') continue;
+            const nd = Math.hypot(n.holder.position.x - z.x, n.holder.position.z - z.z);
+            if(nd < preyD){ preyD = nd; prey = n; }
+          }
+        }
+        if(prey){
+          const pdx = prey.holder.position.x - z.x, pdz = prey.holder.position.z - z.z;
+          if(preyD <= 1.35 && z.cd <= 0){
+            prey.zombieHits = (prey.zombieHits || 0) + 1;
+            z.cd = CFG.cooldownSec;
+            z.yaw = Math.atan2(pdx, pdz);
+            if(prey.zombieHits >= 2){
+              prey.infected = true; prey.holder.visible = false;
+              spawnInfected(prey.holder.position.x, prey.holder.position.y, prey.holder.position.z, prey.holder.rotation.y);
+              showToast('一名行人被丧尸感染变异！');
+            }
+          } else {
+            _moveSlide(z, pdx, pdz, CFG.chaseSpd * spdMul * 1.05, effDt);
+          }
+        } else if(heroHealth.dead || dist > CFG.loseR){
           z.state = 'search'; z.stateT = 0;
+        } else if(inCar){
+          const ang = Math.atan2(z.z - pz, z.x - px) + (i % 2 === 0 ? 0.35 : -0.35) * effDt;
+          const rRing = (driving.radius || 1.65) + 0.95;
+          const tx = px + Math.cos(ang) * rRing, tz = pz + Math.sin(ang) * rRing;
+          _moveSlide(z, tx - z.x, tz - z.z, CFG.chaseSpd * spdMul, effDt);
+          z.yaw = Math.atan2(px - z.x, pz - z.z);
         } else if(dist <= CFG.attackR && z.cd <= 0 && Math.abs(py - z.y) < 2.0){
           z.state = 'windup'; z.stateT = 0;
         } else {
@@ -7763,9 +8011,31 @@ window.__zombies = (function(){
         }
       }
 
-      // 更新 3 个共享 InstancedMesh（躯干/头/前伸双臂，死亡倒地，攻击前摇举臂）
-      const deadRot = z.state === 'dead' ? Math.PI / 2 : 0;
-      const sway = z.state === 'dead' ? 0 : Math.sin(t * (z.state === 'chase' ? 7 : 3) + z.phase) * 0.08;
+      // Round 23: 活体丧尸与所有车辆/其他丧尸严格防穿模外推
+      if(z.state !== 'dead' && z.state !== 'ragdoll'){
+        if(Array.isArray(traffic) && typeof vehCapsule === 'function'){
+          for(let vi = 0; vi < traffic.length; vi++){
+            const v = traffic[vi]; if(!v) continue;
+            if(Math.hypot(z.x - v.pos.x, z.z - v.pos.z) > (v.len || 4.6) + 1.2) continue;
+            const vc = vehCapsule(v), vdx = vc.bx - vc.ax, vdz = vc.bz - vc.az, vL2 = vdx*vdx + vdz*vdz || 1;
+            const vt = Math.max(0, Math.min(1, ((z.x - vc.ax)*vdx + (z.z - vc.az)*vdz) / vL2));
+            const cx = vc.ax + vdx*vt, cz = vc.az + vdz*vt;
+            let ox = z.x - cx, oz = z.z - cz; const od = Math.hypot(ox, oz), minD = vc.r + 0.44;
+            if(od < minD){
+              if(od < 1e-4){ ox = Math.cos(v.heading||0); oz = -Math.sin(v.heading||0); } else { ox /= od; oz /= od; }
+              z.x = cx + ox * minD; z.z = cz + oz * minD;
+            }
+          }
+        }
+        for(let j = i + 1; j < list.length; j++){
+          const o = list[j]; if(!o || o.state === 'dead' || o.state === 'ragdoll') continue;
+          let ox = z.x - o.x, oz = z.z - o.z; const od = Math.hypot(ox, oz), minD = 0.72;
+          if(od < minD && od > 1e-4){ const push = (minD - od) * 0.5; ox /= od; oz /= od; z.x += ox*push; z.z += oz*push; o.x -= ox*push; o.z -= oz*push; }
+        }
+      }
+      // 更新 3 个共享 InstancedMesh（躯干/头/前伸双臂，死亡倒地，撞飞翻滚，攻击前摇举臂）
+      const deadRot = z.state === 'dead' ? Math.PI / 2 : (z.state === 'ragdoll' ? (z.rotX || 0) : 0);
+      const sway = z.state === 'dead' ? 0 : (z.state === 'ragdoll' ? (z.rotZ || 0) : Math.sin(t * (z.state === 'chase' ? 7 : 3) + z.phase) * 0.08);
       const yBase = z.state === 'dead' ? z.y + 0.25 : z.y;
       _e.set(deadRot, z.yaw, sway); _q.setFromEuler(_e);
       _p.set(z.x, yBase + (z.state === 'dead' ? 0 : 0.92), z.z); _m.compose(_p, _q, _s);
@@ -7785,7 +8055,7 @@ window.__zombies = (function(){
 
   window.__generators.invoke('animal_humanoid_zombie_walker', { count: CFG.count, drawCalls: 3, instanced: true });
   return {
-    cfg: CFG, list, step, hitByPlayer,
+    cfg: CFG, list, step, hitByPlayer, spawnInfected,
     hideProxy: (idx) => { const z0 = new THREE.Matrix4().makeScale(0,0,0); bodyIM.setMatrixAt(idx,z0); headIM.setMatrixAt(idx,z0); armIM.setMatrixAt(idx,z0); bodyIM.instanceMatrix.needsUpdate=headIM.instanceMatrix.needsUpdate=armIM.instanceMatrix.needsUpdate=true; },
     stats: () => {
       const rm = window.__realMonsterLoader ? window.__realMonsterLoader.stats() : null;
@@ -7793,7 +8063,7 @@ window.__zombies = (function(){
         total: list.length,
         alive: list.filter(z=>z.state!=='dead').length,
         chasing: list.filter(z=>z.state==='chase'||z.state==='windup').length,
-        kills: _kills, hitsOnPlayer: _hitsOnPlayer,
+        kills: _kills, hitsOnPlayer: _hitsOnPlayer, infections: _infections,
         proxyDrawCalls: 3,
         realModelsLoaded: rm ? rm.loadedCount : 0,
         realModelsActive: rm ? rm.activeClones : 0,
@@ -13013,7 +13283,7 @@ window.__roadNetwork = (function(){
       const merged = BufferGeometryUtils.mergeGeometries(geos, false);
       geos.forEach(gg => gg.dispose());
       if(!merged) continue;
-      const mat = key === 'dash'
+      const mat = (key === 'dash' || key === 'center_yellow')
         ? new THREE.MeshBasicMaterial({ color })
         : new THREE.MeshStandardMaterial({ color, roughness: key === 'asphalt' ? 0.90 : 0.82, metalness: 0.05 });
       const m = new THREE.Mesh(merged, mat);

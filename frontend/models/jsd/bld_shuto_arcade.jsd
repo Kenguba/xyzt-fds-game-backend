@@ -1,0 +1,42 @@
+// SHUTO Cyber Arcade Building (.jsd) — 16 x 14 x 18 m
+export const model = {
+  id: 'bld_shuto_arcade',
+  name: 'SHUTO 赛博游艺馆',
+  category: 'scene',
+  version: '1.0.0',
+  space: { width_m: 16, depth_m: 14, height_m: 18, up_axis: '+Y', forward_axis: '+Z', anchor_rule: 'foot_bottom_center' }
+};
+
+export async function createSceneModel(THREE) {
+  const root = new THREE.Group();
+  root.name = 'bld_shuto_arcade';
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x222634, roughness: 0.58, metalness: 0.42 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x343c52, roughness: 0.45, metalness: 0.55 });
+  const amberMat = new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0xff9900, emissiveIntensity: 1.4, roughness: 0.2 });
+  const cyanMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00d0ff, emissiveIntensity: 1.35, roughness: 0.2 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 15, 14), wallMat);
+  body.position.y = 7.5; body.castShadow = true; body.receiveShadow = true;
+  root.add(body);
+
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.8, 3.2), trimMat);
+  canopy.position.set(0, 4.4, 7.6);
+  root.add(canopy);
+
+  const marquee = new THREE.Mesh(new THREE.BoxGeometry(12.8, 2.2, 0.45), amberMat);
+  marquee.position.set(0, 12.2, 7.2);
+  root.add(marquee);
+
+  for (const sx of [-7.4, 7.4]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 14.2, 0.42), cyanMat);
+    pillar.position.set(sx, 7.4, 7.15);
+    root.add(pillar);
+  }
+
+  const roofUnit = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.0, 5.6), trimMat);
+  roofUnit.position.set(-2.4, 16.5, -1.8);
+  root.add(roofUnit);
+
+  return { root, update: () => {} };
+}

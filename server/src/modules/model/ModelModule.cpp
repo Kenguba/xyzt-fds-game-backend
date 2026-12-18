@@ -685,7 +685,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         out += "],\"instances\":[";
 
         int instCount = 0;
-        auto pushInst = [&](const S& instKey, const VehDef* d, const char* loopId, bool rev, double sFrac, double spd, const char* riderCode) {
+        auto pushInst = [&](const S& instKey, const VehDef* d, const char* loopId, bool rev, double sFrac, double spd, const char* riderCode, double laneOv = -1.0) {
             if (!d) return;
             if (instCount++) out += ",";
             auto it = overrides.find(instKey);
@@ -693,7 +693,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
             out += "{\"instance_key\":\"" + Esc(instKey) + "\",\"model_code\":\"" + Esc(d->code) +
                    "\",\"kind\":\"" + Esc(d->kind) + "\",\"url\":\"" + Esc(d->glb) +
                    "\",\"target_h\":" + Num(d->targetH) + ",\"loop\":\"" + S(loopId) +
-                   "\",\"reverse\":" + (rev ? "true" : "false") + ",\"lane_offset\":" + Num(d->laneOffset) +
+                   "\",\"reverse\":" + (rev ? "true" : "false") + ",\"lane_offset\":" + Num(laneOv > 0 ? laneOv : d->laneOffset) +
                    ",\"s_frac\":" + Num(sFrac) + ",\"speed\":" + Num(spd) +
                    ",\"max_speed\":" + Num(d->maxSpeed) + ",\"radius\":" + Num(d->radius) +
                    ",\"seats\":" + std::to_string(d->seats) + ",\"rider_model_code\":\"" + Esc(riderCode ? riderCode : "") +
@@ -716,7 +716,8 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                 bool rev = carRevSeq[i % 12];
                 double sFrac = std::fmod(i * 0.213 + ((seed % 97) / 970.0), 1.0);
                 double spd = d->cruiseMin + (i % 3) * ((d->cruiseMax - d->cruiseMin) * 0.48);
-                pushInst("veh_inst_car_" + std::to_string(i + 1), d, lid, rev, sFrac, spd, "");
+                double carLane = (i % 2 == 0) ? 1.75 : 5.25;
+                pushInst("veh_inst_car_" + std::to_string(i + 1), d, lid, rev, sFrac, spd, "", carLane);
             }
         }
         // 单车 6 辆（挂载活体骑手模型编号）
