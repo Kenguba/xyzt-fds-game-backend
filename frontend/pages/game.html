@@ -6123,7 +6123,7 @@ function updateTraffic(dt){
       v.pos.x += (fx * v.speed + fz * v.latVel) * dt;
       v.pos.z += (fz * v.speed - fx * v.latVel) * dt;
       resolveCollision(v.pos, v.radius);
-      v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
+      v.holder.visible = true; v.holder.position.copy(v.pos); v.holder.rotation.y = v.heading;
       knockPedestrianByVehicle(v);
       if(Math.abs(v.speed) < 0.3){ v.speed = 0; v.state = 'parked'; _saveTrafficState(v); }
     } else if(v.state === 'parked'){
@@ -6157,7 +6157,7 @@ function updateTraffic(dt){
   }
   for(const v of traffic){
     const _dx = v.pos.x - camera.position.x, _dz = v.pos.z - camera.position.z, _d2 = _dx*_dx + _dz*_dz;
-    const vis = v === driving || v.state === 'hero' || v.state === 'parked' || _d2 < (v.holder.visible ? 1225 : 900);
+    const vis = v === driving || v.state === 'hero' || v.state === 'parked' || v.state === 'coasting' || _d2 < (v.holder.visible ? 1225 : 900);
     v.holder.visible = vis;
     if(vis && v.model?.startsWith('veh_shuto')){
       const nearCam = v === driving || _d2 < 324;
