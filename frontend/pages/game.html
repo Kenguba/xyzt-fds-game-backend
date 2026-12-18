@@ -383,30 +383,77 @@ try {
 // R41: 精准识别云安卓/模拟器虚拟 GPU（Revyl Pixel7 Goldfish/GFXStream/SwiftShader/ANGLE-Emulator）
 const _isCloudEmulatorGpu = /goldfish|gfxstream|android emulator|llvmpipe|mesa offscreen|virtualbox|vmware/i.test(_gpuRendererStr);
 const _isSoftwareGpu = /swiftshader|software|llvmpipe/i.test(_gpuRendererStr);
-// R38: 恢复正常清晰度（撤掉像素比降级，主角/近场/远场画面清晰度始终保持正常）
+// R24: 动态像素比（已批准，支持 ?dpr=fixed / localStorage game_dyn_dpr=0 / setEnabled(false) 一键回滚）
 const _pixRatio = Math.min(window.devicePixelRatio || 1, 2);
 renderer.setPixelRatio(_pixRatio);
-// R38: 资源让路调度（永不降 pixelRatio，仅在主线程繁忙时暂停 P2 后台预加载/非核心计算）
 window.__dynRes = (function(){
   const FULL_DPR = _pixRatio;
+  const MID_DPR = FULL_DPR > 1.2 ? Math.max(1.0, +(FULL_DPR * 0.75).toFixed(2)) : Math.max(0.75, +(FULL_DPR * 0.85).toFixed(2));
+  const LOW_DPR = FULL_DPR > 1.2 ? Math.max(0.85, +(FULL_DPR * 0.5).toFixed(2)) : 0.75;
   const TIERS = [
     { tier:0, name:'full_clarity_idle', dprCap:FULL_DPR, p2Paused:false, grassLodMul:1.00, shadowMask:0 },
-    { tier:1, name:'full_clarity_yield', dprCap:FULL_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 }
+    { tier:1, name:'full_clarity_yield', dprCap:FULL_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 },
+    { tier:2, name:'dyn_dpr_mid', dprCap:MID_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 },
+    { tier:3, name:'dyn_dpr_low', dprCap:LOW_DPR, p2Paused:true, grassLodMul:1.00, shadowMask:0 }
   ];
-  let idx = 0, emaMs = 16.7, highStreak = 0, lowStreak = 0, switches = 0;
+  let dynEnabled = true;
+  try {
+    const _q = new URLSearchParams(location.search).get('dpr');
+    if(_q === 'fixed' || _q === '0' || localStorage.getItem('game_dyn_dpr') === '0') dynEnabled = false;
+  } catch(_e) {}
+  let idx = 0, activeDpr = FULL_DPR, emaMs = 16.7, highStreak = 0, lowStreak = 0, cooldown = 0, switches = 0, dprSwitches = 0;
+  function applyDpr(nextDpr){
+    const target = Math.max(0.75, Math.min(FULL_DPR, nextDpr));
+    if(Math.abs(target - activeDpr) <= 0.005) return;
+    activeDpr = target;
+    renderer.setPixelRatio(activeDpr);
+    const vp = window.__viewportLock ? window.__viewportLock.getLockedSize() : { w: _initVpW, h: _initVpH };
+    renderer.setSize(vp.w, vp.h, false);
+    dprSwitches++;
+  }
+  function setTier(t){
+    const maxT = dynEnabled ? TIERS.length - 1 : 1;
+    const next = Math.max(0, Math.min(maxT, t | 0));
+    if(next === idx) return;
+    idx = next; switches++; highStreak = 0; lowStreak = 0;
+    const prevDpr = activeDpr;
+    applyDpr(TIERS[idx].dprCap);
+    if(activeDpr !== prevDpr) cooldown = 45;
+  }
   return {
     step(rawMs){
       if(!Number.isFinite(rawMs) || rawMs <= 0) return;
       const clamped = Math.min(rawMs, 250);
       emaMs = emaMs * 0.85 + clamped * 0.15;
-      if(clamped > 18 || emaMs > 18){ highStreak++; lowStreak = 0; }
-      else if(emaMs < 13.5){ lowStreak++; highStreak = 0; }
+      if(cooldown > 0) cooldown--;
+      if(!dynEnabled){
+        if(clamped > 18 || emaMs > 18){ highStreak++; lowStreak = 0; }
+        else if(emaMs < 13.5){ lowStreak++; highStreak = 0; }
+        else { highStreak = Math.max(0, highStreak - 1); lowStreak = 0; }
+        if(highStreak >= 2 && idx !== 1) setTier(1);
+        else if(lowStreak >= 24 && idx !== 0) setTier(0);
+        return;
+      }
+      const hiTh = idx === 0 ? 18 : idx === 1 ? 24 : 30;
+      const loTh = idx === 3 ? 18 : idx === 2 ? 15.5 : 14;
+      if((idx === 0 && clamped > hiTh) || emaMs > hiTh){ highStreak++; lowStreak = 0; }
+      else if(emaMs < loTh){ lowStreak++; highStreak = 0; }
       else { highStreak = Math.max(0, highStreak - 1); lowStreak = 0; }
-      if(highStreak >= 2 && idx !== 1){ idx = 1; switches++; highStreak = 0; }
-      else if(lowStreak >= 24 && idx !== 0){ idx = 0; switches++; lowStreak = 0; }
+      if(idx === 0 && highStreak >= 2) setTier(1);
+      else if(idx === 1 && highStreak >= 12 && cooldown === 0) setTier(2);
+      else if(idx === 2 && highStreak >= 15 && cooldown === 0) setTier(3);
+      else if(idx === 3 && lowStreak >= 45 && cooldown === 0) setTier(2);
+      else if(idx === 2 && lowStreak >= 60 && cooldown === 0) setTier(1);
+      else if(idx === 1 && lowStreak >= 24) setTier(0);
     },
+    setEnabled(on){
+      dynEnabled = !!on;
+      if(!dynEnabled && idx > 1) setTier(1);
+      if(!dynEnabled) applyDpr(FULL_DPR);
+    },
+    setTier,
     cfg: () => TIERS[idx],
-    status: () => ({ ...TIERS[idx], dpr: +_pixRatio.toFixed(2), clarityLocked: true, emaMs: +emaMs.toFixed(1), switches, mobile: _isMob })
+    status: () => ({ ...TIERS[idx], dpr: +activeDpr.toFixed(2), fullDpr: +FULL_DPR.toFixed(2), dynEnabled, clarityLocked: !dynEnabled, emaMs: +emaMs.toFixed(1), switches, dprSwitches, mobile: _isMob })
   };
 })();
 const _initVpW = Math.max(1, Math.round(window.visualViewport ? Math.min(innerWidth, window.visualViewport.width) : innerWidth));

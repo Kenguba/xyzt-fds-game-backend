@@ -205,13 +205,13 @@ const MOTOR_SRC=`  function makeMotor(rate) {
 class Motor extends AudioWorkletProcessor{constructor(){super();this.motor=makeMotor(sampleRate);this.port.onmessage=e=>this.motor.set(e.data)}process(i,o){this.motor.render(o[0][0],o[0][1]||o[0][0]);return true}}
 registerProcessor('shuto-motor',Motor);`;
 export function createShutoVehicleCluster(){
- let ctx=null,node=null,gain=null,activeVehicle=null,activeProfile='sedan',muted=true,lastCmd='';
+ let ctx=null,node=null,gain=null,activeVehicle=null,activeProfile='sedan',muted=true,lastCmd='',lastDraw='',lastDrawTs=0;
  const cv=document.createElement('canvas');cv.id='shutoDriveHud';
- cv.style.cssText='position:fixed;right:16px;bottom:16px;width:min(46vw,250px);aspect-ratio:250/210;z-index:38;display:none;pointer-events:none;background:transparent';
+ cv.style.cssText='position:fixed;right:16px;bottom:16px;width:min(46vw,250px);height:auto;aspect-ratio:250/210;z-index:38;display:none;pointer-events:none;background:transparent';
  document.body.appendChild(cv);const g=cv.getContext('2d');
  function draw(kmh,rpm,gear,label,limit){
   const dpr=Math.min(2,devicePixelRatio||1),W=cv.clientWidth||250,H=cv.clientHeight||210;
-  if(cv.width!==W*dpr){cv.width=W*dpr;cv.height=H*dpr}
+  const pw=Math.round(W*dpr),ph=Math.round(H*dpr);if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph}
   const s=W/250;g.setTransform(dpr*s,0,0,dpr*s,0,0);g.clearRect(0,0,250,210);
   const white='#f4f8ff',amber='#ffb02e',dim='#b9c9dc',dark='#10161f',rad=Math.PI/180;
   const text=(t,x,y,sz,b=700,col=white,al='center',it=false,tr=0)=>{g.font=(it?'italic ':'')+b+' '+sz+'px Arial,sans-serif';g.textBaseline='middle';g.textAlign=al;g.fillStyle=col;if('letterSpacing'in g)g.letterSpacing=tr+'px';g.fillText(t,x,y);if('letterSpacing'in g)g.letterSpacing='0px'};
@@ -219,8 +219,8 @@ export function createShutoVehicleCluster(){
   const line=(x1,y1,x2,y2,col,w)=>{g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.strokeStyle=col;g.lineWidth=w;g.stroke()};
   g.save();g.translate(125,108);
   // 原版 shade(): 仅径向暗影衬托,无背景板
-  g.save();g.translate(10,15);g.scale(199,156);const k=g.createRadialGradient(0,0,0,0,0,1);
-  k.addColorStop(0,'rgba(4,10,18,.69)');k.addColorStop(.54,'rgba(4,10,18,.45)');k.addColorStop(1,'rgba(4,10,18,0)');
+  g.save();g.scale(118,100);const k=g.createRadialGradient(0,0,0,0,0,1);
+  k.addColorStop(0,'rgba(4,10,18,.62)');k.addColorStop(.58,'rgba(4,10,18,.34)');k.addColorStop(1,'rgba(4,10,18,0)');
   g.fillStyle=k;g.fillRect(-1,-1,2,2);g.restore();
   const charge=Math.min(1,rpm/limit),red=charge>.93?'#ff664d':amber,a=158,b=392;
   arc(0,0,104,a,b,'#e2f0ff58',1.1);arc(0,0,97,a,b,'#0d172782',8);
@@ -249,9 +249,9 @@ export function createShutoVehicleCluster(){
  }
  function setDriving(v){
   activeVehicle=v||null;
-  if(activeVehicle){activeProfile=resolveVehicleAudioProfile(activeVehicle);muted=false;cv.style.display='block';
+  if(activeVehicle){activeProfile=resolveVehicleAudioProfile(activeVehicle);muted=false;lastDraw='';lastDrawTs=0;cv.style.display='block';
    ensureAudio().then(ok=>{if(ok&&activeVehicle){ctx.resume();gain.gain.setTargetAtTime(.9,ctx.currentTime,.08)}})}
-  else{muted=true;cv.style.display='none';lastCmd='';
+  else{muted=true;cv.style.display='none';lastCmd='';lastDraw='';
    if(ctx&&gain)gain.gain.setTargetAtTime(0,ctx.currentTime,.05)}
  }
  function update(dt,state={}){
@@ -261,7 +261,7 @@ export function createShutoVehicleCluster(){
   const gear=speedMs<.3?'N':spd<-.2?'R':Math.min(6,1+Math.floor(norm*5.8));
   const frac=Math.min(1,.1+((norm*5.2)%1)*.68+norm*.3+(state.drifting?.12:0)+(state.boostLeft>0?.15:0));
   const rpm=900+frac*(p.limit-900);
-  draw(kmh,rpm,gear,p.label,p.limit);
+  const now=performance.now(),dKey=kmh+','+(rpm/60|0)+','+gear+','+p.label;if(dKey!==lastDraw&&(now-lastDrawTs>=50||lastDraw==='')){lastDraw=dKey;lastDrawTs=now;draw(kmh,rpm,gear,p.label,p.limit)}
   if(node){const cmd={rpm,gear:gear==='R'?-1:gear==='N'?0:gear,load:Math.min(1,.25+norm*.75+(state.boostLeft>0?.3:0)),
     slip:state.drifting?Math.min(1,.45+Math.abs(state.latVel||0)*.12):0,wet:0,car:p.car,speed:spd,impact:0};
    const key=[cmd.rpm|0,cmd.gear,cmd.load.toFixed(2),cmd.slip.toFixed(2)].join(',');
