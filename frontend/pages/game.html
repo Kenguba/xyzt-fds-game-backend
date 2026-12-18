@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}body.driving-mode #actBtns,body.driving-mode #fishCard,body.driving-mode #combatHud{display:none!important}
+<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}body.driving-mode #actBtns,body.driving-mode #fishCard,body.driving-mode #combatHud,body.driving-mode #invHudWrap,body.driving-mode #invModal{display:none!important}
 </style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7750,6 +7750,7 @@ function renderLoop(){
     else controls.update();
     if(window.__skyManager) window.__skyManager.update(dt, camera);
   }
+  if(window.__pickupGrp) window.__pickupGrp.visible = !driving;
   if(window.__tickPets) window.__tickPets(dt, clock.elapsedTime);
   if(_frameIdx % 6 === 0 && (!window.__cpuBudget || window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) > 0.2)){
     _t = _g ? _g.beginPhase('bgPreload') : 0;
@@ -14115,7 +14116,7 @@ window.__pickupInventory = (function(){
   if(boxIM.instanceColor) boxIM.instanceColor.needsUpdate = true;
   ringIM.instanceMatrix.needsUpdate = true;
   grp.add(boxIM, ringIM);
-  scene.add(grp);
+  scene.add(grp); window.__pickupGrp = grp;
 
   function _apiBase(){ return (window.__API_BASE || (window.location.hostname.includes('jpedu.asia') ? 'https://api.game.jpedu.asia' : '')); }
   function _authHdr(){ const t = localStorage.getItem('fds_token') || ''; return t ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } : { 'Content-Type': 'application/json' }; }
@@ -14455,7 +14456,8 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const hPos = (isFly && hero && hero.holder) ? hero.holder.position : heroState.pos;
       const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
       for(const p of pets){
-        p.holder.visible = true;
+        p.holder.visible = !(typeof driving !== 'undefined' && driving);
+        if(!p.holder.visible) continue;
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
         const side = isFly ? (p.off[1] * 1.4) : p.off[1];
         const tx = hPos.x - Math.sin(hYaw) * back + Math.cos(hYaw) * side;
