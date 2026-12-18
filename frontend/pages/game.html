@@ -6088,20 +6088,20 @@ function updateDriving(dt){
 // 漂移胎印:后轮双轨深色印痕,实例化池循环复用,约12秒渐淡消失
 const _skidPool = (() => {
   const MAX = 700;
-  const geo = new THREE.PlaneGeometry(0.32, 1); geo.rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(0.38, 1); geo.rotateX(-Math.PI / 2);
   // 程序生成胎纹贴图:人字花纹块+中央沟+两侧肩部块,拼成轮胎印样式
   const _tc = document.createElement('canvas'); _tc.width = 128; _tc.height = 128;
   const _g = _tc.getContext('2d'); _g.clearRect(0,0,128,128); _g.fillStyle = 'rgba(18,20,24,0.92)';
-  for(let r=0;r<4;r++){ const y=r*32;
-    _g.save(); _g.translate(64,y+16);
-    _g.rotate(0.5); _g.fillRect(-58,-7,52,14); _g.restore();
-    _g.save(); _g.translate(64,y+16);
-    _g.rotate(-0.5); _g.fillRect(6,-7,52,14); _g.restore();
-    _g.fillRect(0,y+2,14,28); _g.fillRect(114,y+2,14,28);
+  for(let r=0;r<2;r++){ const y=r*64;
+    _g.save(); _g.translate(64,y+32);
+    _g.rotate(0.5); _g.fillRect(-58,-13,52,26); _g.restore();
+    _g.save(); _g.translate(64,y+32);
+    _g.rotate(-0.5); _g.fillRect(6,-13,52,26); _g.restore();
+    _g.fillRect(0,y+4,16,56); _g.fillRect(112,y+4,16,56);
   }
   _g.globalCompositeOperation='destination-out'; _g.fillRect(60,0,8,128);
-  const _tex = new THREE.CanvasTexture(_tc); _tex.wrapS=_tex.wrapT=THREE.RepeatWrapping; _tex.repeat.set(1,2);
-  const mat = new THREE.MeshBasicMaterial({ map:_tex, transparent:true, opacity:0.62, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2 });
+  const _tex = new THREE.CanvasTexture(_tc); _tex.wrapS=_tex.wrapT=THREE.RepeatWrapping; _tex.repeat.set(1,1);
+  const mat = new THREE.MeshBasicMaterial({ map:_tex, transparent:true, opacity:0.85, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2 });
   const im = new THREE.InstancedMesh(geo, mat, MAX);
   im.frustumCulled = false; im.renderOrder = 3; im.count = MAX;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pv = new THREE.Vector3(), sv = new THREE.Vector3(1,1,0.001);
@@ -6111,7 +6111,7 @@ const _skidPool = (() => {
   return {
     stamp(x, z, heading, len, now){
       e.set(0, heading, 0); q.setFromEuler(e);
-      m4.compose(pv.set(x, 0.03, z), q, sv.set(1, 1, Math.max(0.2, len)));
+      m4.compose(pv.set(x, 0.055, z), q, sv.set(1, 1, Math.max(0.95, len)));
       im.setMatrixAt(head, m4); born[head] = now; head = (head + 1) % MAX;
       im.instanceMatrix.needsUpdate = true;
     },
@@ -6374,7 +6374,7 @@ async function loadScene(){
   if(_skylineItems.length){
     const skyIM = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1,1,1),
-      new THREE.MeshLambertMaterial({ color:0x8da0b5, transparent:true, opacity:0.62, depthWrite:true }),
+      new THREE.MeshLambertMaterial({ color:0x8da0b5, transparent:true, opacity:0.85, depthWrite:true }),
       _skylineItems.length
     );
     skyIM.frustumCulled = false; skyIM.castShadow = false; skyIM.receiveShadow = false;
