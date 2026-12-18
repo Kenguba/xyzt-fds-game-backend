@@ -5909,11 +5909,11 @@ function knockPedestrianByVehicle(v){
 window.__knockPedestrianByVehicle = knockPedestrianByVehicle;
 // R40+R25: Parameter-driven vehicle config table aligned with DB physics
 window.__vehicleParams = {
-  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1500, cogY:0.55, suspensionStiff:0.85 },
-  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:6000, cogY:0.95, suspensionStiff:0.70 },
-  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1400, cogY:0.42, suspensionStiff:0.95 },
-  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:6000, cogY:0.95, suspensionStiff:0.65 },
-  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.60, suspensionStiff:0.90 }
+  sedan:  { maxSpeed:18.0, accel:9.5,  brake:18.0, steerRate:1.35, driftFactor:0.22, grip:6.2, massKg:1500, cogY:0.55, suspensionStiff:0.85, tireWidth:0.34, trackRatio:0.42, skidDark:0.80 },
+  truck:  { maxSpeed:13.5, accel:6.2,  brake:14.0, steerRate:0.95, driftFactor:0.12, grip:4.8, massKg:6000, cogY:0.95, suspensionStiff:0.70, tireWidth:0.48, trackRatio:0.44, skidDark:0.90 },
+  sports: { maxSpeed:25.0, accel:14.2, brake:22.0, steerRate:1.65, driftFactor:0.38, grip:7.5, massKg:1400, cogY:0.42, suspensionStiff:0.95, tireWidth:0.42, trackRatio:0.44, skidDark:0.92 },
+  bus:    { maxSpeed:12.0, accel:5.0,  brake:13.0, steerRate:0.82, driftFactor:0.08, grip:4.5, massKg:6000, cogY:0.95, suspensionStiff:0.65, tireWidth:0.46, trackRatio:0.44, skidDark:0.88 },
+  bike:   { maxSpeed:11.5, accel:7.2,  brake:16.0, steerRate:1.75, driftFactor:0.15, grip:8.0, massKg:120,  cogY:0.60, suspensionStiff:0.90, tireWidth:0.14, trackRatio:0.0, skidDark:0.70 }
 };
 function _resolveVehicleClass(v){
   if(!v) return 'sedan';
@@ -6057,10 +6057,10 @@ function updateDriving(dt){
   window.__shutoAudio?.update(dt, { speed:v.speed, maxSpeed:maxSpd, throttle, braking:throttle<-0.08&&v.speed>0.35?-throttle:0, steer:ix, latVel:v.latVel, drifting:!!v.drifting, driftCharge:v.driftCharge||0, boostLeft:v.boostLeft||0 });
   if((v.drifting || Math.abs(v.latVel) > 2.6) && Math.abs(v.speed) > 4.5){
     const _fx = Math.sin(v.heading), _fz = Math.cos(v.heading), _rx = _fz, _rz = -_fx;
-    const _back = (v.len || 4.6) * 0.36, _side = (v.wid || 2.1) * 0.42, _now = performance.now() / 1000;
+    const _back = (v.len || 4.6) * 0.36, _side = (v.wid || 2.1) * (vp.trackRatio ?? 0.42), _now = performance.now() / 1000;
     const _segLen = Math.hypot(vx, vz) * dt * 1.15;
-    _skidPool.stamp(v.pos.x - _fx*_back + _rx*_side, v.pos.z - _fz*_back + _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now);
-    _skidPool.stamp(v.pos.x - _fx*_back - _rx*_side, v.pos.z - _fz*_back - _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now);
+    _skidPool.stamp(v.pos.x - _fx*_back + _rx*_side, v.pos.z - _fz*_back + _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth);
+    if(_side > 0.01) _skidPool.stamp(v.pos.x - _fx*_back - _rx*_side, v.pos.z - _fz*_back - _rz*_side, v.heading + (v.slipAngle||0), _segLen, _now, vp.tireWidth);
     _skidPool.fade(_now);
   }
   knockPedestrianByVehicle(v);
@@ -6109,9 +6109,9 @@ const _skidPool = (() => {
   scene.add(im);
   let head = 0; const born = new Float32Array(MAX);
   return {
-    stamp(x, z, heading, len, now){
+    stamp(x, z, heading, len, now, width){
       e.set(0, heading, 0); q.setFromEuler(e);
-      m4.compose(pv.set(x, 0.055, z), q, sv.set(1, 1, Math.max(0.95, len)));
+      m4.compose(pv.set(x, 0.055, z), q, sv.set((width||0.38)/0.38, 1, Math.max(0.95, len)));
       im.setMatrixAt(head, m4); born[head] = now; head = (head + 1) % MAX;
       im.instanceMatrix.needsUpdate = true;
     },
