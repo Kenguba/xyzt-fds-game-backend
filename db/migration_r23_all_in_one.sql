@@ -60,12 +60,13 @@ ON CONFLICT (model_code) DO UPDATE SET
 -- ============================================================================
 -- 3. 赛博女主 char_cyber_heroine.jsd（免费可选主角）
 -- ============================================================================
-INSERT INTO character_models (code, name, role, glb_url, base_hp, move_speed, sort_order, enabled, pricing_tier, price)
-VALUES ('char_cyber_heroine', '赛博女主·星霓', 'player', 'models/jsd/char_cyber_heroine.jsd', 110, 4.6, 70, true, 'free', 0)
+-- character_models 现行列为 model_asset（无 role/glb_url），我方合入时按现行表结构修正
+INSERT INTO character_models (code, name, model_asset, base_hp, move_speed, sort_order, enabled, pricing_tier, price, height_m, unified_model_key)
+VALUES ('char_cyber_heroine', '赛博女主·星霓', 'models/jsd/char_cyber_heroine.jsd', 110, 4.6, 70, true, 'free', 0, 1.70, 'char_cyber_heroine')
 ON CONFLICT (code) DO UPDATE SET
- name=EXCLUDED.name, role=EXCLUDED.role, glb_url=EXCLUDED.glb_url,
+ name=EXCLUDED.name, model_asset=EXCLUDED.model_asset,
  base_hp=EXCLUDED.base_hp, move_speed=EXCLUDED.move_speed, enabled=true,
- pricing_tier='free', price=0, updated_at=NOW();
+ pricing_tier='free', price=0, height_m=EXCLUDED.height_m, unified_model_key=EXCLUDED.unified_model_key, updated_at=NOW();
 
 INSERT INTO living_models
 (model_code,sub_type,name,resource_manifest,generator_code,draw_spec,time_seed,enabled,pricing_tier,price,model_format,jsd_path,builder_id,spatial_spec,bbox_spec,model_version)
