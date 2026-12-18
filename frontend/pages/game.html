@@ -3950,6 +3950,8 @@ function updateCharacters(dt, stepMode = false){
       m[15] = ph < 0.22 ? Math.sin(ph/0.22*Math.PI) : 0;
       for(let i=0;i<15;i++) m[i] = Math.max(0, Math.sin(_breathT*2.3 + i*1.7)) * 0.55 * idleW;
     } }
+  if(hero && hero.jsdUpdate) hero.jsdUpdate(dt, heroState.speed || 0);
+  const _nP=window.__npcP||(window.__npcP={x:0,y:0,z:0}),_nPr=window.__npcPr||(window.__npcPr={x:0,y:0,z:0}),_nA=window.__npcA||(window.__npcA={x:0,y:0,z:0}),_nB=window.__npcB||(window.__npcB={x:0,y:0,z:0});
   for(let _ni = 0; _ni < npcs.length; _ni++){
     const npc = npcs[_ni];
     const _vis = !npc._r40Culled;
@@ -3959,7 +3961,7 @@ function updateCharacters(dt, stepMode = false){
     if(npc.simX === undefined){ npc.simX = npc.prevX = npc.holder.position.x; npc.simY = npc.prevY = npc.holder.position.y; npc.simZ = npc.prevZ = npc.holder.position.z; }
     npc.prevX = npc.simX; npc.prevY = npc.simY; npc.prevZ = npc.simZ;
     if(updateNpcKnock(npc, dt)){ npc.simX = npc.holder.position.x; npc.simY = npc.holder.position.y; npc.simZ = npc.holder.position.z; continue; }
-    const p = { x: npc.simX, y: npc.simY, z: npc.simZ };
+    const p = _nP; p.x = npc.simX; p.y = npc.simY; p.z = npc.simZ;
     if(driving){ // NPC 不穿玩家驾驶车辆：胶囊外推
       const cap=vehCapsule(driving);
       const dx=cap.bx-cap.ax, dz=cap.bz-cap.az, L2=dx*dx+dz*dz||1;
@@ -3970,7 +3972,6 @@ function updateCharacters(dt, stepMode = false){
         else { ox/=od; oz/=od; }
         p.x=cx+ox*minD; p.z=cz+oz*minD; }
     }
-    if(hero && hero.jsdUpdate && _ni === 0) hero.jsdUpdate(dt, heroState.speed || 0);
     // Round 23: 行人见丧尸 14m 内惊恐加速逃跑（绕障不穿模）
     let nearZ = null, nearZD2 = 196;
     const zNear = _worldGrid.queryRadius(p.x, p.z, 14, LAYER_ZOMBIE, _qBuf);
@@ -4007,7 +4008,7 @@ function updateCharacters(dt, stepMode = false){
     // R17 自动寻路 + 预测性避障（探测前方建筑/车辆/主角/行人，平滑绕行并在死角掉头）
     const oldX = p.x, oldZ = p.z;
     const lookDist = Math.min(2.0, Math.max(1.1, npc.speed * 0.45));
-    const probe = { x: p.x + npc.dir * lookDist, y: p.y, z: p.z };
+    const probe = _nPr; probe.x = p.x + npc.dir * lookDist; probe.y = p.y; probe.z = p.z;
     const probeCopyX = probe.x, probeCopyZ = probe.z;
     resolveCollision(probe, 0.42, 1.72, { skipChars: true });
     let blockedAhead = Math.hypot(probe.x - probeCopyX, probe.z - probeCopyZ) > 0.06;
@@ -4015,8 +4016,8 @@ function updateCharacters(dt, stepMode = false){
     const baseZ = npc.baseZ !== undefined ? npc.baseZ : npc.z;
     if(blockedAhead){
       const prefSide = (p.z >= baseZ ? 1 : -1);
-      const testA = { x: probeCopyX, y: p.y, z: p.z + prefSide * 1.1 };
-      const testB = { x: probeCopyX, y: p.y, z: p.z - prefSide * 1.1 };
+      const testA = _nA; testA.x = probeCopyX; testA.y = p.y; testA.z = p.z + prefSide * 1.1;
+      const testB = _nB; testB.x = probeCopyX; testB.y = p.y; testB.z = p.z - prefSide * 1.1;
       const a0x = testA.x, a0z = testA.z, b0x = testB.x, b0z = testB.z;
       resolveCollision(testA, 0.40, 1.72, { skipChars: true });
       resolveCollision(testB, 0.40, 1.72, { skipChars: true });
@@ -5714,7 +5715,7 @@ const p=heroState.pos,ox=v.pos.x,oz=v.pos.z,oh=v.heading||0,on=!driving&&hero&&!
 v.pos.copy(v.loopObj.curve.getPointAt(u));const th=Math.atan2(t.x,t.z);
 v.heading=dt>0?v.heading+((th-v.heading+9.42478)%6.283185-3.141593)*Math.min(1,dt*3.2):th;
 if(on&&Math.abs(p.y-on)<.4){const dx=p.x-ox,dz=p.z-oz,a=v.heading-oh,c=Math.cos(a),s=Math.sin(a);p.set(v.pos.x+dx*c+dz*s,on,v.pos.z-dx*s+dz*c);heroState.vy=0;heroState.onMovingPlatform=true;heroState._vp=v;}
-v.holder.position.copy(v.pos);v.holder.rotation.y=v.heading;v.jsdUpdate?.(Math.max(dt,.016),v.speed);
+v.holder.position.copy(v.pos);v.holder.rotation.y=v.heading;if(v.holder.visible)v.jsdUpdate?.(Math.max(dt,.016),v.speed);
 }
 function syncRider(v, dt){
   if(!v.rider) return;
@@ -6239,7 +6240,7 @@ function updateTraffic(dt){
     v.holder.visible = vis;
     if(vis && v.model?.startsWith('veh_shuto')){
       const nearCam = v === driving || _d2 < 324;
-      const bh = v.holder.getObjectByName?.('halo'); if(bh) bh.visible = nearCam;
+      const bh = v._bh !== undefined ? v._bh : (v._bh = v.holder.getObjectByName?.('Rear lens scatter') || null); if(bh) bh.visible = nearCam;
     }
     if(v.rider) v.rider.holder.visible = _d2 < (v.rider.holder.visible ? 1024 : 784);
   }
@@ -6264,7 +6265,7 @@ async function hideProgressBar(delayMs=400){
     try{
       if(heroState){window.__cullingSystem?.step(camera,heroState.pos,0);updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);window.__sharedBuildingSpace?.tickDoors(heroState.pos,0);}
       renderer.compile(scene,camera);renderer.render(scene,camera);
-      window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:window.__fdsAssetCache?.stats?.().hits||0};
+      window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:(()=>{const _s=window.__fdsAssetCache?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})()};
     }catch(_){}
   }catch(_e){}
   setLoadProgress(100,'全部渲染就绪 · 正在进入横滨大世界');
@@ -9814,7 +9815,7 @@ window.__updateCoreCulling = function(){
     }
   }
   const sp=window.__skylineProxy;
-  if(sp){
+  if(sp && !window.__backendBuildingsActive){
     let n=0, hash=0; _cullVisIdx.length=0;
     for(let i=0;i<sp.items.length;i++){
       const it=sp.items[i], dx=it.x-hx, dz=it.z-hz, d2=dx*dx+dz*dz;
@@ -11239,7 +11240,7 @@ window.__cullingSystem = (function(){
     const _camMoved = Math.abs(_cx - _lastCamX) > 0.6 || Math.abs(_cz - _lastCamZ) > 0.6 || Math.abs(_cy - _lastCamYaw) > 0.035;
     const _npcNeedInit = typeof npcs !== 'undefined' && npcs.length > 0 && (!window.__npcLodStats || (window.__npcLodStats.nearFull + window.__npcLodStats.farDot + window.__npcLodStats.hidden) !== npcs.length);
     if(!_camMoved && !_npcNeedInit && (frameIdx % 6 !== 0) && (frustumCulledCount + visibleCount) > 0){ cacheHits++; return; }
-    _lastCamX = _cx; _lastCamZ = _cz; _lastCamYaw = _cy;
+    const _prevCamYaw = _lastCamYaw; _lastCamX = _cx; _lastCamZ = _cz; _lastCamYaw = _cy;
     cam.updateMatrixWorld();
     _projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_projScreen);
@@ -11310,10 +11311,10 @@ window.__cullingSystem = (function(){
     const scaleMul = 1 + spd * 0.015 + Math.min(1.6, alt * 0.018);
     const nearR = Math.round((isCruise ? 220 : (_isMob ? (driving ? 115 : 88) : 110)) * scaleMul);
     const farR = Math.round(260 * scaleMul + spd * 2.0), landR = Math.round(210 * scaleMul);
-    const turnFast = Math.abs(_cy - _lastCamYaw) > 0.61; // |Δyaw|>35° 优先刷新方向队列
+    const turnFast = Math.abs(_cy - _prevCamYaw) > 0.61; // |Δyaw|>35° 优先刷新方向队列
     if(turnFast && window.__streamCoreModels) window.__streamCoreModels(true);
     if(window.__skylineProxy && window.__skylineProxy.im){
-      const spIm = window.__skylineProxy.im; spIm.visible = true; // LOD2 远景垫底贯穿雾终 (2200m)
+      window.__skylineProxy.im.visible = !window.__backendBuildingsActive;
     }
     if(bgGrp && bgGrp.children.length){
       const refX = isCruise ? cam.position.x : heroPos.x, refZ = isCruise ? cam.position.z : heroPos.z;
@@ -11691,9 +11692,9 @@ window.__backendSync = (function(){
     while(backendGroup.children.length){
       const ch = backendGroup.children[0];
       ch.traverse?.(o => {
-        if(o.geometry) o.geometry.dispose?.();
+        if(o.geometry && o.geometry !== window.__sharedPool?.unitBox) o.geometry.dispose?.();
         const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
-        for(const m of ms) m?.dispose?.();
+        for(const m of ms) if(m && m !== _flatGlbMat) m.dispose?.();
       });
       backendGroup.remove(ch);
     }
@@ -11892,6 +11893,7 @@ window.__backendSync = (function(){
       if(!byChunk.has(ck)) byChunk.set(ck, []);
       byChunk.get(ck).push(b);
     }
+    const _cById = new Map(); for(let _ci = 0; _ci < colliders.length; _ci++){ const _cc = colliders[_ci]; if(_cc && _cc.backendId != null) _cById.set(_cc.backendId, _cc); } let _gDirty = false;
     for(const [ck, cBlds] of byChunk.entries()){
       let sumX = 0, sumZ = 0, maxH = 12;
       for(let i = 0; i < cBlds.length; i++){
@@ -11933,7 +11935,7 @@ window.__backendSync = (function(){
           _instM1.multiplyMatrices(_instM0, sub.localMatrix);
           inst.setMatrixAt(i, _instM1);
           if(sub === mergedSubs[0]){
-            const _c = colliders.find(cc => cc && cc.backendId === b.id);
+            const _c = _cById.get(b.id);
             if(_c && !_c.glbTightened){
               const _rw = Math.max(0.4, baseSize.x * k - 0.16), _rd = Math.max(0.4, baseSize.z * k - 0.16), _rh = Math.max(1.0, baseSize.y * k);
               const _ca = Math.cos(yawRad), _sa = Math.sin(yawRad);
@@ -11947,7 +11949,7 @@ window.__backendSync = (function(){
               } else { delete _c.ux; }
               _c.glbTightened = true;
               if(window.__colliderStatsR16) window.__colliderStatsR16.glbTightened++;
-              if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
+              _gDirty = true;
             }
           }
         }
@@ -11957,6 +11959,7 @@ window.__backendSync = (function(){
         backendGroup.add(inst);
       }
     }
+    if(_gDirty && window.__invalidateColliderGrid) window.__invalidateColliderGrid();
     for(let i = 0; i < matchedBuildings.length; i++){
       const b = matchedBuildings[i];
       renderedGlbBuildings++;
@@ -12246,7 +12249,7 @@ function setD(i,e){
   _m.compose(_p,_q,_s);drIM.setMatrixAt(i,_m);
 }
 function build(list){
-  if(grp){scene.remove(grp);grp=drIM=null;}
+  if(grp){grp.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();});scene.remove(grp);grp=drIM=null;}
   blds=list||[];const n=blds.length;if(!n)return;
   const g=window.__sharedPool.unitBox,mk=(k,cnt)=>{const im=new THREE.InstancedMesh(g,mat,cnt);im.frustumCulled=false;im.userData.sharedShell=k;return im;};
   grp=new THREE.Group();grp.name='shared_building_space';
@@ -12261,7 +12264,7 @@ function build(list){
     if(e.fl>1||k===1)put(stIM,i,x1-.6,y+h/4,cz,1,h/2,d/2,t[2]);else put(stIM,i,cx,y-99,cz,0,0,0,t[2]);
     setD(i,e);drIM.setColorAt(i,_c.setHex(t[3]));
   }
-  for(const im of[flIM,wlIM,stIM,drIM]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;grp.add(im);}
+  for(const im of[flIM,wlIM,stIM,drIM]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.computeBoundingSphere();grp.add(im);}
   scene.add(grp);
 }
 function tickDoors(p,dt){
@@ -12272,7 +12275,7 @@ function tickDoors(p,dt){
     if(d2>324&&e.t===0)continue;
     animN++;
     const near=Math.abs(p.y-e.by)<e.dh+1.5&&d2<(e.t>.5?19.36:10.24),nt=Math.max(0,Math.min(1,e.t+(near?dt:-dt)/.42));
-    if(nt!==e.t){e.t=nt;e.op=nt<.5?4*nt*nt*nt:1-Math.pow(-2*nt+2,3)/2;setD(i,e);dirty=true;}
+    if(nt!==e.t){e.t=nt;const u=-2*nt+2;e.op=nt<.5?4*nt*nt*nt:1-u*u*u/2;setD(i,e);dirty=true;}
     if(e.op>.55)openN++;
   }
   if(dirty)drIM.instanceMatrix.needsUpdate=true;
@@ -14560,7 +14563,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       try{ const gltf = await loader.loadAsync('models/yuki_npc_sori_ko_01.glb'); charTemplates.set('char_yuki', gltf); }catch(_e){}
     }
     st.pct = 100; st.ready = true; st.phase = 'ready';
-    st.cacheHits = window.__fdsAssetCache ? window.__fdsAssetCache.stats().hits : 0;
+    st.cacheHits = (()=>{const _s=window.__fdsAssetCache?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})();
     st.elapsedMs = +(performance.now() - st.startedAt).toFixed(1);
     window.__charPreloadDone = true;
     const bar = document.getElementById('csPreloadBar'), pct = document.getElementById('csPreloadPct'), txt = document.getElementById('csPreloadText');
@@ -14739,7 +14742,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     b.fillStyle='#ffd23f'; b.strokeStyle='#7a5b00'; b.beginPath(); b.moveTo(0,-14); b.lineTo(9,10); b.lineTo(-9,10); b.closePath(); b.fill(); b.stroke(); b.restore();
     pop.querySelector('#mmPos').textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
   }
-  draw(); setInterval(draw,250);
+  draw(); setInterval(()=>{if(window.__progressHidden)draw();},250);
 })();
 </script>
 </body>

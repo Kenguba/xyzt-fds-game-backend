@@ -21,7 +21,7 @@ function getPlateTex(THREE) {
 }
 export async function unpackBuffers() {
   if (_tpl) return _tpl;
-  const bin = Uint8Array.from(atob(PACK_B64), c => c.charCodeAt(0));
+  const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);
   const b = new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const len = new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true);
   const hdr = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len)));

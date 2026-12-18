@@ -14,7 +14,7 @@ const PACK_B64 = "H4sIABtQJGsC/3ybB3QVZbu2Z8+enQ6KEkSa1BAkhFRCCaCgoKAYgVCkKCU0Q2
 let _cache = null;
 async function unpack(THREE) {
   if (_cache) return _cache;
-  const bin = Uint8Array.from(atob(PACK_B64), c => c.charCodeAt(0));
+  const _s=atob(PACK_B64),bin=new Uint8Array(_s.length);for(let i=0;i<_s.length;i++)bin[i]=_s.charCodeAt(i);
   const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
   const b = new Uint8Array(await new Response(stream).arrayBuffer());
   const len = new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true);
@@ -96,10 +96,12 @@ export async function createVehicle(THREE, opts = {}) {
   const dy=INDEX*.038,dz=INDEX*.149,pv=(n,x,y,z,k)=>{const p=new THREE.Group();p.name=n;p.position.set(x,y+dy,z+dz);const m=body.getObjectByName(k);if(m){m.position.sub(p.position);p.add(m);}body.add(p);return p;};
   const steering=pv('Steering hub',.369,.706,-.191,'_S'),col=new THREE.Vector3(0,.27,1).normalize(),tach=pv('Engine rpm',.367,.731,-.361,'Tachometer'),speedo=pv('Road speed',.462,.731,-.361,'Speedometer'),boost=pv('Load',.272,.731,-.361,'Boost');
   const mkW=k=>{const im=new THREE.InstancedMesh(meshes.W[k],mat(k,1),4);im.name=k;im.receiveShadow=true;inner.add(im);return im;};
-  const wT=mkW('tire'),wA=mkW('_W'),wC=mkW('caliper'),_m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler(0,0,0,'YXZ');let sp=0;
+  const wT=mkW('tire'),wA=mkW('_W'),wC=mkW('caliper'),_m=new THREE.Matrix4(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_e=new THREE.Euler(0,0,0,'YXZ');let sp=0,_ps=NaN,_pt=0,_pr=0,_pl=0,_pb=0,_ph=0,_pp=0,_po=0;
   chassis.position.y=.385;
   function update(dt,s={}){
-    const speed=typeof s==='number'?s:(s.speed||0);
+    const speed=typeof s==='number'?s:(s.speed||0),_st=s.steer||0,_rp=s.rpm||speed*95+975,_ld=s.load||0,_br=s.brake||0,_hv=s.heave||0,_pi=s.pitch||0,_ro=s.roll||0;
+    if(!speed&&speed===_ps&&_st===_pt&&_rp===_pr&&_ld===_pl&&_br===_pb&&_hv===_ph&&_pi===_pp&&_ro===_po)return;
+    _ps=speed;_pt=_st;_pr=_rp;_pl=_ld;_pb=_br;_ph=_hv;_pp=_pi;_po=_ro;
     steering.quaternion.setFromAxisAngle(col,-10.3*(s.steer||0));
     tach.rotation.z=-4.43*Math.min(1,Math.max(0,s.rpm||speed*95+975)/9e3);
     speedo.rotation.z=-4.43*Math.min(1,Math.abs(speed)*3.6/320);
