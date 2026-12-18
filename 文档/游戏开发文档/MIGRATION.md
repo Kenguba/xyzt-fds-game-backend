@@ -103,7 +103,7 @@ bash scripts/backup.sh
 
 ### 阶段 5：上线观察、回滚预案与旧表退役
 - 回滚预案：若新版本启动或运行异常，立即停服 → 切回 `42d68e0` 二进制 → `pg_restore` 或直接继续使用未动过的 `world_objects`＋恢复 `data/ledger.log`，分钟级无损回滚
-- 旧表退役：新架构稳定运行过观察期（例如 7 天且完成至少一次离线校验）后，在后续独立变更中先执行 `ALTER TABLE world_objects RENAME TO world_objects_legacy_bak;`，再经 ken 确认后择机清理
+- 旧表退役：新架构稳定运行过观察期（例如 7 天且完成至少一次离线校验）后，在后续独立变更中先执行 `ALTER TABLE world_objects RENAME TO world_objects_legacy_bak;`，再经 用户 确认后择机清理
 
 ## 八、生产 Docker 实况与换机（2026-12-15 实查，现行口径）
 
@@ -125,9 +125,9 @@ bash scripts/backup.sh
 
 ## 变更记录
 
-- 2026-12-09 初版：PostgreSQL 16 一步到位落地；部署/备份/恢复三脚本与本规范建立（Muse 建，ken 定选型）
+- 2026-12-09 初版：PostgreSQL 16 一步到位落地；部署/备份/恢复三脚本与本规范建立（Muse 建，用户 定选型）
 - 2026-12-10 协议稿 v1.1 落文档：新增 §七五阶段迁移计划（停服冷备、幂等扩表、xyzt-migrate-v1、5 项门禁、回滚预案、旧表退役），fail-closed 写死、降级纯账本废止；§一／§三／§四／§五按方案丙原位改口径（Muse 落，开发 v1.1 草案为准）
-- 2026-12-15 新增 §八生产 Docker 实况与换机：compose 双容器、4411 映射、xyzt-postgres 内网、pgdata/data/frontend/keys 挂载、.env 变量名、竞速经 xyzt-backend_default 直连；§二至 §四标注为裸装备选（ken 令整机 Docker/端口/配置写全备一键迁移）
+- 2026-12-15 新增 §八生产 Docker 实况与换机：compose 双容器、4411 映射、xyzt-postgres 内网、pgdata/data/frontend/keys 挂载、.env 变量名、竞速经 xyzt-backend_default 直连；§二至 §四标注为裸装备选（用户 令整机 Docker/端口/配置写全备一键迁移）
 - 2026-12-15 补模型模板创建接口 `POST /api/buildings/templates`（管理员，落 model_templates 后热加载内存），打通 template_id 复用放置；前端建筑坐标映射导入后端 buildings
 - 2026-12-15 只读拉取限流放宽：buildings/assets GET 每真实 IP 600 次/分钟独立桶（ReadPull），登录 20/分钟与通用 60/分钟不变；nginx game-8446 只读转发传 X-Forwarded-For，后端对回环/内网对端信任该头分桶
 - 2026-12-15 P1 热修（开发审查 D1 id205）：ClientIpOf 改自右剥离可信代理段取真实 IP 堵伪造绕限流/锁定；模板接口补 RateLimit、version 回退 409、落库与内存同锁；QueryAll 排序后截断；模块层 SQL 下沉属阶段二 P2-1，本批标注不做

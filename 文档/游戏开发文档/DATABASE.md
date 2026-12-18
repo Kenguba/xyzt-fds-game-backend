@@ -4,7 +4,7 @@
 
 **主库：PostgreSQL（一步到位，不设过渡库）。** 依据有二：
 
-- ken 自己的技术文档（tech.jpedu.asia《数据库的六边形战士 PostgreSQL》）的结论：PG 是关系型里的全能型 — 关系数据是本行，JSONB 能顶掉 MongoDB 的活，PostGIS 管地理空间，pgvector 管 AI 向量，事务与 SQL 标准最严格，一个库顶四五套
+- 用户 自己的技术文档（tech.jpedu.asia《数据库的六边形战士 PostgreSQL》）的结论：PG 是关系型里的全能型 — 关系数据是本行，JSONB 能顶掉 MongoDB 的活，PostGIS 管地理空间，pgvector 管 AI 向量，事务与 SQL 标准最严格，一个库顶四五套
 - 游戏行业共识：账号、存档、背包、好友/公会、经济这类「关系明确、要严格一致」的数据用关系型主库；实时热数据（在线状态、排行榜）将来用 Redis 承接；业界通行的是按数据分工的多库协作，不是全塞一种
 
 **不选的**：MongoDB 不单上（存档的灵活部分由 PG 的 JSONB 承担）；SQLite 不作过渡（避免两次迁移）；MySQL 不选（复杂查询与扩展生态弱于 PG，且本项目有空间查询的远景 — XYZ 坐标与 PostGIS 天生合拍）。
