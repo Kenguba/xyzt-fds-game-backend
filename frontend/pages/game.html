@@ -5853,6 +5853,15 @@ function knockPedestrianByVehicle(v){
   let hitTargets = 0;
 
   // C4: 空间分格查询行人与丧尸 + 真实冲量动能模型 (e=0.10, 1500kg撞70kg约减速4.90%)
+  // 小物体碾压:拾取箱等小物按质量比只微减速,车直接碾过去压扁消失,不形成空气墙
+  if(window.__worldItems && spdAbs > 2){
+    for(let i=0;i<window.__worldItems.length;i++){ const it=window.__worldItems[i];
+      if(it.taken || it.crushed) continue;
+      const dx=it.x-v.pos.x, dz=it.z-v.pos.z;
+      if(dx*dx+dz*dz < 2.9){ it.crushed=true; window.__hideWorldItem?.(i);
+        v.speed *= 1 - 8/(massKg+8); }
+    }
+  }
   const cands = _worldGrid.queryRadius(v.pos.x, v.pos.z, (v.len || 4.6) * 0.65 + 1.5, LAYER_NPC | LAYER_ZOMBIE, _qBuf);
   const vvx = Math.sin(v.heading) * v.speed, vvz = Math.cos(v.heading) * v.speed;
   const applyTargetHit = (tx, tz, tMass) => {
@@ -14196,7 +14205,7 @@ window.__pickupInventory = (function(){
   if(boxIM.instanceColor) boxIM.instanceColor.needsUpdate = true;
   ringIM.instanceMatrix.needsUpdate = true;
   grp.add(boxIM, ringIM);
-  scene.add(grp); window.__pickupGrp = grp;
+  scene.add(grp); window.__pickupGrp = grp; window.__worldItems = worldItems; window.__hideWorldItem = _hideWorldItem;
 
   function _apiBase(){ return (window.__API_BASE || (window.location.hostname.includes('jpedu.asia') ? 'https://api.game.jpedu.asia' : '')); }
   function _authHdr(){ const t = localStorage.getItem('fds_token') || ''; return t ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } : { 'Content-Type': 'application/json' }; }
