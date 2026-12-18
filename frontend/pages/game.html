@@ -3162,6 +3162,7 @@ async function loadCharacters(){
       if(h.actions.JumpLandUAL) h.actions.Jump_Land = h.actions.JumpLandUAL;
       if(h.actions.HitChestUAL) h.actions.Hit = h.actions.HitChestUAL;
       if(h.actions.DeathUAL) h.actions.Death = h.actions.DeathUAL;
+      if(h.actions.RollUAL) h.actions.Roll = h.actions.RollUAL;
       if(h.actions.LayToIdleUAL) h.actions.LieStandUp = h.actions.LayToIdleUAL;
     }
     if(ual2) window.__ual2Clips = Object.keys(ual2.soldier);
@@ -4091,8 +4092,8 @@ function updateCharacters(dt, stepMode = false){
     const fr = Math.max(0, rsp - (5.5 + rsp * 0.55) * dt) / (rsp || 1); // 地面摩擦+滚动阻力
     R.vx *= fr; R.vz *= fr; R.ang += (rsp / 0.42) * dt;
     heroState.speed = rsp;
-    if(hero) hero.holder.rotation.x = -R.ang;
-    if(rsp < 1.1 && heroState.pos.y <= 0.01){ heroAct.roll = null; if(hero){ hero.holder.rotation.x = 0; hero.play('Idle', 0.18); } heroState.speed = 0; }
+    if(hero && hero.actions.Roll){ if(hero.current !== hero.actions.Roll){ hero.actions.Roll.setLoop(THREE.LoopRepeat); hero.play('Roll', 0.08); } hero.actions.Roll.setEffectiveTimeScale(Math.max(0.6, Math.min(2.4, rsp / 5.5))); }
+    if(rsp < 1.1 && heroState.pos.y <= 0.01){ heroAct.roll = null; if(hero){ hero.holder.rotation.x = 0; if(hero.actions.Roll) hero.actions.Roll.setEffectiveTimeScale(1); hero.play('Idle', 0.18); } heroState.speed = 0; }
   }
   if(heroAct.jump) heroState.speed = Math.hypot(heroAct.jump.vx, heroAct.jump.vz);
   else heroState.speed += (targetSpeed - heroState.speed) * (1 - Math.exp(-dt*8));
