@@ -58,11 +58,10 @@ function makeMotor(rate) {
       const skid=slip*slip*(1-.29*wet),scrub=rub(n)*.398*slip+(.153*(wave(skidPhase)+.33*wave(1.84*skidPhase))+.029*n)*skid;
       const rubberL=skidL(nl)*1.12*skid,rubberR=skidR(nr)*1.16*skid;
       airL+=air*(nl-airL);airR+=air*(nr-airR);roadL+=road*(nl-roadL);roadR+=road*(nr-roadR);tireCycle+=speed*29.55*dt;
-      const wind=speed*(.21+.19*speed),spray=Math.sqrt(speed)*(.065+.118*wet),tread=speed*.013*(wave(tireCycle*2)+.66*wave(tireCycle*5));
-      if(nl>.998)grainL=wet*nr*nr;if(nr>.998)grainR=wet*nl*nl;grainL*=dGrain;grainR*=dGrain;
-      const wL=airL*wind+roadL*spray+dropsL(nl)*(.043*wet+.168*grainL)+.059*wet*roadL,wR=airR*wind+roadR*spray+dropsR(nr)*(.043*wet+.168*grainR)+.059*wet*roadR;
+      const wind=speed*(.07+.06*speed),tread=speed*.013*(wave(tireCycle*2)+.66*wave(tireCycle*5));
+      const wL=airL*wind,wR=airR*wind;
       nearL+=smooth*((c.passL||0)-nearL);nearR+=smooth*((c.passR||0)-nearR);nearHz+=smooth*((c.passHz||110)-nearHz);nearPhase+=nearHz*dt;
-      const passing=.135*wave(nearPhase)+.079*wave(nearPhase*2)+.037*wave(nearPhase*3)+.37*ind+.48*hum+.11*wet*valve;
+      const passing=.135*wave(nearPhase)+.079*wave(nearPhase*2)+.037*wave(nearPhase*3)+.37*ind+.48*hum;
       impactPhase+=(55+89*impact)*dt;const crash=(thud(n)*5.14+crunch(n)*2.26+metal(n)*1.32+.60*wave(impactPhase))*impact+knock*1.06*n;impact*=dHit;knock*=dKnock;
       const center=whistle+blowOff+crackle+scrub+crash+tread,oL=growlL+center+rubberL+wL+nearL*passing,oR=growlR+center+rubberR+wR+nearR*passing;
       const lf=oL+.27*wallL(oR),rf=oR+.24*wallR(oL);dcL+=rumble*(lf-dcL);dcR+=rumble*(rf-dcR);
@@ -148,7 +147,7 @@ export function createShutoVehicleCluster(){
     const now=performance.now(),dKey=kmh+','+(s.rpm/60|0)+','+gearDisp+','+p.label;
     if(dKey!==lastDraw&&(now-lastDrawTs>=50||lastDraw==='')){lastDraw=dKey;lastDrawTs=now;draw(kmh,s.rpm,gearDisp,p.label,p.limit);}
     if(push){
-      const cmd={rpm:s.rpm,gear:revGear?-1:gearDisp==='N'?0:s.gear,load:s.load,slip:state.drifting?Math.min(1,.45+Math.abs(state.latVel||0)*.12):0,wet:0,car:p.car,speed:speedMs*1.6,impact:pendingImpact,boostPulse:pendingBoost>0};
+      const cmd={rpm:s.rpm,gear:revGear?-1:gearDisp==='N'?0:s.gear,load:s.load,slip:state.drifting?Math.min(1,.45+Math.abs(state.latVel||0)*.12):0,wet:0,car:p.car,speed:speedMs,impact:pendingImpact,boostPulse:pendingBoost>0};
       pendingImpact=0;pendingBoost=0;
       const key=[cmd.rpm|0,cmd.gear,cmd.load.toFixed(2),cmd.slip.toFixed(2),cmd.impact.toFixed(2),cmd.boostPulse?1:0].join(',');
       if(key!==lastCmd){lastCmd=key;push(cmd);}
