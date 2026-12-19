@@ -11369,7 +11369,7 @@ window.__cullingSystem = (function(){
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
       if((frameIdx%12===0||turnFast)&&window.__streamBuildingsNear)window.__streamBuildingsNear(leadX,leadZ,Math.max(200,nearR+spd*2.2));
-      const _lod0Solid=new Set(),_lod0Fade=new Map(),_applyF=(o,fU)=>{if(!o.material)return;const om=(o.userData._origMat||=o.material);if(fU.value<.999){if(!o.userData._ditherMat)o.userData._ditherMat=applyDitherLodMaterial(om.clone(),fU);if(o.material!==o.userData._ditherMat)o.material=o.userData._ditherMat;}else if(o.material!==om)o.material=om;};
+      const _lod0Solid=new Set(),_lod0Fade=new Map(),_applyF=(o,fU,inv)=>{if(!o.material)return;const om=(o.userData._origMat||=o.material),k=inv?'_ditherMatInv':'_ditherMat';if(fU.value<.999){if(!o.userData[k])o.userData[k]=applyDitherLodMaterial(om.clone(),fU,inv);if(o.material!==o.userData[k])o.material=o.userData[k];}else if(o.material!==om)o.material=om;};
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
         const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),effLim=(o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR)+(o.visible?18:0);
@@ -11385,15 +11385,15 @@ window.__cullingSystem = (function(){
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkLod)continue;
         if(_lod0Solid.has(o.userData.chunkKey)){o.visible=false;lod1Culled++;continue;}
-        const dx=o.userData.cx-refX,dz=o.userData.cz-refZ,d2=dx*dx+dz*dz,effFar=farR+(o.visible?18:0);
+        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),effFar=farR+(o.visible?18:0);
         if(d2>effFar*effFar){o.visible=false;frustumCulledCount++;lod1Culled++;continue;}
         _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||96)+(o.visible?12:0);
         const vis=_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
           o.castShadow=o.receiveShadow=false;
           const fU=(o.userData._lodFadeU||={value:1}),cf=_lod0Fade.get(o.userData.chunkKey);
-          fU.value=cf!==undefined?THREE.MathUtils.clamp(1.08-cf,.08,1):THREE.MathUtils.clamp((effFar-Math.sqrt(d2))/36,.12,1);
-          _applyF(o,fU);visibleCount++;lod1Vis++;
+          const iv=cf!==undefined;fU.value=iv?cf:THREE.MathUtils.clamp((effFar-Math.sqrt(d2))/36,.12,1);
+          _applyF(o,fU,iv);visibleCount++;lod1Vis++;
         }else{frustumCulledCount++;lod1Culled++;}
       }
     }
@@ -12175,8 +12175,7 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             im.computeBoundingBox(); im.computeBoundingSphere();
             im.userData.backendChunkLod = true;
             im.userData.chunkKey = ck;
-            im.userData.cx = sx / arr.length; im.userData.cz = sz / arr.length; im.userData.cy = maxH * 0.5;
-            im.userData.radius = 96;
+            const _lx=sx/arr.length,_lz=sz/arr.length;let _mr=24;for(let i=0;i<arr.length;i++){const d=Math.hypot((arr[i].anchor_x_mm||0)/1e3-_lx,(arr[i].anchor_z_mm||0)/1e3-_lz)+18;if(d>_mr)_mr=d;}im.userData.cx=_lx;im.userData.cz=_lz;im.userData.cy=maxH*.5;im.userData.radius=_mr;
             backendGroup.add(im);
           }
         }
