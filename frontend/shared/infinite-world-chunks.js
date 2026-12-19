@@ -28,14 +28,14 @@ export function createInfiniteWorldChunks(THREE, scene, opts = {}) {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, groundMat); mesh.receiveShadow = true; mesh.userData.ownGeo = true; cg.add(mesh);
     const seed = hash2(cx, cz);
-    if (seed > 0.35) {
+    if (seed > 0.35 && !(opts.isBlocked && opts.isBlocked(ox, oz))) {
       const road = new THREE.Mesh(new THREE.BoxGeometry(CHUNK_SIZE, 0.08, 14), roadMat);
       road.position.set(0, getHeightAt(ox, oz) + 0.02, 0); road.userData.ownGeo = true; cg.add(road);
     }
     const pts = [], treeCount = 6 + Math.floor(seed * 8);
     for (let i = 0; i < treeCount; i++) {
       const rx = (hash2(cx * 31 + i, cz * 17) - 0.5) * (CHUNK_SIZE - 24), rz = (hash2(cx * 19, cz * 29 + i) - 0.5) * (CHUNK_SIZE - 24);
-      if (Math.abs(rz) >= 12) pts.push([rx, getHeightAt(ox + rx, oz + rz), rz]);
+      if (Math.abs(rz) >= 12 && !(opts.isBlocked && opts.isBlocked(ox + rx, oz + rz))) pts.push([rx, getHeightAt(ox + rx, oz + rz), rz]);
     }
     if (pts.length) {
       const trunks = new THREE.InstancedMesh(sharedTrunkGeo, trunkMat, pts.length), crowns = new THREE.InstancedMesh(sharedCrownGeo, leafMat, pts.length);

@@ -58,6 +58,7 @@ const CAMP_FENCES=[
 [-99.8,-372.5,-99.8,-363.2],[-99.8,-363.2,-85.8,-363.2],[-85.8,-363.2,-85.8,-371.5],
 [-73.2,-363.5,-58.5,-363.5],[-58.5,-363.5,-58.5,-373.8],
 ];
+export function isOnCampStone(wx,wz,pad=0){const dx=wx-CAMP_X,dz=wz-CAMP_Z,d=Math.hypot(dx,dz);if(d<6.8+pad)return true;const rw=2.207+pad;if(d<32)return Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<rw;return wz<=-340&&wz>=-510&&Math.abs(wx-(CAMP_X+Math.sin(dz*0.04)*10))<rw;}
 function segDist(px,pz,x1,z1,x2,z2){
 const vx=x2-x1,vz=z2-z1,t=clamp01(((px-x1)*vx+(pz-z1)*vz)/(vx*vx+vz*vz||1));
 return Math.hypot(px-(x1+vx*t),pz-(z1+vz*t));
@@ -263,7 +264,7 @@ gBase=clamp01(Math.max(gBase,0.82)*(1-dirtBand*(0.45+0.40*(1-nMed))));
 }
 let g=r>0.58?0:(1-sstep(0.15,0.58,r))*gBase;
 const edgeNear=1-sstep(0.32,0.88,r);
-let b=r>0.20?clamp01(edgeNear*sstep(0.38,0.74,nFine)*1.15):0;
+let b=(r>0.15&&r<0.40)?clamp01(edgeNear*sstep(0.38,0.74,nFine)*1.15):0;
 const s=r+g+b;if (s>0.98){const k=0.98/s;r*=k;g*=k;b*=k;}
 const m=1-hole;
 return [r*m,g*m,b*m,edgeFade*m];
@@ -293,7 +294,7 @@ uSplat:{value:splatTex},uStone:{value:stoneTex},uGrass:{value:grassTex},uDirt:{v
 uGrassTint:{value:new THREE.Color(...p.grassTint).multiply(new THREE.Color(...sp.grassMul))},
 uDirtTint:{value:new THREE.Color(...p.dirtTint)},uStoneTint:{value:new THREE.Color(...p.stoneTint)},
 };
-const mat=new THREE.MeshStandardMaterial({roughness:0.9,metalness:0.02,transparent:true,alphaTest:isDetail?0.01:0.04,polygonOffset:isDetail,polygonOffsetFactor:-2,polygonOffsetUnits:-2,bumpMap:useBump?stoneBump:null,bumpScale:useBump?0.28:0});
+const mat=new THREE.MeshStandardMaterial({roughness:0.9,metalness:0.02,transparent:true,depthWrite:!isDetail,alphaTest:isDetail?0.01:0.04,polygonOffset:isDetail,polygonOffsetFactor:-4,polygonOffsetUnits:-4,bumpMap:useBump?stoneBump:null,bumpScale:useBump?0.28:0});
 mat.userData.splatUniforms=u;
 mat.onBeforeCompile=sh=>{
 Object.assign(sh.uniforms,u);
@@ -429,7 +430,7 @@ materials.push(gMat);
 const groundMesh=new THREE.Mesh(gGeo,gMat);
 groundMesh.position.set(cx,isPreview?0:0.03,cz);groundMesh.receiveShadow=true;group.add(groundMesh);
 let detailMesh=null,detailGeo=null,detailTex=null,detailJob=null;
-const dHalf=32,dRes=256,dBuf=new Uint8Array(dRes*dRes*4);
+const dHalf=48,dRes=512;
 let dCX=CAMP_X,dCZ=CAMP_Z,lastSliceMs=0,maxSliceMs=0,rebuildCount=0;
 const conformDetail=(fx,fz)=>{
 if (!detailGeo)return;
@@ -438,31 +439,14 @@ for (let i=0;i<p.count;i++)p.setY(i,(heightFn?heightFn(fx+p.getX(i),fz+p.getZ(i)
 p.needsUpdate=true;detailGeo.computeVertexNormals();
 };
 if (!isPreview){
-detailGeo=new THREE.PlaneGeometry(dHalf*2,dHalf*2,48,48);detailGeo.rotateX(-Math.PI/2);
+detailGeo=new THREE.PlaneGeometry(dHalf*2,dHalf*2,64,64);detailGeo.rotateX(-Math.PI/2);
 conformDetail(dCX,dCZ);
 detailTex=buildSplatTexture(THREE,{minX:dCX-dHalf,maxX:dCX+dHalf,minZ:dCZ-dHalf,maxZ:dCZ+dHalf,res:dRes,opts:splatOpts}).tex;
 const dMat=createSplatMaterial(THREE,detailTex,{style:curStyle,season:curSeason,tileScale:0.125,isDetail:true,useBump:true});
 materials.push(dMat);detailMesh=new THREE.Mesh(detailGeo,dMat);
 detailMesh.position.set(dCX,0,dCZ);detailMesh.receiveShadow=true;detailMesh.renderOrder=1;group.add(detailMesh);
 }
-const startDetailRebuild=(fx,fz)=>{if (!isPreview)detailJob={fx,fz,minX:fx-dHalf,maxX:fx+dHalf,minZ:fz-dHalf,maxZ:fz+dHalf,row:0};};
-function tickBudget(budgetMs=2.0){
-if (!detailJob)return 0;
-const t0=performance.now();
-while(detailJob.row<dRes){
-const next=Math.min(dRes,detailJob.row+2);
-fillSplatRows(dBuf,dRes,detailJob.minX,detailJob.maxX,detailJob.minZ,detailJob.maxZ,splatOpts,detailJob.row,next);
-detailJob.row=next;
-if (performance.now()-t0>=budgetMs)break;
-}
-lastSliceMs=performance.now()-t0;if (lastSliceMs>maxSliceMs)maxSliceMs=lastSliceMs;
-if (detailJob.row>=dRes){
-detailTex.image.data.set(dBuf);detailTex.needsUpdate=true;
-dCX=detailJob.fx;dCZ=detailJob.fz;conformDetail(dCX,dCZ);detailMesh.position.set(dCX,0,dCZ);
-rebuildCount++;detailJob=null;
-}
-return lastSliceMs;
-}
+const startDetailRebuild=()=>{};function tickBudget(){return 0;}
 const campVillage=!isPreview?buildCampVillage(THREE,heightFn):null;
 if (campVillage)group.add(campVillage.group);
 const {tuftTex,flowerTex}=buildLayerTextures(THREE);
@@ -498,44 +482,7 @@ if (isPreview||Math.hypot(wx-CAMP_X,wz-CAMP_Z)>34)return false;
 for (const [x1,z1,x2,z2] of CAMP_FENCES)if (segDist(wx,wz,x1,z1,x2,z2)<1.15)return true;
 return false;
 }
-function scatterGrassAround(fx,fz){
-let gi=0,fi=0;
-const dense=!isMobile||grassCap>2600;
-const rings=isPreview?[{r0:0,r1:17.5,st:0.9}]:[{r0:0,r1:24,st:dense?0.54:0.90},{r0:24,r1:48,st:dense?1.25:1.9}];
-for (const rg of rings){
-const gx0=Math.floor((fx-rg.r1)/rg.st),gx1=Math.ceil((fx+rg.r1)/rg.st);
-const gz0=Math.floor((fz-rg.r1)/rg.st),gz1=Math.ceil((fz+rg.r1)/rg.st);
-for (let gz=gz0;gz<=gz1&&gi<grassCap;gz++)for (let gx=gx0;gx<=gx1&&gi<grassCap;gx++){
-const u1=hash2(gx,gz,seed+101),u2=hash2(gx,gz,seed+202),u3=hash2(gx,gz,seed+303);
-const wx=(gx+0.15+u1*0.7)*rg.st,wz=(gz+0.15+u2*0.7)*rg.st;
-if (isPreview&&(Math.abs(wx)>17.3||Math.abs(wz)>17.3))continue;
-const dist=Math.hypot(wx-fx,wz-fz);if (dist<rg.r0||dist>rg.r1)continue;
-if (inCampFootprint(wx,wz))continue;
-const [r,g,b,a]=sampleSplatWeights(wx,wz,splatOpts);
-if (a<0.5||(g<0.18&&b<0.24))continue;
-const onBorder=(g>=0.18&&g<0.74)||b>=0.24||nearFence(wx,wz);
-const clump=fbm(wx*0.26,wz*0.26,seed+77);
-if (!onBorder&&clump<0.36&&u3<0.52)continue;
-const wy=heightFn?heightFn(wx,wz):0,fade=(!isPreview&&dist>22)?Math.max(0.20,1-(dist-22)/24):1;
-const crv=g<0.18&&b>=0.24,sc=(0.76+u3*0.66)*fade*(crv?0.54:(onBorder?1.12:0.94));
-dummy.position.set(wx,wy+0.05,wz);dummy.rotation.set(0,u1*6.283,0);dummy.scale.set(sc,sc*(0.85+g*0.42),sc);dummy.updateMatrix();
-grassIM.setMatrixAt(gi,dummy.matrix);
-const tn=0.88+u3*0.26;tmpCol.setRGB(tn*(0.98+u1*0.12),tn*(1.0+u2*0.08),tn*0.86);
-grassIM.setColorAt(gi++,tmpCol);
-if (fi<flowerCap&&!crv&&u3>0.85&&g>0.42){
-dummy.position.set(wx+(u1-0.5)*0.22,wy+0.18*sc,wz+(u2-0.5)*0.22);
-dummy.rotation.set(0,u2*6.283,0);dummy.scale.set(sc*0.95,sc*0.95,sc*0.95);dummy.updateMatrix();
-flowerIM.setMatrixAt(fi++,dummy.matrix);
-}
-}
-}
-for (let i=gi;i<grassCap;i++)grassIM.setMatrixAt(i,zeroM);
-for (let i=fi;i<flowerCap;i++)flowerIM.setMatrixAt(i,zeroM);
-grassIM.instanceMatrix.needsUpdate=true;
-if (grassIM.instanceColor)grassIM.instanceColor.needsUpdate=true;
-flowerIM.instanceMatrix.needsUpdate=true;
-return {grassCount:gi,flowerCount:fi};
-}
+function scatterGrassAround(){const fx=isPreview?0:CAMP_X,fz=isPreview?0:CAMP_Z;let gi=0,fi=0;const dense=!isMobile||grassCap>2600;const rings=isPreview?[{r0:0,r1:17.5,st:0.9}]:[{r0:0,r1:30,st:dense?0.68:1.05},{r0:30,r1:47,st:dense?1.35:1.95}];for(const rg of rings){const gx0=Math.floor((fx-rg.r1)/rg.st),gx1=Math.ceil((fx+rg.r1)/rg.st);const gz0=Math.floor((fz-rg.r1)/rg.st),gz1=Math.ceil((fz+rg.r1)/rg.st);for(let gz=gz0;gz<=gz1&&gi<grassCap;gz++)for(let gx=gx0;gx<=gx1&&gi<grassCap;gx++){const u1=hash2(gx,gz,seed+101),u2=hash2(gx,gz,seed+202),u3=hash2(gx,gz,seed+303);const wx=(gx+0.15+u1*0.7)*rg.st,wz=(gz+0.15+u2*0.7)*rg.st;if(isPreview&&(Math.abs(wx)>17.3||Math.abs(wz)>17.3))continue;const dist=Math.hypot(wx-fx,wz-fz);if(dist<rg.r0||dist>rg.r1)continue;if(inCampFootprint(wx,wz)||(!isPreview&&isOnCampStone(wx,wz,0.15)))continue;const [r,g,b,a]=sampleSplatWeights(wx,wz,splatOpts);if(a<0.5||r>=0.40||(g<0.18&&b<0.24))continue;const onBorder=(g>=0.18&&g<0.74)||b>=0.24||nearFence(wx,wz);const clump=fbm(wx*0.26,wz*0.26,seed+77);if(!onBorder&&clump<0.36&&u3<0.52)continue;const wy=heightFn?heightFn(wx,wz):0;const sc=(0.76+u3*0.66)*(onBorder?1.08:0.94);dummy.position.set(wx,wy+0.05,wz);dummy.rotation.set(0,u1*6.283,0);dummy.scale.set(sc,sc*(0.85+g*0.42),sc);dummy.updateMatrix();grassIM.setMatrixAt(gi,dummy.matrix);const tn=0.88+u3*0.26;tmpCol.setRGB(tn*(0.98+u1*0.12),tn*(1.0+u2*0.08),tn*0.86);grassIM.setColorAt(gi++,tmpCol);if(fi<flowerCap&&u3>0.85&&g>0.42){dummy.position.set(wx+(u1-0.5)*0.22,wy+0.18*sc,wz+(u2-0.5)*0.22);dummy.rotation.set(0,u2*6.283,0);dummy.scale.set(sc*0.95,sc*0.95,sc*0.95);dummy.updateMatrix();flowerIM.setMatrixAt(fi++,dummy.matrix);}}}for(let i=gi;i<grassCap;i++)grassIM.setMatrixAt(i,zeroM);for(let i=fi;i<flowerCap;i++)flowerIM.setMatrixAt(i,zeroM);grassIM.instanceMatrix.needsUpdate=true;if(grassIM.instanceColor)grassIM.instanceColor.needsUpdate=true;flowerIM.instanceMatrix.needsUpdate=true;return {grassCount:gi,flowerCount:fi};}
 let lastFocusX=isPreview?0:CAMP_X,lastFocusZ=isPreview?0:CAMP_Z;
 let scatterStats=scatterGrassAround(lastFocusX,lastFocusZ);
 group.add(grassIM,flowerIM);
@@ -561,11 +508,8 @@ m.userData.splatUniforms.uStoneTint.value.setRGB(...p.stoneTint);
 }
 grassMat.color.copy(gCol).multiplyScalar(1.42);flowerIM.visible=curSeason!=='winter';
 }
-function updateFocus(fx,fz,timeSec){
-if (Number.isFinite(timeSec)){windU.uTime.value=timeSec;if (campVillage)campVillage.animate(timeSec);}
-if (isPreview)return;
-if (Math.hypot(fx-lastFocusX,fz-lastFocusZ)>=10){lastFocusX=fx;lastFocusZ=fz;scatterStats=scatterGrassAround(fx,fz);}
-if (Math.hypot(fx-dCX,fz-dCZ)>=16&&!detailJob)startDetailRebuild(fx,fz);
+function updateFocus(_fx,_fz,timeSec){
+if(Number.isFinite(timeSec)){windU.uTime.value=timeSec;if(campVillage)campVillage.animate(timeSec);}
 }
 function dispose(){
 group.traverse(o=>o.geometry?.dispose?.());
@@ -576,7 +520,7 @@ return {
 group,applyStyleAndSeason,updateFocus,tickBudget,dispose,
 campColliders:campVillage?campVillage.colliders:[],
 campFences:CAMP_FENCES,
-status:()=>({code:model.code,mode,style:curStyle,season:curSeason,area_m2:model.space.area_m2,city_ratio:model.space.city_ratio,drawCalls:4,grassCap,detailCenter:[dCX,dCZ],lastSliceMs:+lastSliceMs.toFixed(2),maxSliceMs:+maxSliceMs.toFixed(2),rebuildCount,cabins:CAMP_CABINS.length,fenceSegs:CAMP_FENCES.length,...scatterStats}),
+status:()=>({code:model.code,mode,style:curStyle,season:curSeason,area_m2:model.space.area_m2,city_ratio:model.space.city_ratio,ready:true,drawCalls:4,grassCap,detailCenter:[dCX,dCZ],lastSliceMs:+lastSliceMs.toFixed(2),maxSliceMs:+maxSliceMs.toFixed(2),rebuildCount,cabins:CAMP_CABINS.length,fenceSegs:CAMP_FENCES.length,...scatterStats}),
 };
 }
 export default  model;

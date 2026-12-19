@@ -1846,6 +1846,7 @@ function gjkIntersect(polyA,polyB){
 const failures = [];
 let placedCount = 0;
 // 树木精致化：多树种混搭（scene.json 分配）+ 每棵确定性形变/色差 + 冠层花叶簇 + 飘落花瓣
+window.__isNoTree=(x,z,m=0)=>{if(x>=-480-m&&x<=443+m&&z>=-355-m&&z<=320+m)return true;const dx=x+80,dz=z+378,dc=Math.hypot(dx,dz);if(dc<6.8+m)return true;if(dc<32&&Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<2.21+m)return true;if(z<=-340&&z>=-510&&Math.abs(x-(-80+Math.sin(dz*0.04)*10))<2.21+m)return true;const segs=window.__roadNetwork?.getSegments?.()||[];for(let i=0;i<segs.length;i++){const s=segs[i],vx=s.x2-s.x1,vz=s.z2-s.z1,t=Math.max(0,Math.min(1,((x-s.x1)*vx+(z-s.z1)*vz)/(vx*vx+vz*vz||1)));if(Math.hypot(x-(s.x1+vx*t),z-(s.z1+vz*t))<(s.width||10)*0.5+2.5+m)return true;}return false;};
 const TREE_KEYS = new Set(['cherry_tree','sakura_hana','tree_green','pine_hana','pine_sculpted','maple_detail']);
 const treePlacements = [];
 function seededRand(seed){
@@ -1942,7 +1943,7 @@ function addPlacements(key, template, placements){
   if(TREE_KEYS.has(key)){
     if(!registeredCoreKeys.has(key)){
       registeredCoreKeys.add(key);
-      for(const p of placements){ treePlacements.push({ key, x:p.x, z:-p.z-50, h:p.h, seed:Math.round((p.x+200)*131+(-p.z-50+120)*17) }); placedCount++; }
+      for(const p of placements){ const wx=p.x,wz=-p.z-50; if(window.__isNoTree(wx,wz,0)) continue; treePlacements.push({ key, x:wx, z:wz, h:p.h, seed:Math.round((wx+200)*131+(wz+120)*17) }); placedCount++; }
     }
     return;
   }
@@ -4595,7 +4596,7 @@ function groundHeightAt(x, z, curY = Infinity){
   if(window.__infiniteWorld) y = Math.max(y, window.__infiniteWorld.getHeightAt(x, z));
   return y;
 }
-window.__infiniteWorld = createInfiniteWorldChunks(THREE, scene);
+window.__infiniteWorld = createInfiniteWorldChunks(THREE, scene, { isBlocked: (x, z) => window.__isNoTree(x, z, 2) });
 window.__shutoAudio = createShutoVehicleCluster();
 window.__groundHeightAt = groundHeightAt;
 const EXP = { buildings:0, enterable:0, windows:0, windows2f:0, instances:0, roadIntrusions:0, merged:'canonical-backend-only', collision:'AABB-backend+TerrainV1', treesFine:0, ladders:ladders.length };
@@ -5375,7 +5376,7 @@ document.getElementById('teleportLadder').addEventListener('click', teleportLadd
 window.__teleportLadder = teleportLadder;
 window.__teleportWindow = teleportWindow;
 window.__teleportHero = teleportHero;
-window.__teleportGrassland = () => { teleportHero(-80, -369.5); camPitch = 0.24; camDist = 6.2; snapCamera = true; updateFollowCamera(0.016); const gm=window.__grassMacroZone; if(gm){ if(!gm.status().grassCount) gm.sync().then(()=>gm.step?.(0.016)); else gm.step?.(0.016); } showToast("已传送至北郊草地营地石台旁"); };
+window.__teleportGrassland = () => { teleportHero(-80, -369.5); camPitch = 0.24; camDist = 6.2; snapCamera = true; updateFollowCamera(0.016); const gm=window.__grassMacroZone; if(gm){ if(!gm.status().ready) gm.sync().then(()=>gm.step?.(0.016)); else gm.step?.(0.016); } showToast("已传送至北郊草地营地石台旁"); };
 window.__toggleFishing=toggleFishing;
 function updateFishing(dt){
   updateArrow(dt);
@@ -13760,7 +13761,7 @@ window.__northHill = (function(){
     const hillMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 }));
     hillMesh.position.set(CX, 0, CZ); hillMesh.receiveShadow = true;
     group.add(hillMesh);
-    const trees = items.filter(it => (it.model_code || '').startsWith('plant_')), rocks = items.filter(it => !(it.model_code || '').startsWith('plant_'));
+    const trees = items.filter(it => (it.model_code || '').startsWith('plant_') && !window.__isNoTree(it.pos_x, it.pos_z, 1.5)), rocks = items.filter(it => !(it.model_code || '').startsWith('plant_'));
     treeCount = trees.length; rockCount = rocks.length;
     const dummy = new THREE.Object3D();
     if(trees.length){
@@ -13871,7 +13872,7 @@ window.__grassMacroZone = (function(){
       const px = Number(it.pos_x) || 0, pz = Number(it.pos_z) || 0;
       const py = Number.isFinite(Number(it.pos_y)) && Number(it.pos_y) > 0 ? Number(it.pos_y) : (window.__northHill ? window.__northHill.hillY(px, pz) : 0);
       const sc = Number(it.scale) || 1;
-      if((it.model_code || '').startsWith('plant_')){
+      if((it.model_code || '').startsWith('plant_')){ if(window.__isNoTree(px, pz, 1.5)) continue;
         const g = new THREE.Group();
         const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18*sc, 0.30*sc, 2.5*sc, 6), trunkMat);
         tr.position.y = 1.25*sc;
@@ -13961,7 +13962,7 @@ window.__grassMacroZone = (function(){
       ...(handle ? handle.status() : { drawCalls: 0 }),
     };
   }
-  setTimeout(sync, 1450);
+  setTimeout(sync, 50);
   return { sync, applyStyle, applySeason, step, teleportEdge, status };
 })();
 
