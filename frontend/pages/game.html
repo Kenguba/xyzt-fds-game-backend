@@ -84,7 +84,7 @@
   #actBtns button[data-key]::after{content:attr(data-key);position:absolute;right:1px;bottom:0;font-size:9px;line-height:1.1;padding:1px 3px;border-radius:4px;background:rgba(10,18,28,.72);color:#fff;font-weight:700;letter-spacing:-.2px;pointer-events:none}
   #actBtns button.key-flash{transform:scale(.92);box-shadow:0 0 0 2px #ffca28,0 4px 14px rgba(0,0,0,.32)}
   #actBtns #btnVehicle{background:rgba(216,90,32,.94);font-weight:700}
-  @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:4px 6px;gap:4px}#mark{display:none}#carHint,#teleportGrass{font-size:11px!important;padding:4px 8px!important}.actions{gap:4px}.actions button,button{padding:5px 9px;font-size:11px}}
+  @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:4px 6px;gap:4px}#mark{display:none}#carHint{font-size:11px!important;padding:4px 8px!important}.actions{gap:4px}.actions button,button{padding:5px 9px;font-size:11px}}
   #fpsBadge{position:fixed;left:8px;top:52px;z-index:20;padding:3px 8px;border-radius:999px;background:rgba(16,28,40,.72);color:#9ef01a;font:600 11px/1.2 monospace;pointer-events:none}
   @media(orientation:landscape){
     #joy{left:22px;bottom:22px;width:112px;height:112px}
@@ -158,7 +158,6 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 <section class="panel">
   <span id="mark">R47</span>
   <span id="carHint" role="button" title="传送到白车旁" onclick="window.__teleportToSpawnCar&&window.__teleportToSpawnCar()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px;cursor:pointer">🌀 传送门：点我到白车旁</span>
-  <button id="teleportGrass" type="button" title="传送到北郊草地营地" onclick="window.__teleportGrassland&&window.__teleportGrassland()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#2f8f3c;padding:6px 10px;border-radius:999px;cursor:pointer;border:0">🌿 传送草地</button>
   <div class="actions">
     <button type="button" style="background:#1d9e57" onclick="window.__gotoEntrance&&window.__gotoEntrance('soccer')">⚽ 足球体育馆</button>
     <button type="button" style="background:#b3541e" onclick="window.__gotoEntrance&&window.__gotoEntrance('saltline')">港口入口</button>
@@ -180,6 +179,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
     <button id="feedCat" class="secondary" type="button">喂小老虎</button>
     <button id="teleportPool" class="secondary" type="button">传送泳池</button>
     <button id="teleportFish" class="secondary" type="button">河畔钓点</button>
+    <button id="teleportGrass" class="secondary" type="button">传送草地</button>
     <button id="diveBtn" class="secondary" type="button">潜水</button>
     <button id="gateOpenBtn" class="secondary" type="button">账号/Home</button>
   </div>
@@ -5348,6 +5348,11 @@ document.getElementById('teleportFish').addEventListener('click', () => {
   window.__teleport = { fish:true, x:131.5, y:0.36, z:24, heading:heroState.heading };
   showToast('已传送至河畔钓点');
 });
+document.getElementById('teleportGrass').addEventListener('click', () => {
+  teleportHero(-80, -366);
+  camPitch = 0.22; camDist = 6.4; snapCamera = true; updateFollowCamera(0.016);
+  showToast('已传送至草地营地');
+});
 document.getElementById('teleportDoor').addEventListener('click', () => {
   teleportHero(-196, 27.6);
   camPitch = 0.16; camDist = 4.6; snapCamera = true; updateFollowCamera(0.016);
@@ -5375,7 +5380,6 @@ document.getElementById('teleportLadder').addEventListener('click', teleportLadd
 window.__teleportLadder = teleportLadder;
 window.__teleportWindow = teleportWindow;
 window.__teleportHero = teleportHero;
-window.__teleportGrassland = () => { teleportHero(-80, -369.5); camPitch = 0.24; camDist = 6.2; snapCamera = true; updateFollowCamera(0.016); showToast("已传送至北郊草地营地石台旁"); };
 window.__toggleFishing=toggleFishing;
 function updateFishing(dt){
   updateArrow(dt);
@@ -13845,10 +13849,8 @@ window.__grassMacroZone = (function(){
         waters.push({ minX: z.min_x_mm / 1000, maxX: z.max_x_mm / 1000, minZ: z.min_z_mm / 1000, maxZ: z.max_z_mm / 1000 });
       }
     }
-    if(!waters.length && window.__waterSystem?.surfaces) for(const s of window.__waterSystem.surfaces) waters.push({ minX:s.cx-s.w*0.5, maxX:s.cx+s.w*0.5, minZ:s.cz-s.d*0.5, maxZ:s.cz+s.d*0.5 });
-    const buildings = [];
-    if(Array.isArray(window.__colliders)) for(const c of window.__colliders) if(c && !c.localFallback && !c.camp && Number.isFinite(c.minX) && (c.maxY===undefined || c.maxY>1.5)) buildings.push({ minX:c.minX, maxX:c.maxX, minZ:c.minZ, maxZ:c.maxZ });
-    return { cityRect: { minX: -480, maxX: 443, minZ: -355, maxZ: 320 }, roads, waters, buildings };
+    // 横滨城区核心挖孔（与 CTY068027 对齐），边界 18m 柔和过渡，绝不盖住城区与道路
+    return { cityRect: { minX: -480, maxX: 443, minZ: -355, maxZ: 320 }, roads, waters };
   }
 
   function renderPlacements(list){
@@ -13892,10 +13894,9 @@ window.__grassMacroZone = (function(){
     scene.add(placementGroup);
   }
 
-  async function sync(){
+  async function sync(){ return; // 生草搁置
     try {
       if(!jsdMod) jsdMod = await import('/models/jsd/grass_macro_north.jsd');
-      if(window.__roadNetwork?.getSegments?.().length===0 && window.__roadNetwork.syncFromBackend) await window.__roadNetwork.syncFromBackend().catch(()=>{});
       let terrainList = [], placements = [];
       const net = window.__fdsNet;
       if(net && net.apiReq){
@@ -13920,7 +13921,6 @@ window.__grassMacroZone = (function(){
         isMobile,
       });
       scene.add(handle.group);
-      if(Array.isArray(window.__colliders)&&Array.isArray(handle.campColliders)){for(let i=window.__colliders.length-1;i>=0;i--)if(window.__colliders[i]?.camp)window.__colliders.splice(i,1);window.__colliders.push(...handle.campColliders);}
       renderPlacements(placements);
       lastError = null;
       return status();
@@ -13940,8 +13940,7 @@ window.__grassMacroZone = (function(){
   }
   function step(_dt){
     if(handle && heroState && heroState.pos){
-      handle.updateFocus(heroState.pos.x, heroState.pos.z, performance.now()*0.001);
-      handle.tickBudget?.(2.0);
+      handle.updateFocus(heroState.pos.x, heroState.pos.z);
     }
   }
   function teleportEdge(){
