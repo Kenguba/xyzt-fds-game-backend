@@ -84,7 +84,8 @@
   #actBtns button[data-key]::after{content:attr(data-key);position:absolute;right:1px;bottom:0;font-size:9px;line-height:1.1;padding:1px 3px;border-radius:4px;background:rgba(10,18,28,.72);color:#fff;font-weight:700;letter-spacing:-.2px;pointer-events:none}
   #actBtns button.key-flash{transform:scale(.92);box-shadow:0 0 0 2px #ffca28,0 4px 14px rgba(0,0,0,.32)}
   #actBtns #btnVehicle{background:rgba(216,90,32,.94);font-weight:700}
-  @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:5px 6px}button{padding:7px 11px;font-size:12px}}
+  @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:4px 6px;gap:4px}#mark{display:none}#carHint{font-size:11px!important;padding:4px 8px!important}.actions{gap:4px}.actions button,button{padding:5px 9px;font-size:11px}}
+  #fpsBadge{position:fixed;left:8px;top:52px;z-index:20;padding:3px 8px;border-radius:999px;background:rgba(16,28,40,.72);color:#9ef01a;font:600 11px/1.2 monospace;pointer-events:none}
   @media(orientation:landscape){
     #joy{left:22px;bottom:22px;width:112px;height:112px}
     #actBtns{right:18px;bottom:18px;grid-template-columns:repeat(4,48px);gap:8px}
@@ -153,6 +154,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 </head>
 <body>
 <div id="app"></div>
+<div id="fpsBadge" aria-hidden="true">-- FPS</div>
 <section class="panel">
   <span id="mark">R47</span>
   <span id="carHint" role="button" title="传送到白车旁" onclick="window.__teleportToSpawnCar&&window.__teleportToSpawnCar()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px;cursor:pointer">🌀 传送门：点我到白车旁</span>
@@ -2419,7 +2421,7 @@ function makeCharacter(key, height = 1.72, castShadow = false){
   for(const clip of tpl.animations) actions[clip.name] = mixer.clipAction(clip);
   let current = null;
   function play(name, fade = 0.25){
-    const next = actions[name] || actions.Idle;
+    const next = actions[name] || actions.Idle || actions.Walk || Object.values(actions)[0];
     if(!next || next === current) return;
     next.reset().setEffectiveWeight(1).fadeIn(fade).play();
     if(current) current.fadeOut(fade);
@@ -3963,7 +3965,8 @@ function updateCharacters(dt, stepMode = false){
     const npc = npcs[_ni];
     const _vis = !npc._r40Culled;
     const _inFarLod = !!npc._r17FarDot;
-    npc.holder.visible = _vis;
+    const _camNear = camera && camera.position.distanceToSquared(npc.holder.position) < 1.82;
+    npc.holder.visible = _vis && !_camNear;
     if(!_vis && !_inFarLod && npc.state === 'walk') continue;
     if(npc.simX === undefined){ npc.simX = npc.prevX = npc.holder.position.x; npc.simY = npc.prevY = npc.holder.position.y; npc.simZ = npc.prevZ = npc.holder.position.z; }
     npc.prevX = npc.simX; npc.prevY = npc.simY; npc.prevZ = npc.simZ;
@@ -4478,12 +4481,16 @@ window.__stairRamps = stairRamps;
   addBox('we1', 0.3, 3.1, 12, -188.15, 1.55, 18, wallMat);
   addBox('we2a', 0.3, 3.1, 4.4, -188.15, 4.70, 14.2, wallMat);
   addBox('we2b', 0.3, 3.1, 4.0, -188.15, 4.70, 22.0, wallMat);
-  addBox('wsL', 6.5, 6.2, 0.3, -200.75, 3.1, 23.85, wallMat);
-  addBox('wsR', 6.5, 6.2, 0.3, -191.25, 3.1, 23.85, wallMat);
-  addBox('wsTop', 3.0, 3.2, 0.3, -196, 4.6, 23.85, wallMat);
-  addBox('doorFrameL', 0.18, 3.0, 0.42, -197.5, 1.5, 23.85, frameMat);
-  addBox('doorFrameR', 0.18, 3.0, 0.42, -194.5, 1.5, 23.85, frameMat);
-  addBox('doorFrameT', 3.2, 0.18, 0.42, -196, 3.0, 23.85, frameMat);
+  addBox('wsL', 6.2, 6.2, 0.3, -200.9, 3.1, 23.85, wallMat);
+  addBox('wsR', 6.2, 6.2, 0.3, -191.1, 3.1, 23.85, wallMat);
+  addBox('wsTop', 3.6, 2.8, 0.3, -196, 4.8, 23.85, wallMat);
+  addBox('doorFrameL', 0.18, 3.4, 0.42, -197.8, 1.7, 23.85, frameMat);
+  addBox('doorFrameR', 0.18, 3.4, 0.42, -194.2, 1.7, 23.85, frameMat);
+  addBox('doorFrameT', 3.8, 0.18, 0.42, -196, 3.4, 23.85, frameMat);
+  const lmDoorPivot = new THREE.Group(); lmDoorPivot.name = 'landmark_door_leaf'; lmDoorPivot.position.set(-197.8, 0, 23.85);
+  const lmDoorMesh = new THREE.Mesh(_sharedPool.getGeometry('box_3.6_3.35_0.1', () => new THREE.BoxGeometry(3.6, 3.35, 0.1)), woodMat);
+  lmDoorMesh.position.set(1.8, 1.675, 0); lmDoorMesh.castShadow = true; lmDoorMesh.receiveShadow = true;
+  lmDoorPivot.add(lmDoorMesh); g.add(lmDoorPivot);
   addBox('ww1', 0.3, 3.15, 12, -203.85, 1.575, 18, wallMat);
   addBox('ww2a', 0.3, 3.1, 4.4, -203.85, 4.70, 14.2, wallMat);
   addBox('ww2b', 0.3, 3.1, 4.4, -203.85, 4.70, 21.8, wallMat);
@@ -4491,10 +4498,12 @@ window.__stairRamps = stairRamps;
   addBox('wwHead', 0.48, 0.22, 3.4, -203.85, 5.95, 18, frameMat);
   addBox('wwGlass', 0.06, 1.85, 3.2, -203.92, 4.95, 18, glassMat);
 
+  const lmDoorCol = { key:'lm_door_ctrl', backendId:-19618, minX:-204, maxX:-188, minZ:12.0, maxZ:24.0, maxY:6.3, cx:-196, cz:18, hx:8, hz:6, ux:1, uz:0, vx:0, vz:1, e:{ by:0, ry:6.3, wt:0.3, dw:3.6, dh:3.4, op:0, targetOpen:false, cx:-196, cz:18, minX:-203.7, maxX:-188.3, minZ:12.3, maxZ:23.7 } };
+  window.__landmarkDoorSpec = { c: lmDoorCol, doorLeaf: lmDoorPivot };
   colliders.push(
     { key:'lm_wall_n', minX:-204, maxX:-188, minZ:12.0, maxZ:12.35, maxY:6.3 },
-    { key:'lm_wall_sl', minX:-204, maxX:-197.55, minZ:23.65, maxZ:24.0, maxY:6.3 },
-    { key:'lm_wall_sr', minX:-194.45, maxX:-188, minZ:23.65, maxZ:24.0, maxY:6.3 },
+    { key:'lm_wall_sl', minX:-204, maxX:-197.85, minZ:23.65, maxZ:24.0, maxY:6.3 },
+    { key:'lm_wall_sr', minX:-194.15, maxX:-188, minZ:23.65, maxZ:24.0, maxY:6.3 },
     { key:'lm_wall_w', minX:-204.0, maxX:-203.65, minZ:12.0, maxZ:24.0, maxY:3.12 }
   );
 
@@ -5536,19 +5545,21 @@ async function _fetchBackendTraffic(){
   }
   throw new Error('traffic HTTP 401/no-token');
 }
-const _jsdModCache = new Map();
+const _jsdModCache = new Map(), MAX_JSD_LRU = 24;
 async function _loadJsdCached(url, codeHint){
   const u = '/' + String(url).replace(/^\//, '');
   const code = codeHint || u.split('/').pop().replace(/\.jsd.*/, '');
   const mf = _assetLayer.getManifest(code);
   const ck = `${u}@${mf?.model_version||'1'}#${mf?.content_hash||''}`;
-  if(_jsdModCache.has(ck)) return _jsdModCache.get(ck);
+  if(_jsdModCache.has(ck)){ const v = _jsdModCache.get(ck); _jsdModCache.delete(ck); _jsdModCache.set(ck, v); return v; }
   const p = (async () => {
     const ab = await _assetLayer.getOrFetchStatic(u, async () => (await fetch(u)).arrayBuffer(), mf?.content_hash || '');
     const txt = new TextDecoder().decode(ab);
+    if(window.__workerPool?.run) await window.__workerPool.run('preloadParseAsset', { url: u, size: txt.length }).catch(() => null);
     const bu = URL.createObjectURL(new Blob([txt], { type:'text/javascript' }));
     try { return await import(bu); } finally { URL.revokeObjectURL(bu); }
   })();
+  if(_jsdModCache.size >= MAX_JSD_LRU) _jsdModCache.delete(_jsdModCache.keys().next().value);
   _jsdModCache.set(ck, p); return p;
 }
 const _VEH_INT = new Set(['Steering hub','Engine rpm','Road speed','Load','caliper','rotor','RearView','WingView','Ultrasuede','Nappa','Cabin satin','Ice stitching','Spice stitching','Instruments','Dial markings']);
@@ -5563,8 +5574,8 @@ function _buildCachedJsdVehicle(mod, opts = {}){
 async function _ensureSpawnCar(){
   // 出生点并排停两辆 SHUTO：白色 Kai GT 在主角正前方，橙色 Akari R 停其南侧，不参与自动交通
   const specs = [
-    { model:'veh_shuto_kai_gt', key:'spawn_shuto_kai_gt', x:-17.2, z:3.4, len:4.59, marker:'__spawnCar' },
-    { model:'veh_shuto_akari_r', key:'spawn_shuto_akari_r', x:-17.2, z:0.2, len:4.70, marker:'__spawnOrangeCar' }
+    { model:'veh_shuto_kai_gt', key:'spawn_shuto_kai_gt', x:-17.2, z:4.2, len:4.59, marker:'__spawnCar' },
+    { model:'veh_shuto_akari_r', key:'spawn_shuto_akari_r', x:-17.2, z:-4.2, len:4.70, marker:'__spawnOrangeCar' }
   ];
   for(const spec of specs){
     if(traffic.some(v => v.model === spec.model && v.state === 'parked')) continue;
@@ -6176,11 +6187,12 @@ function updateTraffic(dt){
         if(d2 > 256) continue;
         const dist = Math.sqrt(d2), ahead = dx*fx + dz*fz, lat = Math.abs(dx*fz - dz*fx);
         if(ahead < -1) continue;
-        const latLimit = (v.wid + o.wid)/2 + 0.45, gap = ahead - (v.len + o.len)/2, brakeDist = 2.2 + v.speed*0.85;
+        const isParked = o.state === 'parked', stopGap = isParked ? 1.8 : 0.7;
+        const latLimit = (v.wid + o.wid)/2 + (isParked ? 0.65 : 0.45), gap = ahead - (v.len + o.len)/2, brakeDist = (isParked ? 3.2 : 2.2) + v.speed*0.85;
         if(lat < latLimit && gap < brakeDist){
-          const oncoming = Math.sin(o.heading)*fx + Math.cos(o.heading)*fz < -0.7;
+          const oncoming = !isParked && Math.sin(o.heading)*fx + Math.cos(o.heading)*fz < -0.7;
           if(!(oncoming && lat > (v.wid + o.wid)/2 + 0.12)){
-            target = gap < 0.7 ? 0 : Math.min(target, Math.max(0, o.speed)*0.9 + v.cruise*((gap - 0.7)/Math.max(0.5, brakeDist - 0.7)));
+            target = gap < stopGap ? 0 : Math.min(target, Math.max(0, o.speed)*0.9 + v.cruise*((gap - stopGap)/Math.max(0.5, brakeDist - stopGap)));
           }
         }
         if(Math.abs(Math.sin(o.heading)*fx + Math.cos(o.heading)*fz) < 0.45 && ahead > 0 && dist < (v.len+o.len)/2 + 2.6 + v.speed*0.5 && o.speed > 0.5){
@@ -6271,7 +6283,10 @@ async function hideProgressBar(delayMs=400){
     setLoadProgress(97,'正在预编译着色器与上传 GPU 几何...');
     try{
       if(heroState){window.__cullingSystem?.step(camera,heroState.pos,0);updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);window.__sharedBuildingSpace?.tickDoors(heroState.pos,0);}
-      renderer.compile(scene,camera);renderer.render(scene,camera);
+      await new Promise(r=>requestAnimationFrame(r));
+      renderer.compile(scene,camera);
+      await new Promise(r=>requestAnimationFrame(r));
+      renderer.render(scene,camera);
       window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:(()=>{const _s=window.__fdsAssetCache?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})()};
     }catch(_){}
   }catch(_e){}
@@ -7780,6 +7795,8 @@ function renderLoop(){
     if(_now - fpsAt >= 1000){
       const _f = fpsFrames * 1000 / (_now - fpsAt);
       window.__fps = _f >= 1 ? Math.round(_f) : +_f.toFixed(1);
+      const _fb = document.getElementById('fpsBadge');
+      if(_fb){ let _s=0; for(let _i=0;_i<_ftCount;_i++) _s+=_ftBuf[_i]; _fb.textContent = `${window.__fps} FPS · ${_ftCount?(_s/_ftCount).toFixed(1):'--'}ms`; }
       fpsFrames = 0; fpsAt = _now;
       if(manifestBox.classList.contains('open')) refreshTelemetry();
     }
@@ -8046,6 +8063,7 @@ window.__zombies = (function(){
     if(typeof heroState === 'undefined') return;
     _tick++;
     const px = heroState.pos.x, py = heroState.pos.y, pz = heroState.pos.z;
+    const pSafe = (px*px + pz*pz < CFG.safeR*CFG.safeR) || ((px+196)*(px+196) + (pz-18)*(pz-18) < 784);
     const pMoving = (heroState.speed || 0) > 1.2;
     const isNight = (window.__dayNight && window.__dayNight.isNight) || false;
     const spdMul = isNight ? 1.15 : 1.0;
@@ -8123,8 +8141,8 @@ window.__zombies = (function(){
           } else {
             _moveSlide(z, pdx, pdz, CFG.chaseSpd * spdMul * 1.05, effDt);
           }
-        } else if(heroHealth.dead || dist > CFG.loseR){
-          z.state = 'search'; z.stateT = 0;
+        } else if(heroHealth.dead || pSafe || dist > CFG.loseR){
+          z.state = pSafe ? 'patrol' : 'search'; z.stateT = 0;
         } else if(inCar){
           const ang = Math.atan2(z.z - pz, z.x - px) + (i % 2 === 0 ? 0.35 : -0.35) * effDt;
           const rRing = (driving.radius || 1.65) + 0.95;
@@ -8141,12 +8159,12 @@ window.__zombies = (function(){
         const sdx = z.lastKnownX - z.x, sdz = z.lastKnownZ - z.z;
         if(Math.hypot(sdx, sdz) > 1.5) _moveSlide(z, sdx, sdz, CFG.patrolSpd, effDt);
         if(z.stateT >= CFG.searchSec){ z.state = 'patrol'; z.stateT = 0; }
-        else if(!heroHealth.dead && dist < CFG.visionR * 0.85){ z.state = 'chase'; z.stateT = 0; }
+        else if(!heroHealth.dead && !pSafe && dist < CFG.visionR * 0.85){ z.state = 'chase'; z.stateT = 0; }
       } else { // patrol
         const wa = t * 0.35 + z.phase;
         const tx = z.homeX + Math.cos(wa) * 6, tz = z.homeZ + Math.sin(wa) * 6;
         _moveSlide(z, tx - z.x, tz - z.z, CFG.patrolSpd, effDt);
-        if(!heroHealth.dead && dist < CFG.visionR){
+        if(!heroHealth.dead && !pSafe && dist < CFG.visionR){
           const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
           const dot = (dx * fx + dz * fz) / Math.max(0.01, dist);
           const heard = pMoving && dist < CFG.hearingR;
@@ -8987,7 +9005,7 @@ window.__realMonsterLoader = (function(){
       }
       entry.root.position.set(z.x, z.y, z.z);
       entry.root.rotation.set(z.state === 'stagger' ? -0.25 : 0, z.yaw, 0);
-      entry.root.visible = true;
+      entry.root.visible = !(camera && camera.position.distanceToSquared(entry.root.position) < 4.84);
       if(window.__zombies.hideProxy) window.__zombies.hideProxy(z.id);
       if(entry.mixer) entry.mixer.update(dt * (z.state === 'chase' ? 1.35 : 0.85));
     }
@@ -11589,7 +11607,7 @@ window.__backendSync = (function(){
 
   function buildProceduralHouses(list){
     const CHUNK_M = 128, chunks = new Map(), doorMat = new THREE.MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.56, metalness: 0.2 });
-    const procMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 });
+    const procMat = applyDitherLodMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 }), 140, 220);
     const _col = new THREE.Color(), _dm = new THREE.Matrix4(), _dp = new THREE.Vector3(), _dq = new THREE.Quaternion(), _ds = new THREE.Vector3(), _de = new THREE.Euler();
     let count = 0, dc = 0;
     const doorRecs = [];
@@ -11923,7 +11941,9 @@ window.__backendSync = (function(){
         const d = Math.hypot((cBlds[i].anchor_x_mm || 0) / 1000 - cx, (cBlds[i].anchor_z_mm || 0) / 1000 - cz) + 18;
         if(d > maxR) maxR = d;
       }
+      const _intDoors = [], _intGeos = [], _intCol = new THREE.Color();
       for(const sub of mergedSubs){
+        if(sub.material && !sub.material.userData?._ditherApplied){ applyDitherLodMaterial(sub.material, 160, 260); sub.material.userData = Object.assign(sub.material.userData || {}, { _ditherApplied: true }); }
         const inst = new THREE.InstancedMesh(sub.geometry, sub.material, cBlds.length);
         inst.castShadow = false;
         inst.receiveShadow = true;
@@ -11962,7 +11982,23 @@ window.__backendSync = (function(){
               if(_degMod > 1 && _degMod < 89){
                 _c.cx = ax; _c.cz = az; _c.ux = _ca; _c.uz = -_sa; _c.vx = _sa; _c.vz = _ca; _c.hx = _rw * 0.5; _c.hz = _rd * 0.5;
               } else { delete _c.ux; }
-              if(_c.e){ _c.e.by=ay; _c.e.ry=ay+_rh; _c.e.minX=_c.minX+_c.e.wt; _c.e.maxX=_c.maxX-_c.e.wt; _c.e.minZ=_c.minZ+_c.e.wt; _c.e.maxZ=_c.maxZ-_c.e.wt; _c.e.cx=ax; _c.e.cz=az; }
+              if(_c.e){
+                _c.e.by=ay; _c.e.ry=ay+_rh; _c.e.minX=_c.minX+_c.e.wt; _c.e.maxX=_c.maxX-_c.e.wt; _c.e.minZ=_c.minZ+_c.e.wt; _c.e.maxZ=_c.maxZ-_c.e.wt; _c.e.cx=ax; _c.e.cz=az;
+                if(_rw >= 3.6 && _rd >= 3.6){
+                  const _pal = BUILDING_SPACE_PALETTES[pickInteriorPalette(b.model_code)];
+                  const _lay = { w: _rw, d: _rd, roofY: Math.min(_rh, 6.2), mode: 'ground_lobby', enterable: true, wt: _c.e.wt || 0.24, fl: 1, fh: Math.min(_rh, 3.4), dw: Math.min(2.2, Math.max(1.4, _rw * 0.26)), dh: Math.min(3.2, Math.max(2.3, _rh * 0.55)), hasStair: false };
+                  const _hb = buildHollowBoxParts(_lay);
+                  for(const [role, px, py, pz, sx, sy, sz] of _hb.parts){
+                    if(role === 'wall') continue;
+                    const g0 = normGeo(new THREE.BoxGeometry(sx, sy, sz)); g0.translate(px, py, pz);
+                    if(yawRad) g0.rotateY(yawRad);
+                    g0.translate(ax, ay, az);
+                    const gi = _ensureNonIndexedPosNormCol(g0, { color: _intCol.setHex(role === 'floor' ? _pal.floor : _pal.trim) });
+                    g0.dispose(); if(gi) _intGeos.push(gi);
+                  }
+                  if(_hb.hinge) _intDoors.push({ backendId: b.id, cx: ax, cz: az, by: ay, yaw: yawRad, ux: _ca, uz: -_sa, vx: _sa, vz: _ca, hx: _rw * 0.5, hz: _rd * 0.5, wt: _lay.wt, hinge: _hb.hinge });
+                }
+              }
               _c.glbTightened = true;
               if(window.__colliderStatsR16) window.__colliderStatsR16.glbTightened++;
               _gDirty = true;
@@ -11973,6 +12009,26 @@ window.__backendSync = (function(){
         inst.computeBoundingBox();
         inst.computeBoundingSphere();
         backendGroup.add(inst);
+      }
+      if(_intGeos.length){
+        const _im = BufferGeometryUtils.mergeGeometries(_intGeos, false);
+        _intGeos.forEach(g => g.dispose());
+        if(_im){ _im.computeBoundingSphere(); const _m = new THREE.Mesh(_im, _sharedPool.getMaterial('int_vc_dither', () => applyDitherLodMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 120, 200))); _m.receiveShadow = true; _m.userData.backendInterior = true; backendGroup.add(_m); }
+      }
+      if(_intDoors.length){
+        const _u = window.__sharedPool ? window.__sharedPool.unitBox : new THREE.BoxGeometry(1, 1, 1);
+        const _dIM = new THREE.InstancedMesh(_u, _sharedPool.getMaterial('int_door_mat', () => new THREE.MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.55, metalness: 0.2 })), _intDoors.length);
+        _dIM.name = 'model_door_chunk_' + ck; _dIM.frustumCulled = true; _dIM.receiveShadow = true;
+        const _recs = [];
+        _intDoors.forEach((dr, idx) => {
+          _recs.push({ ...dr, im: _dIM, idx, t: 0, op: 0, targetOpen: false });
+          const { hinge: h, ux, uz, vx, vz, cx, cz, by } = dr, ox = h.x + h.dw * 0.5, oz = h.z;
+          _instV0.set(cx + ox * ux + oz * vx, by + h.dh * 0.5, cz + ox * uz + oz * vz);
+          _instE0.set(0, dr.yaw, 0); _instQ0.setFromEuler(_instE0); _instV1.set(h.dw, h.dh, h.dt);
+          _instM0.compose(_instV0, _instQ0, _instV1); _dIM.setMatrixAt(idx, _instM0);
+        });
+        _dIM.instanceMatrix.needsUpdate = true; _dIM.computeBoundingSphere(); backendGroup.add(_dIM);
+        window.__doorCtrl?.registerDoors?.(_recs);
       }
     }
     if(_gDirty && window.__invalidateColliderGrid) window.__invalidateColliderGrid();
@@ -12263,8 +12319,11 @@ function setBtn(vis,txt){
   if(txt!==undefined&&lastTxt!==txt){el.textContent=txt;lastTxt=txt;}
 }
 function registerDoors(list){
-  doors=list||[];byId.clear();
-  for(const d of doors) if(d.backendId!=null) byId.set(d.backendId,d);
+  for(const d of (list||[])){
+    if(d.backendId!=null&&byId.has(d.backendId)){const i=doors.indexOf(byId.get(d.backendId));if(i>=0)doors[i]=d;}
+    else doors.push(d);
+    if(d.backendId!=null)byId.set(d.backendId,d);
+  }
   for(const c of(typeof colliders!=='undefined'?colliders:[])){
     const d=c?.e&&byId.get(c.backendId);if(d){d.e=c.e;d.c=c;}
   }
@@ -12314,7 +12373,7 @@ function tickDoors(p,dt){
   if(active&&!inVeh)setBtn('visible',active.targetOpen?'关门':'开门');
   else setBtn('hidden');
 }
-{const el=btn();if(el)el.onclick=()=>toggleActive();}
+{const el=btn();if(el)el.onclick=()=>toggleActive();if(window.__landmarkDoorSpec)bindModelDoor(window.__landmarkDoorSpec.c,window.__landmarkDoorSpec.doorLeaf);}
 return{build,registerDoors,bindModelDoor,toggleActive,tickDoors,update:p=>tickDoors(p,.033),getActive:()=>active,status:()=>({mode:'model_owned_manual_doors',instances:blds.length,managedDoors:doors.length,externalShellDrawCalls:0,animNear:animN,doorsOpen:openN,activeId:active?.backendId??null})};
 })();
 
@@ -14280,7 +14339,7 @@ window.__pickupInventory = (function(){
     { code: 'water_bottle', name: '滨海矿泉水', cat: 'consumable', color: 0x60a5fa }
   ];
   const SPAWNS = [
-    [6, 4, 0], [-7, 5, 1], [11, -3, 2], [-12, -6, 3], [2, 12, 4], [-5, 14, 5],
+    [6, 7.2, 0], [-7, 7.4, 1], [11, -7.2, 2], [-12, -7.4, 3], [2, 12, 4], [-5, 14, 5],
     [18, 8, 1], [-18, 10, 0], [26, -8, 3], [-24, -12, 2], [208, 124, 1], [216, 124, 4],
     [-76, -440, 2], [-84, -445, 0], [4, -14, 5], [-10, 22, 3]
   ];
@@ -14303,7 +14362,7 @@ window.__pickupInventory = (function(){
       if(typeof resolveCollision === 'function'){ const p = {x:it.x, y:0, z:it.z}; resolveCollision(p, 0.45, 0.8, {skipChars:true,skipVehicles:true}); it.x = p.x; it.z = p.z; }
       const gy = (typeof groundHeightAt === 'function') ? groundHeightAt(it.x, it.z, 1.2) : 0;
       it.y = gy;
-      _p.set(it.x, gy + 0.45, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
+      _p.set(it.x, gy + 0.275, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
       _c.setHex(it.color); boxIM.setColorAt(i, _c);
       _p.set(it.x, gy + 0.05, it.z); _m.compose(_p, _q, _s); ringIM.setMatrixAt(i, _m);
     });
@@ -14653,7 +14712,8 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const hPos = (isFly && hero && hero.holder) ? hero.holder.position : heroState.pos;
       const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
       for(const p of pets){
-        p.holder.visible = !(typeof driving !== 'undefined' && driving);
+        const _pCamNear = camera && ((camera.position.x - p.px)**2 + (camera.position.y - p.py)**2 + (camera.position.z - p.pz)**2 < 1.82);
+        p.holder.visible = !(typeof driving !== 'undefined' && driving) && !_pCamNear;
         if(!p.holder.visible) continue;
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
         const side = isFly ? (p.off[1] * 1.4) : p.off[1];
