@@ -1,5 +1,7 @@
 # 安全删除代码量规范（通用正本）
 
+> 只对规范/目录,代码不禁|触发:删代码/资源/减量|禁读:非删除|上游:AGENTS|配对:stack_*|下游:无
+
 > - `role`: `universal`（七仓逐字同步）
 > - `spec-version`: `v2.0.0`
 > - `source-of-truth`: `useful-all`（`规范/安全删除代码量/README.md`）

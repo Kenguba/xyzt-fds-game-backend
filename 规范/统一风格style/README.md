@@ -1,5 +1,7 @@
 # 统一风格style 通用风格规范（入口正本）
 
+> 只对规范/目录,代码不禁|触发:UI/令牌/样式/输入框|禁读:非UI|上游:AGENTS|配对:diff_*|下游:令牌表/行为
+
 > - `role`: `universal`（七仓逐字同步）
 > - `spec-version`: `v2.0.0`
 > - `source-of-truth`: `useful-all`（`规范/统一风格style/README.md`）

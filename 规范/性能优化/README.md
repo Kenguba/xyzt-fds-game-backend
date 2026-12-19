@@ -1,5 +1,7 @@
 # 性能优化规范（通用正本）
 
+> 只对规范/目录,代码不禁|触发:性能/卡顿/LOD/缓存|禁读:纯文档|上游:AGENTS|配对:stack_*/diff_|下游:无
+
 > - `role`: `universal`（七仓逐字同步）
 > - `spec-version`: `v2.0.0`
 > - `source-of-truth`: `useful-all`（`规范/性能优化/README.md`）

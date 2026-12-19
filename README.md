@@ -12,12 +12,13 @@
 | [`规范/性能优化/README.md`](规范/性能优化/README.md) | LOD、Worker、碰撞、阴影、缓存 | `stack_游戏3d.md` + `stack_界面.md` + `diff_性能优化.md` | 纯文档禁读 |
 | [`规范/统一风格style/README.md`](规范/统一风格style/README.md) | 前端令牌、字阶、动效 | `diff_多语言风格.md`（`diff_差异化风格`：无） | 纯 C++/SQL 禁读 |
 | [`规范/设计模型/README.md`](规范/设计模型/README.md) | 分层、策略、中间件 | `diff_设计模型.md` | 一次性小改禁读 |
+| [`规范/网盘同步/README.md`](规范/网盘同步/README.md) | 同步/网盘/限流/待同步 | `diff`：无 | 非同步禁读 |
 
 ## 二、按需入口与目录
 
 | 入口 | 说明 | 明确禁读 |
 | --- | --- | --- |
-| [`文档/README.md`](文档/README.md) | 通用文档/科普（含 `网盘同步.md`）与 `密码加密-本仓实现.md` | 未命中禁读 |
+| [`文档/README.md`](文档/README.md) | 通用文档/科普与 `密码加密-本仓实现.md` | 未命中禁读 |
 | [`仓根目录地图.md`](仓根目录地图.md) | `server/` / `frontend/` / `db/` / `scripts/` / `config/` | 查结构时读 |
 
 ## 本仓空壳 `diff_` 归档登记（批 1 · 明示 `diff：无`）
