@@ -58,7 +58,7 @@ const CAMP_FENCES=[
 [-99.8,-372.5,-99.8,-363.2],[-99.8,-363.2,-85.8,-363.2],[-85.8,-363.2,-85.8,-371.5],
 [-73.2,-363.5,-58.5,-363.5],[-58.5,-363.5,-58.5,-373.8],
 ];
-export function isOnCampStone(wx,wz,pad=0){const dx=wx-CAMP_X,dz=wz-CAMP_Z,d=Math.hypot(dx,dz);if(d<6.8+pad)return true;const rw=2.207+pad;if(d<32)return Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<rw;return wz<=-340&&wz>=-510&&Math.abs(wx-(CAMP_X+Math.sin(dz*0.04)*10))<rw;}
+export function isOnCampStone(wx,wz,pad=0){const dx=wx-CAMP_X,dz=wz-CAMP_Z,d=Math.hypot(dx,dz);if(d<6.8+pad)return true;const rw=2.207+pad;return wz<=-340&&wz>=-430&&Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<rw;}
 function segDist(px,pz,x1,z1,x2,z2){
 const vx=x2-x1,vz=z2-z1,t=clamp01(((px-x1)*vx+(pz-z1)*vz)/(vx*vx+vz*vz||1));
 return Math.hypot(px-(x1+vx*t),pz-(z1+vz*t));
@@ -254,7 +254,7 @@ const dxC=wx-CAMP_X,dzC=wz-CAMP_Z,dCamp=Math.hypot(dxC,dzC);
 const rw=1.85+preset.roadBias*1.05;
 const wigX=Math.sin(dzC*0.12)*0.9,wigZ=Math.cos(dxC*0.12)*0.8;
 const dNS=Math.abs(dxC+wigX),dEW=Math.abs(dzC+wigZ);
-const inCross=(dCamp<32?Math.min(dNS,dEW):(wz<=-340&&wz>=-510?Math.abs(wx-(CAMP_X+Math.sin(dzC*0.04)*10)):99));
+const inCross=(wz<=-340&&wz>=-430)?Math.min(dNS,dEW):99;
 const stoneD=Math.min(dCamp-6.8,inCross-rw);
 let r=1-sstep(-0.75,0.85,stoneD+(nFine-0.5)*0.85);
 let gBase=sstep(0.18,0.58,nMacro*0.52+nMed*0.48);
@@ -301,7 +301,7 @@ Object.assign(sh.uniforms,u);
 sh.vertexShader=sh.vertexShader
 .replace('#include <common>','#include <common>\nvarying vec2 vSplatUv;varying vec3 vWorldPos;')
 .replace('#include <begin_vertex>','#include <begin_vertex>\nvSplatUv=uv;vWorldPos=(modelMatrix*vec4(transformed,1.0)).xyz;');
-const ef=isDetail?'float ef=smoothstep(0.50,0.375,max(abs(vSplatUv.x-0.5),abs(vSplatUv.y-0.5)));if(ef<0.01)discard;':'float ef=1.0;';
+const ef=isDetail?'float ef=smoothstep(0.50,0.44,max(abs(vSplatUv.x-0.5),abs(vSplatUv.y-0.5)));if(ef<0.01)discard;':'float ef=1.0;';
 sh.fragmentShader=sh.fragmentShader
 .replace('#include <common>','#include <common>\nuniform sampler2D uSplat,uStone,uGrass,uDirt;uniform float uTileScale;uniform vec3 uGrassTint,uDirtTint,uStoneTint;varying vec2 vSplatUv;varying vec3 vWorldPos;')
 .replace('#include <map_fragment>',`#include <map_fragment>
@@ -425,7 +425,7 @@ const gGeo=new THREE.PlaneGeometry(halfSpan*2,halfSpan*2,isPreview?48:96,isPrevi
 gGeo.rotateX(-Math.PI/2);
 if (heightFn){const p=gGeo.attributes.position;for (let i=0;i<p.count;i++)p.setY(i,heightFn(cx+p.getX(i),cz+p.getZ(i)));gGeo.computeVertexNormals();}
 const splat=buildSplatTexture(THREE,{minX,maxX,minZ,maxZ,res:isPreview?192:256,opts:splatOpts});
-const gMat=createSplatMaterial(THREE,splat.tex,{style:curStyle,season:curSeason,tileScale:isPreview?0.14:0.11,useBump:isPreview});
+const gMat=createSplatMaterial(THREE,splat.tex,{style:curStyle,season:curSeason,tileScale:isPreview?0.14:0.125,useBump:isPreview});
 materials.push(gMat);
 const groundMesh=new THREE.Mesh(gGeo,gMat);
 groundMesh.position.set(cx,isPreview?0:0.03,cz);groundMesh.receiveShadow=true;group.add(groundMesh);

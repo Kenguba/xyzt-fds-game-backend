@@ -4594,6 +4594,7 @@ function groundHeightAt(x, z, curY = Infinity){
   if(window.__shipGroundY) y = Math.max(y, window.__shipGroundY(x, z, curY));
   if(!driving)for(const v of traffic){const r=_vR(v,x,z);if(r&&curY>r-.55)y=Math.max(y,r);}
   if(window.__infiniteWorld) y = Math.max(y, window.__infiniteWorld.getHeightAt(x, z));
+  if(window.__northHill && window.__northHill.hillY) y = Math.max(y, window.__northHill.hillY(x, z));
   return y;
 }
 window.__infiniteWorld = createInfiniteWorldChunks(THREE, scene, { isBlocked: (x, z) => window.__isNoTree(x, z, 2) });
@@ -14375,8 +14376,9 @@ window.__pickupInventory = (function(){
       if(typeof resolveCollision === 'function'){ const p = {x:it.x, y:0, z:it.z}; resolveCollision(p, 0.45, 0.8, {skipChars:true,skipVehicles:true}); it.x = p.x; it.z = p.z; }
       const gy = (typeof groundHeightAt === 'function') ? groundHeightAt(it.x, it.z, 1.2) : 0;
       it.y = gy;
-      _p.set(it.x, gy + 0.275, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
+      _q.identity(); _p.set(it.x, gy + 0.275, it.z); _m.compose(_p, _q, _s); boxIM.setMatrixAt(i, _m);
       _c.setHex(it.color); boxIM.setColorAt(i, _c);
+      const _hn = window.__northHill?.hillNormal?.(it.x, it.z); if(_hn) _q.setFromUnitVectors(_m._u ||= new THREE.Vector3(0,1,0), (_m._n ||= new THREE.Vector3()).set(_hn[0],_hn[1],_hn[2]));
       _p.set(it.x, gy + 0.05, it.z); _m.compose(_p, _q, _s); ringIM.setMatrixAt(i, _m);
     });
     boxIM.instanceMatrix.needsUpdate = true;
@@ -14688,6 +14690,11 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
     const codes=['pet_001'];
     const offs=[[1.1,0.55],[1.7,-0.55],[2.3,0.7],[2.9,-0.7],[3.5,0.55]];
     window.__petFollow=[];
+    const _csGeo=new THREE.CircleGeometry(0.42,16);_csGeo.rotateX(-Math.PI/2);
+    const _csMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.28,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+    const _upV=new THREE.Vector3(0,1,0),_nV=new THREE.Vector3();
+    const _mkSh=r=>{const m=new THREE.Mesh(_csGeo,_csMat);m.scale.setScalar(r);m.renderOrder=2;scene.add(m);return m;};
+    const _heroSh=_mkSh(1.0),_alignSh=(m,x,z,vis)=>{m.visible=vis;if(!vis)return;const y=typeof groundHeightAt==='function'?groundHeightAt(x,z):0;m.position.set(x,y+0.03,z);const n=window.__northHill?.hillNormal?.(x,z);if(n)m.quaternion.setFromUnitVectors(_upV,_nV.set(n[0],n[1],n[2]));else m.quaternion.identity();};
     const pets=[];
     for(let i=0;i<codes.length;i++){
       const pet=(d.living_models||[]).find(x=>x.model_code===codes[i]);
@@ -14715,7 +14722,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         acts.idle.play();
       }
       const meta={code:codes[i],name:pet.name,source:'backend',state:'idle',hasRunClip:!!acts.hasRunClip,clips:anims.map(a=>a.name)};
-      pets.push({holder,obj,mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,py:heroState.pos.y,pz:heroState.pos.z,phase:i*1.3});
+      pets.push({holder,obj,sh:_mkSh(0.68),mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,py:heroState.pos.y,pz:heroState.pos.z,phase:i*1.3});
       window.__petFollow.push(meta);
     }
     window.__tickPets = function tickPets(rawDt, elapsed){
@@ -14724,14 +14731,15 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const isFly = !!(window.__skyFlight && window.__skyFlight.isActive());
       const hPos = (isFly && hero && hero.holder) ? hero.holder.position : heroState.pos;
       const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
+      _alignSh(_heroSh, hPos.x, hPos.z, !isFly && !(typeof driving !== 'undefined' && driving));
       for(const p of pets){
         const _pCamNear = camera && ((camera.position.x - p.px)**2 + (camera.position.y - p.py)**2 + (camera.position.z - p.pz)**2 < 1.82);
         p.holder.visible = !(typeof driving !== 'undefined' && driving) && !_pCamNear;
-        if(!p.holder.visible) continue;
+        if(!p.holder.visible){ if(p.sh) p.sh.visible = false; continue; }
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
         const side = isFly ? (p.off[1] * 1.4) : p.off[1];
         const tx = hPos.x - Math.sin(hYaw) * back + Math.cos(hYaw) * side;
-        const ty = hPos.y + (isFly ? 0.55 : 0);
+        const ty = isFly ? hPos.y + 0.55 : (typeof groundHeightAt === 'function' ? groundHeightAt(tx, tz) : hPos.y);
         const tz = hPos.z - Math.cos(hYaw) * back - Math.sin(hYaw) * side;
         const prevX = p.px, prevZ = p.pz;
         const distSq = (tx - p.px) ** 2 + (ty - p.py) ** 2 + (tz - p.pz) ** 2;
@@ -14753,10 +14761,11 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
           const _pp = { x: p.px, y: p.py, z: p.pz };
           resolveCollision(_pp, 0.28, 0.85, { skipChars: true });
           p.px = _pp.x; p.pz = _pp.z;
-          if(typeof groundHeightAt === 'function') p.py = Math.max(p.py, groundHeightAt(p.px, p.pz));
+          if(typeof groundHeightAt === 'function') p.py = groundHeightAt(p.px, p.pz);
         }
         const bob = isFly ? Math.sin(t * 2.4 + p.phase) * 0.06 : (nextState === 'run' ? Math.abs(Math.sin(t * 14 + p.phase)) * 0.09 : (nextState === 'walk' ? Math.abs(Math.sin(t * 6.5 + p.phase)) * 0.03 : 0));
         p.holder.position.set(p.px, p.py + bob, p.pz);
+        if(p.sh) _alignSh(p.sh, p.px, p.pz, !isFly);
         p.obj.rotation.x = (!isFly && nextState === 'run' && !p.acts.hasRunClip) ? Math.sin(t * 14 + p.phase) * 0.14 : 0;
         const dx = tx - p.px, dz = tz - p.pz;
         if(isFly) p.holder.rotation.y = hYaw;
