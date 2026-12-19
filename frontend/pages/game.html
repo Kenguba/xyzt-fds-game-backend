@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}body.driving-mode #actBtns,body.driving-mode #fishCard,body.driving-mode #combatHud,body.driving-mode #invHudWrap,body.driving-mode #invModal{display:none!important}
+<style>html,body{background:transparent!important}#app{position:fixed;inset:0;z-index:2}#app canvas{position:fixed;inset:0;z-index:2}body.driving-mode #actBtns button:not(#btnVehicle),body.driving-mode #demoHammerBtn,body.driving-mode #fishCard,body.driving-mode #combatHud,body.driving-mode #invHudWrap,body.driving-mode #invModal{display:none!important}
 </style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -102,7 +102,7 @@
   #btnFlyToggle.airborne{background:linear-gradient(135deg,#e5b24c,#c97f1d)!important;color:#141a22!important}
   #actBtns button.fly-only{display:none}
   #actBtns button.fly-only.held{box-shadow:0 0 0 2px #ffdf8c,0 6px 16px rgba(229,178,76,.45);background:linear-gradient(135deg,#e5b24c,#c97f1d);color:#141a22}
-  body.flight-mode .panel,body.flight-mode #hpWrap,body.flight-mode #fishBadge,body.flight-mode #growthHud,body.flight-mode #windHud,body.flight-mode #progressWrap,body.flight-mode #btnVehicle,body.flight-mode #heroPicker,body.flight-mode #actBtns button:not(.fly-keep){display:none!important}
+  body.flight-mode .panel,body.flight-mode #demoHammerBtn,body.flight-mode #toast,body.flight-mode #hpWrap,body.flight-mode #fishBadge,body.flight-mode #growthHud,body.flight-mode #windHud,body.flight-mode #progressWrap,body.flight-mode #btnVehicle,body.flight-mode #heroPicker,body.flight-mode #actBtns button:not(.fly-keep){display:none!important}
   body.flight-mode #joy{display:block!important;left:20px;bottom:24px;z-index:12}
   body.flight-mode #actBtns{display:grid!important;right:16px;bottom:24px;z-index:12;grid-template-columns:repeat(3,52px);gap:10px}
   body.flight-mode #actBtns button.fly-only{display:block}
@@ -307,7 +307,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <button id="btnHit" type="button" data-key="6" title="受击 (6)">受击</button>
   <button id="btnLie" type="button" data-key="7" title="躺下 (7 / Z)">躺下</button>
   <button id="btnStand" type="button" disabled data-key="8" title="站起来 (8)">站起来</button>
-  <button id="btnKick" type="button" data-key="F" title="脚踢 (F)">脚踢</button>
+  <button id="btnKick" type="button" data-key="F" title="脚踢 (F，0.6s冷却)">脚踢</button>
   <button id="btnFish" type="button" data-key="G" title="坐下抛竿/提竿 (G)">坐下抛竿</button>
   <button id="btnFishLeave" type="button" style="display:none" data-key="X" title="起身离开 (X)">起身离开</button>
   <button id="btnHero" type="button" data-key="H" title="选择/切换主角 (H)">主角: 长风机甲</button>
@@ -3814,8 +3814,8 @@ const joyEnd = e => {
 joy.addEventListener('pointerup', joyEnd);
 joy.addEventListener('pointercancel', joyEnd);
 const keys = new Set();
-addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
-addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+const _ka=(e,m)=>{keys[m](e.key.toLowerCase());if(e.code?.startsWith('Key'))keys[m](e.code[3].toLowerCase());};
+addEventListener('keydown',e=>_ka(e,'add'));addEventListener('keyup',e=>_ka(e,'delete'));
 
 let _colGridN = -1; const _colOut = [];
 window.__invalidateColliderGrid = () => { _colGridN = -1; };
@@ -4406,9 +4406,9 @@ function updateFollowCamera(dt){
       if(Math.abs(dz) < 1e-6){ if(oz <= c.minZ || oz >= c.maxZ) continue; }
       else { let t1 = (c.minZ - oz) / dz, t2 = (c.maxZ - oz) / dz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
     }
-    if(tmin > 0.08 && tmin - 0.35 < dist) dist = Math.max(0.45, tmin - 0.35);
+    if(tmin > 0.08 && tmin - 0.35 < dist) dist = Math.max(1.35, tmin - 0.35);
   }
-  dist = Math.max(dist, 0.45);
+  dist = Math.max(dist, 1.35);
   if(snapCamera || dist < _camCurDist){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
   else _camCurDist += (dist - _camCurDist) * (1 - Math.exp(-dt * 8));
   camTargetPos.copy(_camFocus).addScaledVector(_camDir, _camCurDist);
@@ -4524,7 +4524,7 @@ window.__stairRamps = stairRamps;
     stairRamps.push({ minX, maxX, minZ:zTop, maxZ:zFoot, y0:yHigh, y1:yLow, axis:'z', stepH, handrailSide:1 });
   }
   buildWoodenStairFlight(-188.0, -186.0, 18.0, 23.4, 0.0, 3.15, 12);
-  buildWoodenStairFlight(-188.0, -186.0, 12.2, 16.6, 3.15, 6.30, 12);
+  buildWoodenStairFlight(-188.0, -186.0, 13.4, 17.2, 3.15, 6.30, 12);
 
   const lx = -204.25, lz = 21.0, topY = 6.30;
   addBox('lad_r1', 0.07, topY, 0.07, lx, topY * 0.5, lz - 0.28, ladderMat);
@@ -5337,7 +5337,7 @@ function teleportWindow(){
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
   heroState.pos.set(-202.5, 3.15, 18); heroState.heading = -Math.PI/2; resetHeroMotion(); _syncHeroVisualTransform();
-  camYaw = Math.PI/2; camPitch = 0.08; camDist = 3.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
+  camYaw = Math.PI/2; camPitch = 0.08; camDist = 5.6; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x:-202.5, y:3.15, z:18, heading:-Math.PI/2 };
 }
 document.getElementById('teleportWindow').addEventListener('click', teleportWindow);
@@ -6868,7 +6868,7 @@ if(ACCOUNT.pet.species!=='tiger'){ ACCOUNT.pet.name='小老虎'; ACCOUNT.pet.spe
   const offlineSec=Math.max(0,(Date.now()-ACCOUNT.lastSeenMs)/1000);
   GROWTH.offlineSettledSec=offlineSec;
   ACCOUNT.totalRealSec+=offlineSec;
-  ACCOUNT.pet.hunger=Math.max(0,(ACCOUNT.pet.hunger??80)-offlineSec*100/600); // 离线照饿
+  ACCOUNT.pet.hunger=Math.max(20,(ACCOUNT.pet.hunger??80)-offlineSec*100/600); // 离线照饿
   GROWTH.gameSec=ACCOUNT.totalRealSec*GROWTH.timeScale;
   GROWTH.years=ACCOUNT.totalRealSec*GROWTH.yearsPerRealSec;
 }
@@ -14013,7 +14013,7 @@ window.__demolitionSystem = (function(){
       const btn = document.createElement('button');
       btn.id = 'demoHammerBtn';
       btn.textContent = '🔨 拆楼';
-      btn.style.cssText = 'position:fixed;right:14px;bottom:146px;z-index:25;padding:8px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.45);background:rgba(15,23,42,.82);color:#e2e8f0;font:600 12px system-ui;cursor:pointer;display:' + (isMobile ? 'block' : 'none');
+      btn.style.cssText = 'position:fixed;right:14px;bottom:336px;z-index:25;padding:8px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.45);background:rgba(15,23,42,.82);color:#e2e8f0;font:600 12px system-ui;cursor:pointer;display:' + (isMobile ? 'block' : 'none');
       btn.onclick = () => swing('heavy');
       document.body.appendChild(btn);
     }
@@ -14414,7 +14414,7 @@ window.__pickupInventory = (function(){
   // HUD 按钮 + 背包/仓库弹窗
   const hudWrap = document.createElement('div');
   hudWrap.id = 'invHudWrap';
-  hudWrap.style.cssText = 'position:fixed;left:12px;bottom:148px;z-index:26;display:flex;gap:8px;align-items:center';
+  hudWrap.style.cssText = 'position:fixed;left:12px;bottom:172px;z-index:26;display:flex;gap:8px;align-items:center';
   hudWrap.innerHTML = `<button id="btnPickup" type="button" style="border:1px solid #38bdf8;background:rgba(15,23,42,.88);color:#e0f2fe;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">拾取 [E]</button><button id="btnBackpack" type="button" style="border:1px solid #fbbf24;background:rgba(15,23,42,.88);color:#fef3c7;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">背包/仓库 [I]</button>`;
   document.body.appendChild(hudWrap);
 
@@ -14757,7 +14757,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
       if(t==='c') ctx.arc(66+(cx-px)*k,66+(cz-pz)*k,w*k,0,7);
       else ctx.rect(66+(cx-w/2-px)*k,66+(cz-d/2-pz)*k,w*k,d*k);
       ctx.fill(); }
-    ctx.fillStyle='#fff'; ctx.font='bold 11px sans-serif'; ctx.fillText('N',62,14);
+    ctx.fillStyle='#fff';for(const b of BUILDINGS)ctx.fillRect(65+(b.relMm[0]/1e3-px)*k,65+(b.relMm[2]/1e3-pz)*k,2,2); ctx.font='bold 11px sans-serif'; ctx.fillText('N',62,14);
     ctx.translate(66,66); ctx.rotate(-heroState.heading+Math.PI/2);
     ctx.fillStyle='#ffd23f'; ctx.beginPath(); ctx.moveTo(0,-8); ctx.lineTo(5,6); ctx.lineTo(-5,6); ctx.closePath(); ctx.fill();
     ctx.restore();

@@ -144,7 +144,7 @@ export function createShutoVehicleCluster(){
     const power=demand*(s.shift>0?.16:1)*(revGear?.53:1);
     s.rpm=damp(s.rpm,Math.max(p.idle,Math.min(p.limit,rev)),s.shift?23:15,h);
     s.load=damp(s.load,brk?0:power,21,h);
-    const gearDisp=speedMs<.3&&demand<.05?'N':revGear?'R':s.gear,kmh=Math.round(speedMs*3.6);
+    const gearDisp=speedMs<.08&&demand<.05?'N':revGear?'R':s.gear,kmh=Math.round(speedMs*3.6);
     const now=performance.now(),dKey=kmh+','+(s.rpm/60|0)+','+gearDisp+','+p.label;
     if(dKey!==lastDraw&&(now-lastDrawTs>=50||lastDraw==='')){lastDraw=dKey;lastDrawTs=now;draw(kmh,s.rpm,gearDisp,p.label,p.limit);}
     if(push){
