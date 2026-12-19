@@ -427,7 +427,7 @@ const splat=buildSplatTexture(THREE,{minX,maxX,minZ,maxZ,res:isPreview?192:256,o
 const gMat=createSplatMaterial(THREE,splat.tex,{style:curStyle,season:curSeason,tileScale:isPreview?0.14:0.11,useBump:isPreview});
 materials.push(gMat);
 const groundMesh=new THREE.Mesh(gGeo,gMat);
-groundMesh.position.set(cx,isPreview?0:-0.06,cz);groundMesh.receiveShadow=true;group.add(groundMesh);
+groundMesh.position.set(cx,isPreview?0:0.03,cz);groundMesh.receiveShadow=true;group.add(groundMesh);
 let detailMesh=null,detailGeo=null,detailTex=null,detailJob=null;
 const dHalf=32,dRes=256,dBuf=new Uint8Array(dRes*dRes*4);
 let dCX=CAMP_X,dCZ=CAMP_Z,lastSliceMs=0,maxSliceMs=0,rebuildCount=0;

@@ -5375,7 +5375,7 @@ document.getElementById('teleportLadder').addEventListener('click', teleportLadd
 window.__teleportLadder = teleportLadder;
 window.__teleportWindow = teleportWindow;
 window.__teleportHero = teleportHero;
-window.__teleportGrassland = () => { teleportHero(-80, -369.5); camPitch = 0.24; camDist = 6.2; snapCamera = true; updateFollowCamera(0.016); showToast("已传送至北郊草地营地石台旁"); };
+window.__teleportGrassland = () => { teleportHero(-80, -369.5); camPitch = 0.24; camDist = 6.2; snapCamera = true; updateFollowCamera(0.016); const gm=window.__grassMacroZone; if(gm){ if(!gm.status().grassCount) gm.sync().then(()=>gm.step?.(0.016)); else gm.step?.(0.016); } showToast("已传送至北郊草地营地石台旁"); };
 window.__toggleFishing=toggleFishing;
 function updateFishing(dt){
   updateArrow(dt);
@@ -13806,7 +13806,8 @@ window.__northHill = (function(){
     }
     return out;
   }
-  async function sync(){
+  function sync(){ return syncP || (syncP = _sync().finally(()=>{ syncP = null; })); }
+  async function _sync(){
     try {
       const net = window.__fdsNet;
       if(net && net.apiReq){
@@ -13827,7 +13828,7 @@ window.__northHill = (function(){
 // Round 20: 北郊 5.6 倍城市面积大草地宏观区 (GRS076179, -80,0,-470, r=1050m) + 后端 scene_model_placements 联动
 window.__grassMacroZone = (function(){
   const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 820;
-  let handle = null, jsdMod = null, curStyle = 'camp_lush', curSeason = (window.__season && window.__season.season) || 'summer';
+  let handle = null, jsdMod = null, syncP = null, curStyle = 'camp_lush', curSeason = (window.__season && window.__season.season) || 'summer';
   let source = 'init', placementGroup = null, placementCount = 0, regionCode = 'GRS076179', lastError = null;
 
   function buildExclusions(terrainList){
@@ -13894,7 +13895,7 @@ window.__grassMacroZone = (function(){
 
   async function sync(){
     try {
-      if(!jsdMod) jsdMod = await import('/models/jsd/grass_macro_north.jsd');
+      if(!jsdMod){ const r=await fetch('/models/jsd/grass_macro_north.jsd'); if(!r.ok) throw new Error('jsd '+r.status); const u=URL.createObjectURL(new Blob([await r.text()],{type:'text/javascript'})); try{ jsdMod=await import(u); }finally{ URL.revokeObjectURL(u); } }
       if(window.__roadNetwork?.getSegments?.().length===0 && window.__roadNetwork.syncFromBackend) await window.__roadNetwork.syncFromBackend().catch(()=>{});
       let terrainList = [], placements = [];
       const net = window.__fdsNet;
