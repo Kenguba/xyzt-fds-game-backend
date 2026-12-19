@@ -1142,6 +1142,10 @@ window.__workerPool = (function(){
         if(!res.ok) throw new Error('HTTP ' + res.status);
         const buf = await res.arrayBuffer();
         self.postMessage({ id, task, url: payload.url, byteLength: buf.byteLength, buffer: buf, workerMs: performance.now() - t0 }, [buf]);
+      } else if(task==='stepFarNpcs'){
+        const b=payload.b,dt=payload.dt||.13,n=b.length/5|0,o=new Float32Array(n*3);
+        for(let i=0;i<n;i++){const j=i*5;let x=b[j+1],v=b[j+2];x+=v*dt;if((v>0&&x>=b[j+4])||(v<0&&x<=b[j+3]))v=-v;o.set([b[j],x,v],i*3);}
+        self.postMessage({id,task,out:o,workerMs:performance.now()-t0},[o.buffer]);
       } else {
         self.postMessage({ id, task, ok: true, workerMs: performance.now() - t0 });
       }
@@ -1275,22 +1279,24 @@ window.__workerPool = (function(){
     });
   }
 
-  function drainAssemble(budgetMs = 2.0){
+  const _noS=/[?&]noslice=1/.test(location.search);
+  let mainSlices=0,maxSliceMs=0;
+  function enqueueMainSlice(fn,p=1){
+    if(_noS)return Promise.resolve().then(fn);
+    return new Promise((r,j)=>{const w=()=>{mainSlices++;try{r(fn());}catch(e){j(e);}};p<=0&&assembleHead?(assembleQueue[--assembleHead]=w):assembleQueue.push(w);});
+  }
+  function drainAssemble(ms=2.5){
     _dispatchNext();
-    if(assembleHead >= assembleQueue.length) return 0;
-    const t0 = performance.now();
-    let ran = 0;
-    while(assembleHead < assembleQueue.length && (performance.now() - t0) < budgetMs){
-      const fn = assembleQueue[assembleHead++];
-      try{ fn(); ran++; }catch(_){}
-    }
-    if(assembleHead >= assembleQueue.length){ assembleQueue.length = 0; assembleHead = 0; }
-    if(ran > 0){ totalAssembleMs += (performance.now() - t0); assembleSlices += ran; }
+    if(assembleHead>=assembleQueue.length)return 0;
+    const cap=Math.min(2.8,Math.max(2,ms||2.5)),t0=performance.now();let ran=0;
+    do{try{assembleQueue[assembleHead++]();ran++;}catch(_){}}while(assembleHead<assembleQueue.length&&performance.now()-t0<cap);
+    if(assembleHead>=assembleQueue.length){assembleQueue.length=0;assembleHead=0;}
+    const el=performance.now()-t0;
+    if(ran){totalAssembleMs+=el;assembleSlices+=ran;if(el>maxSliceMs)maxSliceMs=el;}
     return ran;
   }
-
   return {
-    run, drainAssemble,
+    run, drainAssemble, enqueueMainSlice,
     stats: () => ({
       algo: 'C_3bucket_hybrid_idle_affinity',
       active, hwCores, poolSize: workers.length, reservedMainCores: Math.max(1, hwCores - workers.length),
@@ -1300,7 +1306,7 @@ window.__workerPool = (function(){
       inFlightByWorker: inFlight.slice(),
       assembleQueue: assembleQueue.length - assembleHead, transferredBytes,
       avgWorkerMs: completed ? +(totalWorkerMs / completed).toFixed(2) : 0,
-      avgAssembleMs: assembleSlices ? +(totalAssembleMs / assembleSlices).toFixed(3) : 0,
+      avgAssembleMs: assembleSlices ? +(totalAssembleMs / assembleSlices).toFixed(3) : 0, mainSlices, maxSliceMs: +maxSliceMs.toFixed(2),
       totalWorkerMs: +totalWorkerMs.toFixed(1),
       totalAssembleMs: +totalAssembleMs.toFixed(2),
       p0AvgWaitMs: p0Count ? +(p0WaitSum / p0Count).toFixed(2) : 0,
@@ -3962,16 +3968,14 @@ function updateCharacters(dt, stepMode = false){
       for(let i=0;i<15;i++) m[i] = Math.max(0, Math.sin(_breathT*2.3 + i*1.7)) * 0.55 * idleW;
     } }
   if(hero && hero.jsdUpdate) hero.jsdUpdate(dt, heroState.speed || 0);
-  const _nP=window.__npcP||(window.__npcP={x:0,y:0,z:0}),_nPr=window.__npcPr||(window.__npcPr={x:0,y:0,z:0}),_nA=window.__npcA||(window.__npcA={x:0,y:0,z:0}),_nB=window.__npcB||(window.__npcB={x:0,y:0,z:0});
-  for(let _ni = 0; _ni < npcs.length; _ni++){
-    const npc = npcs[_ni];
-    const _vis = !npc._r40Culled;
-    const _inFarLod = !!npc._r17FarDot;
-    const _camNear = camera && camera.position.distanceToSquared(npc.holder.position) < 1.82;
-    npc.holder.visible = _vis && !_camNear;
-    if(!_vis && !_inFarLod && npc.state === 'walk') continue;
-    if(npc.simX === undefined){ npc.simX = npc.prevX = npc.holder.position.x; npc.simY = npc.prevY = npc.holder.position.y; npc.simZ = npc.prevZ = npc.holder.position.z; }
-    npc.prevX = npc.simX; npc.prevY = npc.simY; npc.prevZ = npc.simZ;
+  const _nP=window.__npcP||={x:0,y:0,z:0},_nPr=window.__npcPr||={x:0,y:0,z:0},_nA=window.__npcA||={x:0,y:0,z:0},_nB=window.__npcB||={x:0,y:0,z:0},_noF=/[?&]nofarworker=1/.test(location.search),_fc=window.__farCalcStats||={t:0,d:0},_fb=!_noF&&(++_fc.t&7)===0&&!window.__fNB?[]:null;
+  for(let _ni=0;_ni<npcs.length;_ni++){
+    const npc=npcs[_ni],_vis=!npc._r40Culled,_camNear=camera&&camera.position.distanceToSquared(npc.holder.position)<1.82;
+    npc.holder.visible=_vis&&!_camNear;if(!_vis&&!npc._r17FarDot&&npc.state==='walk')continue;
+    if(npc.simX===undefined){npc.simX=npc.prevX=npc.holder.position.x;npc.simY=npc.prevY=npc.holder.position.y;npc.simZ=npc.prevZ=npc.holder.position.z;}
+    const _d2=(npc.simX-(heroState?.pos.x||0))**2+(npc.simZ-(heroState?.pos.z||0))**2;
+    if(!_noF&&!npc.stand&&npc.state==='walk'&&!npc.fleeing&&_d2>1225){npc._farFrozen=_d2>8100;npc._farBand=!npc._farFrozen;if(npc._farBand){npc._fDt=(npc._fDt||0)+dt;_fb&&_fb.push(_ni);}continue;}
+    npc._farFrozen=npc._farBand=false;npc.prevX=npc.simX;npc.prevY=npc.simY;npc.prevZ=npc.simZ;
     if(updateNpcKnock(npc, dt)){ npc.simX = npc.holder.position.x; npc.simY = npc.holder.position.y; npc.simZ = npc.holder.position.z; continue; }
     const p = _nP; p.x = npc.simX; p.y = npc.simY; p.z = npc.simZ;
     if(driving){ // NPC 不穿玩家驾驶车辆：胶囊外推
@@ -4064,11 +4068,15 @@ function updateCharacters(dt, stepMode = false){
     let dh = targetHeading - npc.holder.rotation.y;
     while(dh > Math.PI) dh -= Math.PI * 2;
     while(dh < -Math.PI) dh += Math.PI * 2;
-    npc.holder.rotation.y += dh * Math.min(1, dt * 8);
+    npc.holder.rotation.y+=dh*Math.min(1,dt*8);
   }
-  // C3: 空间分格行人分离 (id < o._idx 去重 + 平方距离早退)
-  for(let i = 0; i < npcs.length; i++){
-    const a = npcs[i]; if(!a || !a.holder || !a.holder.visible) continue;
+  if(_fb?.length&&window.__workerPool){
+    const b=new Float32Array(_fb.length*5);let ad=dt;
+    _fb.forEach((i,k)=>{const n=npcs[i];if((n._fDt||0)>ad)ad=n._fDt;n._fDt=0;b.set([i,n.simX,(n.dir||1)*(n.speed||1.3),n.x0??n.simX-10,n.x1??n.simX+10],k*5);});
+    window.__fNB=1;_fc.d++;
+    __workerPool.run('stepFarNpcs',{b,dt:ad>.4?.4:ad},[b.buffer],2,1).then(r=>{for(let o=r?.out,k=0;o&&k<o.length;k+=3){const n=npcs[o[k]];if(n?._farBand){n.prevX=n.simX;n.simX=o[k+1];n.holder.rotation.y=(n.dir=o[k+2]<0?-1:1)*1.57;}}}).finally(()=>window.__fNB=0);
+  }
+  for(let i=0;i<npcs.length;i++){const a=npcs[i];if(!a?.holder?.visible||a._farBand||a._farFrozen)continue;
     a._idx = i; const pa = a.holder.position;
     const nb = _worldGrid.queryCell9(pa.x, pa.z, LAYER_NPC, _qBuf);
     for(let k = 0; k < nb.length; k++){
@@ -5568,11 +5576,12 @@ async function _loadJsdCached(url, codeHint){
 const _VEH_INT = new Set(['Steering hub','Engine rpm','Road speed','Load','caliper','rotor','RearView','WingView','Ultrasuede','Nappa','Cabin satin','Ice stitching','Spice stitching','Instruments','Dial markings']);
 function _setVehDetail(v, on){ if(v?.holder) v.holder.traverse(o=>{ if(_VEH_INT.has(o.name)) o.visible = on; }); }
 function _buildCachedJsdVehicle(mod, opts = {}){
-  return mod.createVehicle(THREE, opts).then(built => {
+  const f=()=>mod.createVehicle(THREE, opts).then(built => {
     verifyAndRegisterJsdProxy(THREE, built.root, mod.model, _worldGrid, { isStatic:false, kindHint:'vehicle' });
     built.root.traverse(o=>{ if(_VEH_INT.has(o.name)) o.visible = false; });
     return built;
   });
+  return window.__workerPool?.enqueueMainSlice?.(f,1)||f();
 }
 async function _ensureSpawnCar(){
   // 出生点并排停两辆 SHUTO：白色 Kai GT 在主角正前方，橙色 Akari R 停其南侧，不参与自动交通
@@ -6172,8 +6181,8 @@ function updateTraffic(dt){
     const v = traffic[vi]; v._tid = vi;
     if(v.state === 'auto'){
       const d2Hero = (v.pos.x - heroState.pos.x)**2 + (v.pos.z - heroState.pos.z)**2;
-      if(d2Hero > 10000){ continue; } // >100m 物理冻结
-      if(d2Hero > 2500){ v.s += v.speed * dt; placeVehicle(v, dt); continue; } // 50~100m 降频仅沿线步进
+      if(d2Hero>10000)continue;
+      if(d2Hero>2500){v._fD=(v._fD||0)+dt;if(((vi+(window.__farCalcStats?.t||0))%3)!==0)continue;v.s+=v.speed*v._fD;placeVehicle(v,v._fD);v._fD=0;continue;}
       let target = v.cruise;
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       // C5: 空间分格查询邻近 16m 内车辆，合并跟车与全向避让，消灭双 O(V²) 全表扫描
@@ -6280,8 +6289,8 @@ async function hideProgressBar(delayMs=400){
     const _t0=performance.now();
     setLoadProgress(93,'正在预加载共用建筑壳、外观贴图与车辆模型...');
     await Promise.race([
-      Promise.allSettled([heroReadyPromise,window.__skyMountPromise||Promise.resolve(),trafficPromise]),
-      new Promise(r=>setTimeout(r,2200))
+      Promise.allSettled([heroReadyPromise,window.__skyMountPromise||Promise.resolve(),trafficPromise,window.__corePreloadGatePromise||Promise.resolve()]),
+      new Promise(r=>setTimeout(r,3200))
     ]);
     setLoadProgress(97,'正在预编译着色器与上传 GPU 几何...');
     try{
@@ -7848,7 +7857,7 @@ function renderLoop(){
         _n.prevZ + (_n.simZ - _n.prevZ) * _alpha
       );
     }
-    if(_n.holder.visible && _n.mixer) _n.mixer.update(dt);
+    if(_n.holder.visible&&_n.mixer&&!_n._farFrozen&&(!_n._farBand||((_frameIdx+_ni)%3)===0))_n.mixer.update(_n._farBand?dt*3:dt);
   }
   if(hero && !_isAirborne){
     heroState.renderPos.lerpVectors(heroState.prevPos, heroState.pos, _alpha);
@@ -8080,8 +8089,8 @@ window.__zombies = (function(){
       const dx = px - z.x, dz = pz - z.z, d2 = dx*dx + dz*dz;
       // 距离分级对齐第十节：<50m 全频 60Hz，50~100m 1/4 频，>100m 休眠冻结
       if(d2 > 10000) continue;
-      if(d2 > 2500 && ((_tick + i) & 3) !== 0) continue;
-      const dist = Math.sqrt(d2), effDt = d2 > 2500 ? dt * 4 : dt;
+      if(d2>2500&&((_tick+i)%6)!==0)continue;
+      const dist=Math.sqrt(d2),effDt=d2>2500?dt*6:dt;
       z.stateT += effDt;
       if(z.cd > 0) z.cd = Math.max(0, z.cd - effDt);
 
@@ -9252,6 +9261,7 @@ window.__inWorldSailing = (function(){
         g.fillRect(x,y+3,7,7); g.fillStyle=Math.random()<.5?'#e2b48c':'#8d5a3c';
         g.beginPath(); g.arc(x+3.5,y,3,0,7); g.fill(); } } }
   const crowdTex=new THREE.CanvasTexture(crowdCanvas);
+  window.__workerPool?.enqueueMainSlice?.(()=>crowdTex.needsUpdate=true,2);
   crowdTex.wrapS=THREE.RepeatWrapping; crowdTex.repeat.set(26,2);
   // 5 圈纯色结构环（外墙/屋檐/上下混凝土带/顶层围栏）合为 1 次 DrawCall
   mergeRings([[20.5,4.5,2.25,0xb8b2a4],[20.7,1,4.9,0x2a3440],[19.9,0.9,3.6,0x8f897c],
@@ -9272,6 +9282,7 @@ window.__inWorldSailing = (function(){
       g.fillStyle=i===1||i===4?'#10202c':'#fff'; g.font='900 34px system-ui';
       g.textAlign='center'; g.textBaseline='middle'; g.fillText(w,i*342+171,34); }); }
   const boardTex=new THREE.CanvasTexture(boardCanvas); boardTex.wrapS=THREE.RepeatWrapping;
+  window.__workerPool?.enqueueMainSlice?.(()=>boardTex.needsUpdate=true,2);
   mergeRings([[16.9,1.1,0.65]], new THREE.MeshBasicMaterial({map:boardTex,side:THREE.DoubleSide}), cx, cz, false);
   // 四角泛光灯（4 灯杆 1 InstancedMesh + 4 灯头 1 InstancedMesh）
   const polesIM=new THREE.InstancedMesh(new THREE.CylinderGeometry(.28,.45,17,8),stdMat(0x9aa2ac),4);
@@ -11355,48 +11366,33 @@ window.__cullingSystem = (function(){
       if(window.__poolObjs?.length){ const _pv = Math.hypot(-196 - refX, -84 - refZ) < landR; for(const _po of window.__poolObjs) if(_po) _po.visible = _pv; }
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
-      const _lod0ActiveChunks = new Set();
-      for(let i = 0; i < bgGrp.children.length; i++){
-        const o = bgGrp.children[i]; if(!o?.userData?.backendChunkInst && !o?.userData?.backendProc && !o?.userData?.backendInterior) continue;
-        const d2 = Math.min((o.userData.cx - refX)**2 + (o.userData.cz - refZ)**2, (o.userData.cx - leadX)**2 + (o.userData.cz - leadZ)**2);
-        const effLim = (o.userData.isLandmark ? landR : o.userData.backendProc ? farR : nearR) + (o.visible ? 18 : 0);
-        if(d2 > effLim * effLim){ o.visible = false; frustumCulledCount++; glbCulled++; continue; }
-        _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
-        _sph.radius = (o.userData.radius || 72) + (o.visible ? 12 : 0);
-        const vis = d2 < 4225 || _frustum.intersectsSphere(_sph);
-        o.visible = vis;
+      if((frameIdx%12===0||turnFast)&&window.__streamBuildingsNear)window.__streamBuildingsNear(leadX,leadZ,Math.max(200,nearR+spd*2.2));
+      const _lod0Solid=new Set(),_lod0Fade=new Map(),_applyF=(o,fU)=>{if(!o.material)return;const om=(o.userData._origMat||=o.material);if(fU.value<.999){if(!o.userData._ditherMat)o.userData._ditherMat=applyDitherLodMaterial(om.clone(),fU);if(o.material!==o.userData._ditherMat)o.material=o.userData._ditherMat;}else if(o.material!==om)o.material=om;};
+      for(let i=0;i<bgGrp.children.length;i++){
+        const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
+        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),effLim=(o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR)+(o.visible?18:0);
+        if(d2>effLim*effLim){o.visible=false;frustumCulledCount++;glbCulled++;continue;}
+        _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||72)+(o.visible?12:0);
+        const vis=d2<4225||_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
-          const fU = (o.userData._lodFadeU ||= { value: 1 });
-          fU.value = THREE.MathUtils.clamp((effLim - Math.sqrt(d2)) / 24, 0.08, 1.0);
-          if(!_isMob && o.material){
-            const om = (o.userData._origMat ||= o.material);
-            if(fU.value < 0.999){ if(!o.userData._ditherMat) o.userData._ditherMat = applyDitherLodMaterial(om.clone(), fU); if(o.material !== o.userData._ditherMat) o.material = o.userData._ditherMat; }
-            else if(o.material !== om) o.material = om;
-          }
-          if(o.userData.backendChunkInst) _lod0ActiveChunks.add(o.userData.chunkKey); visibleCount++; glbVis++;
-        } else { frustumCulledCount++; glbCulled++; }
+          const fU=(o.userData._lodFadeU||={value:1});fU.value=THREE.MathUtils.clamp((effLim-Math.sqrt(d2))/24,.08,1);_applyF(o,fU);
+          if(o.userData.backendChunkInst&&(!window.__isChunkReady||window.__isChunkReady(o.userData.chunkKey)))fU.value>=.999?_lod0Solid.add(o.userData.chunkKey):_lod0Fade.set(o.userData.chunkKey,fU.value);
+          visibleCount++;glbVis++;
+        }else{frustumCulledCount++;glbCulled++;}
       }
-      for(let i = 0; i < bgGrp.children.length; i++){
-        const o = bgGrp.children[i]; if(!o?.userData?.backendChunkLod) continue;
-        if(_lod0ActiveChunks.has(o.userData.chunkKey)){ o.visible = false; lod1Culled++; continue; }
-        const dx = o.userData.cx - refX, dz = o.userData.cz - refZ, d2 = dx*dx + dz*dz;
-        const effFar = farR + (o.visible ? 18 : 0);
-        if(d2 > effFar * effFar){ o.visible = false; frustumCulledCount++; lod1Culled++; continue; }
-        _sph.center.set(o.userData.cx, o.userData.cy || 12, o.userData.cz);
-        _sph.radius = (o.userData.radius || 96) + (o.visible ? 12 : 0);
-        const vis = _frustum.intersectsSphere(_sph); o.visible = vis;
+      for(let i=0;i<bgGrp.children.length;i++){
+        const o=bgGrp.children[i];if(!o?.userData?.backendChunkLod)continue;
+        if(_lod0Solid.has(o.userData.chunkKey)){o.visible=false;lod1Culled++;continue;}
+        const dx=o.userData.cx-refX,dz=o.userData.cz-refZ,d2=dx*dx+dz*dz,effFar=farR+(o.visible?18:0);
+        if(d2>effFar*effFar){o.visible=false;frustumCulledCount++;lod1Culled++;continue;}
+        _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||96)+(o.visible?12:0);
+        const vis=_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
-          if(o.castShadow) o.castShadow = false;
-          if(o.receiveShadow) o.receiveShadow = false;
-          const fU = (o.userData._lodFadeU ||= { value: 1 });
-          fU.value = THREE.MathUtils.clamp((effFar - Math.sqrt(d2)) / 36, 0.12, 1.0);
-          if(!_isMob && o.material){
-            const om = (o.userData._origMat ||= o.material);
-            if(fU.value < 0.999){ if(!o.userData._ditherMat) o.userData._ditherMat = applyDitherLodMaterial(om.clone(), fU); if(o.material !== o.userData._ditherMat) o.material = o.userData._ditherMat; }
-            else if(o.material !== om) o.material = om;
-          }
-          visibleCount++; lod1Vis++;
-        } else { frustumCulledCount++; lod1Culled++; }
+          o.castShadow=o.receiveShadow=false;
+          const fU=(o.userData._lodFadeU||={value:1}),cf=_lod0Fade.get(o.userData.chunkKey);
+          fU.value=cf!==undefined?THREE.MathUtils.clamp(1.08-cf,.08,1):THREE.MathUtils.clamp((effFar-Math.sqrt(d2))/36,.12,1);
+          _applyF(o,fU);visibleCount++;lod1Vis++;
+        }else{frustumCulledCount++;lod1Culled++;}
       }
     }
     window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:!_isMob, skylineBackdrop:true };
@@ -11661,8 +11657,8 @@ window.__backendSync = (function(){
         ch.doors.push({ backendId: b.id, cx: wcx, cz: wcz, by: baseY, yaw, ux: cY, uz: -sY, vx: sY, vz: cY, hx: bw * 0.5, hz: bd * 0.5, wt: layout.wt, hinge });
       }
     }
-    const unit = window.__sharedPool ? window.__sharedPool.unitBox : new THREE.BoxGeometry(1, 1, 1);
-    for(const [ck, ch] of chunks.entries()){
+    const unit = window.__sharedPool ? window.__sharedPool.unitBox : new THREE.BoxGeometry(1, 1, 1), _eq = window.__workerPool?.enqueueMainSlice;
+    for(const [ck, ch] of chunks.entries()){ const _r = () => {
       if(ch.geos.length){
         const merged = BufferGeometryUtils.mergeGeometries(ch.geos, false);
         ch.geos.forEach(g => g.dispose());
@@ -11671,14 +11667,14 @@ window.__backendSync = (function(){
           const m = new THREE.Mesh(merged, procMat);
           m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
           const _bs = merged.boundingSphere; m.userData.backendProc = true; m.userData.chunkKey = ck; if(_bs){ m.userData.cx = _bs.center.x; m.userData.cy = _bs.center.y; m.userData.cz = _bs.center.z; m.userData.radius = _bs.radius; }
-          backendGroup.add(m); dc++;
+          backendGroup.add(m); procDrawCalls++;
         }
       }
       if(ch.doors.length){
-        const dIM = new THREE.InstancedMesh(unit, doorMat, ch.doors.length);
+        const dIM = new THREE.InstancedMesh(unit, doorMat, ch.doors.length), _dr = [];
         dIM.name = 'door_leaf_chunk_' + ck; dIM.frustumCulled = true; dIM.receiveShadow = true;
         ch.doors.forEach((dr, idx) => {
-          doorRecs.push({ ...dr, im: dIM, idx, t: 0, op: 0, targetOpen: false });
+          _dr.push({ ...dr, im: dIM, idx, t: 0, op: 0, targetOpen: false });
           const { hinge: h, ux, uz, vx, vz, cx, cz, by } = dr;
           const ox = h.x + h.dw * 0.5, oz = h.z;
           _dp.set(cx + ox * ux + oz * vx, by + h.dh * 0.5, cz + ox * uz + oz * vz);
@@ -11686,12 +11682,11 @@ window.__backendSync = (function(){
           _dm.compose(_dp, _dq, _ds); dIM.setMatrixAt(idx, _dm);
         });
         dIM.instanceMatrix.needsUpdate = true; dIM.computeBoundingSphere();
-        backendGroup.add(dIM); dc++;
+        backendGroup.add(dIM); procDrawCalls++;
+        window.__doorCtrl?.registerDoors?.(_dr);
       }
-    }
-    window.__doorCtrl?.registerDoors?.(doorRecs);
+    }; _eq ? _eq(_r, 1) : _r(); }
     renderedProcBuildings = count;
-    procDrawCalls = dc;
   }
 
   function addPlaceholder(b){
@@ -11811,6 +11806,26 @@ window.__backendSync = (function(){
   }
 
   const _instM0 = new THREE.Matrix4(), _instM1 = new THREE.Matrix4(), _instV0 = new THREE.Vector3(), _instV1 = new THREE.Vector3(), _instQ0 = new THREE.Quaternion(), _instE0 = new THREE.Euler(), _bakeCol = new THREE.Color();
+  const _noImp=/[?&]noimpostor=1/.test(location.search),_impTex=new Map(),_ckNeed=new Map(),_ckDone=new Map(),_pendFar=new Map(),_ct=c=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;};
+  let _impBk=0,_impHt=0,_impGeo,_impDef,_impMat,_coreRes;
+  window.__corePreloadGatePromise=new Promise(r=>{_coreRes=r;});
+  const _getImpGeo=()=>{if(!_impGeo){const a=new THREE.PlaneGeometry(1,1),b=a.clone().rotateY(Math.PI/2);_impGeo=BufferGeometryUtils.mergeGeometries([a,b],false);a.dispose();b.dispose();}return _impGeo;};
+  const _getImpDef=()=>{if(!_impDef){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.fillStyle='#c4ceda';g.fillRect(2,4,60,60);g.fillStyle='#5c6978';g.fillRect(1,1,62,5);g.fillStyle='#3c5068';for(let y=10;y<58;y+=8)for(let x=6;x<58;x+=10)g.fillRect(x,y,5,5);_impDef=_ct(c);}return _impDef;};
+  const _setImp=(i,t)=>{_impTex.set(i,t);if(_impMat&&!_impMat._bk){_impMat.map=t;_impMat.needsUpdate=true;_impMat._bk=1;}};
+  const _bakeImp=(i,sc)=>{if(_noImp||_impTex.has(i)||!sc)return;_impTex.set(i,_getImpDef());const r=async()=>{try{
+    const k='/__imp1/'+i+'.png',ca=typeof caches!=='undefined'?await caches.open('fds_imp_v1'):null,h=ca&&await ca.match(k);
+    if(h){_impHt++;return _setImp(i,_ct(await createImageBitmap(await h.blob())));}
+    const bx=new THREE.Box3().setFromObject(sc),sz=bx.getSize(_instV0);if(sz.x<.01||sz.y<.01)return;
+    const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d'),mb=new THREE.Box3();
+    sc.traverse(o=>{if(!o.isMesh||!o.geometry)return;const m=Array.isArray(o.material)?o.material[0]:o.material;mb.setFromObject(o);
+      const x=(mb.min.x-bx.min.x)/sz.x*60+2,y=62-(mb.max.y-bx.min.y)/sz.y*60,w=Math.max(2,(mb.max.x-mb.min.x)/sz.x*60),ht=Math.max(2,(mb.max.y-mb.min.y)/sz.y*60);
+      if(m?.map?.image)try{return g.drawImage(m.map.image,x,y,w,ht);}catch(_){}
+      g.fillStyle=m?.color?'#'+m.color.getHexString():'#b8c2ce';g.fillRect(x,y,w,ht);});
+    _impBk++;_setImp(i,_ct(cv));ca&&cv.toBlob(b=>b&&ca.put(k,new Response(b)).catch(()=>{}));
+  }catch(_){}};window.__workerPool?.enqueueMainSlice?.(r,2)||r();};
+  const _markCkDone=(c,t)=>(_ckDone.get(c)||_ckDone.set(c,new Set()).get(c)).add(t);
+  window.__isChunkReady=c=>{const n=_ckNeed.get(c);return !n?.size||(_ckDone.get(c)?.size||0)>=n.size;};
+  window.__impostorStats=()=>({on:!_noImp,baked:_impBk,hits:_impHt,pend:_pendFar.size,chunks:_ckNeed.size});
   const _flatGlbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
   function _ensureNonIndexedPosNormCol(geo, mat){
     const posA = geo.attributes.position;
@@ -12018,6 +12033,7 @@ window.__backendSync = (function(){
         inst.computeBoundingSphere();
         backendGroup.add(inst);
       }
+      const _mi=()=>{
       if(_intGeos.length){
         const _im = BufferGeometryUtils.mergeGeometries(_intGeos, false);
         _intGeos.forEach(g => g.dispose());
@@ -12037,7 +12053,9 @@ window.__backendSync = (function(){
         });
         _dIM.instanceMatrix.needsUpdate = true; _dIM.computeBoundingSphere(); backendGroup.add(_dIM);
         window.__doorCtrl?.registerDoors?.(_recs);
-      }
+      }};
+      (_intGeos.length||_intDoors.length)&&(window.__workerPool?.enqueueMainSlice?.(_mi,2)||_mi());
+      asset?.template_id!=null&&_markCkDone(ck,asset.template_id);
     }
     if(_gDirty && window.__invalidateColliderGrid) window.__invalidateColliderGrid();
     for(let i = 0; i < matchedBuildings.length; i++){
@@ -12129,17 +12147,14 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
         // 生成程序化 modular(1051) + enterable(1011) 合并网格 + 128m 分块 LOD1 远景低模代理(每块 1 DrawCall)
         buildProceduralHouses(list);
         {
-          const CHUNK_M = 128, lodMap = new Map();
-          for(const arr of byTid.values()){
-            for(let i = 0; i < arr.length; i++){
-              const b = arr[i], ax = (b.anchor_x_mm || 0) / 1000, az = (b.anchor_z_mm || 0) / 1000;
-              const ck = Math.floor(ax / CHUNK_M) + ',' + Math.floor(az / CHUNK_M);
-              if(!lodMap.has(ck)) lodMap.set(ck, []);
-              lodMap.get(ck).push(b);
-            }
+          _ckNeed.clear();_ckDone.clear();
+          const CHUNK_M=128,lodMap=new Map();
+          for(const arr of byTid.values())for(let i=0;i<arr.length;i++){
+            const b=arr[i],ck=Math.floor((b.anchor_x_mm||0)/1e3/CHUNK_M)+','+Math.floor((b.anchor_z_mm||0)/1e3/CHUNK_M);
+            (lodMap.get(ck)||lodMap.set(ck,[]).get(ck)).push(b);(_ckNeed.get(ck)||_ckNeed.set(ck,new Set()).get(ck)).add(b.template_id);
           }
-          const lodGeo = window.__sharedPool ? window.__sharedPool.unitBox : new THREE.BoxGeometry(1, 1, 1);
-          const lodMat = new THREE.MeshLambertMaterial({ color: 0x9aa9bc });
+          const lodGeo=_noImp?(window.__sharedPool?window.__sharedPool.unitBox:new THREE.BoxGeometry(1,1,1)):_getImpGeo();
+          const lodMat=_impMat=_noImp?new THREE.MeshLambertMaterial({color:0x9aa9bc}):new THREE.MeshLambertMaterial({map:_getImpDef(),alphaTest:.35,side:THREE.DoubleSide});
           const _lc = new THREE.Color();
           for(const [ck, arr] of lodMap.entries()){
             const im = new THREE.InstancedMesh(lodGeo, lodMat, arr.length);
@@ -12200,40 +12215,22 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             };
             const assets = mr.data.assets.slice().sort((a, b) => _minDist2(a.template_id) - _minDist2(b.template_id));
             manifestTemplatesTotal = assets.length;
-            const nearAssets = assets.filter(a => _minDist2(a.template_id) <= 240 * 240);
-            const farAssets = assets.filter(a => _minDist2(a.template_id) > 240 * 240);
-            const _loadAssetList = async (list, conc, idleYield) => {
-              let idx = 0;
-              const runWorker = async () => {
-                while(idx < list.length){
-                  const a = list[idx++];
-                  const matched = byTid.get(a.template_id);
-                  if(!matched || !matched.length) continue;
-                  try {
-                    if(idleYield && window.__mainThreadGuard) await window.__mainThreadGuard.waitForIdle(260);
-                    const cacheKey = 'blob:' + (a.sha256 || a.url);
-                    let gltf = _glbCache.get(cacheKey);
-                    if(gltf){
-                      blobCacheHitCount++;
-                    } else {
-                      const t0 = performance.now();
-                      const buf = await fetchBlobWithAuth(apiBase, a.url, tok);
-                      gltf = await loader.parseAsync(buf, '');
-                      _glbCache.set(cacheKey, gltf, buf.byteLength, a.sha256 || fnv1a32(buf), performance.now() - t0);
-                    }
-                    placeGlbForBuildings(gltf.scene, a, matched);
-                    blobSuccessCount++;
-                  } catch(_err){
-                    blobFailCount++;
-                  }
-                }
-              };
-              await Promise.all(Array.from({ length: Math.min(conc, list.length) }, runWorker));
-            };
-            await _loadAssetList(nearAssets.length ? nearAssets : assets.slice(0, 6), _isMob ? 2 : 4, _isMob);
-            if(farAssets.length){
-              setTimeout(() => { _loadAssetList(farAssets, _isMob ? 1 : 2, true); }, 600);
-            }
+            _pendFar.clear();
+            const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=assets.filter(a=>_minDist2(a.template_id)<=cR2),mA=assets.filter(a=>{const d=_minDist2(a.template_id);return d>cR2&&d<=fR2;}),fA=assets.filter(a=>_minDist2(a.template_id)>fR2);
+            const _loadL=async(l,c,iy)=>{let i=0;const w=async()=>{while(i<l.length){const a=l[i++],m=byTid.get(a.template_id);if(!m?.length)continue;
+              try{if(iy&&window.__mainThreadGuard)await window.__mainThreadGuard.waitForIdle(260);
+                const k='blob:'+(a.sha256||a.url);let g=_glbCache.get(k);
+                if(g)blobCacheHitCount++;else{const t0=performance.now(),buf=await fetchBlobWithAuth(apiBase,a.url,tok);g=await loader.parseAsync(buf,'');_glbCache.set(k,g,buf.byteLength,a.sha256||fnv1a32(buf),performance.now()-t0);}
+                _bakeImp(a.template_id,g.scene);placeGlbForBuildings(g.scene,a,m);blobSuccessCount++;
+              }catch(_){blobFailCount++;}}};await Promise.all(Array.from({length:Math.min(c,l.length)},w));};
+            await _loadL(nA.length?nA:assets.slice(0,6),_isMob?2:4,_isMob);
+            if(_coreRes){_coreRes(1);_coreRes=null;}
+            if(mA.length)_loadL(mA,_isMob?1:2,1);
+            if(_noImp){if(fA.length)setTimeout(()=>_loadL(fA,_isMob?1:2,1),600);}
+            else{for(const a of fA)_pendFar.set(a.template_id,a);
+              window.__streamBuildingsNear=(px,pz,r=200)=>{if(!_pendFar.size)return;const r2=r*r,h=[];
+                for(const [t,a] of _pendFar)if(byTid.get(t)?.some(b=>((b.anchor_x_mm||0)/1e3-px)**2+((b.anchor_z_mm||0)/1e3-pz)**2<=r2)){h.push(a);_pendFar.delete(t);}
+                if(h.length)_loadL(h,_isMob?1:2,1);};}
           }
         }
         hideLocalFallbackVisuals();
