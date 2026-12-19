@@ -340,6 +340,8 @@ export async function mountSkyZone(ctx = {}) {
         if (Math.abs(effInput?.lift || 0) < 0.05 && stage.s.takeoff <= 0) stage.s.v.y *= Math.exp(-stepDt * 3.0);
         stage.s.speed = Math.hypot(stage.s.v.x, stage.s.v.y, stage.s.v.z);
       }
+      const _spEl = root.querySelector('#speed');
+      if (_spEl && !bayActive) { const _kmh = Math.round((stage.s.speed || 0) * 3.6); _spEl.textContent = String(_kmh < 2 ? 0 : _kmh); }
       // Round 23: 已全面拆除飞行空域空气墙，衔接无限分块地图自由飞行
       // 低空建筑与屋顶防穿模（复用主场景统一碰撞体积）
       if (typeof ctx.resolveFlightCollision === 'function' && !bayActive) {
