@@ -2342,10 +2342,10 @@ export function verifyAndRegisterJsdProxy(THREE,root,ms={},grid=null,opts={}){
   if(grid&&opts.isStatic&&opts.pos){const p=opts.pos,y=opts.yaw||0,c=Math.cos(y),s=Math.sin(y),hx=px.hx||px.w*.5||1,hz=px.hz||px.l*.5||1;grid.registerStatic({cx:p.x||0,cz:p.z||0,ux:c,uz:-s,vx:s,vz:c,hx,hz,minY:p.y||0,maxY:(p.y||0)+(px.h||4),isJsdProxy:true,code},(p.x||0)-hx-hz,(p.z||0)-hx-hz,(p.x||0)+hx+hz,(p.z||0)+hx+hz,LAYER_JSD_PROXY);}
   return{ok:true,chk,proxy:px};
 }
-export function applyDitherLodMaterial(mat,fadeU={value:1}){
-  if(!mat||mat.userData?._ditherApplied)return mat;mat.userData._ditherApplied=true;mat.userData._lodFade=fadeU;const pc=mat.onBeforeCompile,pk=mat.customProgramCacheKey?.bind(mat);
-  mat.customProgramCacheKey=()=>(pk?pk()+'|':'')+'lod_dither_v1';
-  mat.onBeforeCompile=(sh,r)=>{if(pc)pc(sh,r);sh.uniforms.uLodFade=fadeU;sh.fragmentShader='uniform float uLodFade;\n'+sh.fragmentShader.replace('#include <dithering_fragment>',`if(uLodFade<.999){vec2 dxy=floor(mod(gl_FragCoord.xy,4.));if(uLodFade<=(mod(dxy.x*3.+dxy.y*5.,16.)+.5)/16.)discard;}\n#include <dithering_fragment>`);};
+export function applyDitherLodMaterial(mat,fadeU={value:1},inv=false){
+  if(!mat||mat.userData?._ditherApplied)return mat;mat.userData._ditherApplied=true;mat.userData._lodFade=fadeU;const pc=mat.onBeforeCompile,pk=mat.customProgramCacheKey?.bind(mat),op=inv?'>':'<=';
+  mat.customProgramCacheKey=()=>(pk?pk()+'|':'')+(inv?'lod_dither_inv_v1':'lod_dither_v1');
+  mat.onBeforeCompile=(sh,r)=>{if(pc)pc(sh,r);sh.uniforms.uLodFade=fadeU;sh.fragmentShader='uniform float uLodFade;\n'+sh.fragmentShader.replace('#include <dithering_fragment>',`if(uLodFade<.999){vec2 dxy=floor(mod(gl_FragCoord.xy,4.));if(uLodFade${op}(mod(dxy.x*3.+dxy.y*5.,16.)+.5)/16.)discard;}\n#include <dithering_fragment>`);};
   mat.needsUpdate=true;
   return mat;
 }
