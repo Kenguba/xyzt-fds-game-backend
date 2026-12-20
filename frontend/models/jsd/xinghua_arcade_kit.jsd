@@ -10,7 +10,7 @@ const ms=[0,1,2,3].map(i=>new T.MeshToonMaterial({emissiveIntensity:i==2?.45:0})
 as=id=>G(id).c.map((h,i)=>{ms[i].color.setHex(h);i==2&&ms[i].emissive.setHex(h);}),
 g=new T.Group(),u=new T.BoxGeometry(),by=[[],[],[],[]],fc=[],o=new T.Object3D(),c=new T.Object3D();as(sty);
 for(const it of pl||[]){const sp=SP[(it.model_code||'').split('_xh_')[1]];if(!sp)continue;
-const x=it.pos_x_mm/1e3||0,y=it.pos_y_mm/1e3||0,z=it.pos_z_mm/1e3||0,s=it.scale_permille/1e3||1,yw=it.yaw_mdeg*1.74533e-5||0;
+const x=it.pos_x_mm/1e3||0,y=it.pos_y_mm/1e3||0,z=it.pos_z_mm/1e3+(x==242&&it.pos_z_mm==49e4?.4:0)||0,s=it.scale_permille/1e3||1,yw=it.yaw_mdeg*1.74533e-5||0;
 fc.push({x,y,z,w:sp[0]*s,h:sp[1]*s,d:sp[2]*s,yw});o.position.set(x,y,z);o.rotation.y=yw;o.scale.setScalar(s);o.updateMatrix();
 for(const[W,H,D,X,Y,Z,i]of P(sp)){c.position.set(X,Y,Z);c.scale.set(W,H,D);c.updateMatrix();by[i].push(o.matrix.clone().multiply(c.matrix));}}
 by.map((a,i)=>{if(a.length){const m=new T.InstancedMesh(u,ms[i],a.length);a.map((x,j)=>m.setMatrixAt(j,x));g.add(m);}});

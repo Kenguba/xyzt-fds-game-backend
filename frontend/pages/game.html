@@ -2795,7 +2795,7 @@ const NPC_PLAN = [
   ['char_doctor',  4.35, -72,  20, 1.2 ],
 ];
 const NPC_STAND = [
-  ['char_office', -18, -6.2, 'Talk'], ['char_nurse', -17.1, -6.2, 'Wave'],
+  ['char_office', -18, -7.0, 'Talk'], ['char_nurse', -17.1, -7.0, 'Wave'],
   ['char_woman', 26, 6.3, 'Idle'], ['char_doctor', 43, -52, 'Idle'],
 ];
 // 打击命中：前方 2.4m、±65° 扇形内最近行人受击倒地，躺 3 秒站起来继续走
@@ -3918,13 +3918,13 @@ function resolveCollision(pos, radius, height, opts){
       const o = cands[i]; if(!o || o === driving) continue;
       _worldGrid.addNarrowTest();
       if(o.len !== undefined && o.heading !== undefined){
-        if(pos.y>=(o.pos.y||0)+(o.len>5.4?2:1.25))continue;
+        if(pos.y>=(o.pos.y||0)+(o.len>5.4?2:1.65))continue;
         const dx0 = pos.x - o.pos.x, dz0 = pos.z - o.pos.z, maxR = (o.len * .5) + (o.radius || 1.6) + radius;
         if(dx0*dx0 + dz0*dz0 > maxR*maxR) continue;
         const vc = vehCapsule(o), dx = vc.bx - vc.ax, dz = vc.bz - vc.az, L2 = dx*dx + dz*dz || 1;
         const t = Math.max(0, Math.min(1, ((pos.x - vc.ax)*dx + (pos.z - vc.az)*dz) / L2));
         const cx = vc.ax + dx*t, cz = vc.az + dz*t;
-        let ox = pos.x - cx, oz = pos.z - cz; const minD = vc.r + radius, d2 = ox*ox + oz*oz;
+        let ox = pos.x - cx, oz = pos.z - cz; const minD=vc.r+radius+(o.state=='parked'?.18:0), d2 = ox*ox + oz*oz;
         if(d2 < minD*minD){
           const od = Math.sqrt(d2); if(od < 1e-4){ ox = Math.cos(o.heading||0); oz = -Math.sin(o.heading||0); } else { ox /= od; oz /= od; }
           pos.x = cx + ox * minD; pos.z = cz + oz * minD;
@@ -4393,9 +4393,9 @@ function updateFollowCamera(dt){
   _camFocusZ = targetFZ;
   _camFocus.set(_camFocusX, _camFocusY, _camFocusZ);
   OCC_FOCUS.value.copy(_camFocus);
-  const cp = Math.cos(camPitch);
-  _camDir.set(Math.sin(camYaw) * cp, Math.sin(camPitch), Math.cos(camYaw) * cp);
-  let dist = camDist;
+  const rm=window.__portalSystem?.inRm?.(),ep=rm?THREE.MathUtils.clamp(camPitch,-.15,.38):camPitch,cp=Math.cos(ep);
+  _camDir.set(Math.sin(camYaw)*cp,Math.sin(ep),Math.cos(camYaw)*cp);
+  let dist=rm?Math.min(camDist,3.2):camDist,hw=0;
   const nearC = _nearColliders(_camFocus, dist + 3);
   const ox = _camFocus.x, oy = _camFocus.y, oz = _camFocus.z;
   const dx = _camDir.x, dy = _camDir.y, dz = _camDir.z;
@@ -4421,14 +4421,16 @@ function updateFollowCamera(dt){
       if(Math.abs(dz) < 1e-6){ if(oz <= c.minZ || oz >= c.maxZ) continue; }
       else { let t1 = (c.minZ - oz) / dz, t2 = (c.maxZ - oz) / dz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
     }
-    if(tmin > 0.08 && tmin - 0.35 < dist) dist = Math.max(1.35, tmin - 0.35);
+    if(tmin>0.08&&tmin-0.35<dist){dist=Math.max(rm?1.8:1.35,tmin-0.35);hw=1;}
   }
-  dist = Math.max(dist, 1.35);
-  if(snapCamera || dist < _camCurDist){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
-  else _camCurDist = dist; // 视角锁定:出墙立刻恢复原距离
-  camTargetPos.copy(_camFocus).addScaledVector(_camDir, _camCurDist);
-  const camGnd = groundHeightAt(camTargetPos.x, camTargetPos.z, _camFocus.y + 1) + 0.45;
-  camTargetPos.y = Math.max(camTargetPos.y, Math.max(0.7, camGnd));
+  dist=Math.max(dist,rm?1.8:1.35);
+  if(snapCamera||hw){_camCurDist=dist;snapCamera=false;_prevCamRel=null;}
+  else _camCurDist=rm?_camCurDist+(dist-_camCurDist)*(1-Math.exp(-dt*10)):dist;
+  camTargetPos.copy(_camFocus).addScaledVector(_camDir,_camCurDist);
+  if(rm&&hw){const tx=-_camDir.z,tz=_camDir.x,s=((camTargetPos.x-rm.x)*tx+(camTargetPos.z-rm.z)*tz>=0?-.45:.45);camTargetPos.x+=tx*s;camTargetPos.z+=tz*s;}
+  const camGnd=groundHeightAt(camTargetPos.x,camTargetPos.z,_camFocus.y+1)+0.45;
+  camTargetPos.y=Math.max(camTargetPos.y,Math.max(0.7,camGnd));
+  if(rm)camTargetPos.y=Math.min(camTargetPos.y,(rm.y||0)+(rm.floors||1)*3.4-.35);
   camera.position.copy(camTargetPos);
   if(shakeT>0){ const a=shakeT/0.18*0.055; // 命中震屏
     camera.position.x+=(Math.random()*2-1)*a; camera.position.y+=(Math.random()*2-1)*a; }
@@ -5590,7 +5592,7 @@ function _buildCachedJsdVehicle(mod, opts = {}){
 async function _ensureSpawnCar(){
   // 出生点并排停两辆 SHUTO：白色 Kai GT 在主角正前方，橙色 Akari R 停其南侧，不参与自动交通
   const specs = [
-    { model:'veh_shuto_kai_gt', key:'spawn_shuto_kai_gt', x:-17.2, z:4.2, len:4.59, marker:'__spawnCar' },
+    { model:'veh_shuto_kai_gt', key:'spawn_shuto_kai_gt', x:-14.5, z:2.6, len:4.59, marker:'__spawnCar' },
     { model:'veh_shuto_akari_r', key:'spawn_shuto_akari_r', x:-17.2, z:-4.2, len:4.70, marker:'__spawnOrangeCar' }
   ];
   for(const spec of specs){
@@ -5711,7 +5713,7 @@ async function loadTraffic(){
     if(v.state==='auto' && Math.hypot(v.pos.x+17.2, v.pos.z-1.8) < 14){ scene.remove(v.holder); traffic.splice(i,1); } } // 出生点清场防三车挤压穿模
   const _spawnCar = traffic.find(v=>v.model==='veh_shuto_kai_gt');
   if(_spawnCar){ _spawnCar.state='parked'; _spawnCar.speed=0; _spawnCar.cruise=0; _spawnCar.heading=Math.PI/2;
-    _spawnCar.pos.set(-17.2,0,3.4); _spawnCar.holder.position.copy(_spawnCar.pos);
+    _spawnCar.pos.set(-14.5,0,2.6); _spawnCar.holder.position.copy(_spawnCar.pos);
     _spawnCar.holder.rotation.y=_spawnCar.heading; _spawnCar.holder.visible=true;
     window.__spawnCar={model:_spawnCar.model,x:_spawnCar.pos.x,z:_spawnCar.pos.z}; }
   const _spawnOrangeCar = traffic.find(v=>v.model==='veh_shuto_akari_r');
@@ -5812,7 +5814,7 @@ function exitVehicle(){
   const exitSpd = v.speed || 0;
   if(Math.abs(exitSpd) > 3){ v.state = 'coasting'; } // 高速跳车:车惯性滑行减速停下
   else { v.state = 'parked'; v.speed = 0; _saveTrafficState(v); }
-  const sd = v.kind==='car' ? 1.9 : 1.0, fl = (v.len||4.4)*0.5+0.9, ch = Math.cos(v.heading), sh = Math.sin(v.heading);
+  const sd = v.kind==='car' ? 2.2 : 1.0, fl = (v.len||4.4)*0.5+0.9, ch = Math.cos(v.heading), sh = Math.sin(v.heading);
   const dirs = [[-ch*sd,sh*sd],[ch*sd,-sh*sd],[-sh*fl,-ch*fl],[sh*fl,ch*fl]];
   let ex = v.pos.x + dirs[0][0], ez = v.pos.z + dirs[0][1], bestPen = 1e9;
   for(const [ox,oz] of dirs){
@@ -7889,12 +7891,13 @@ function renderLoop(){
   if(!_highAir){ updatePhysics(dt); if(window.__updateGpt63) window.__updateGpt63(dt, false); }
   if(_g) _g.endPhase('physics', _t);
   // 阴影贴图节流：纹素位移或每 3 帧或传送瞬切触发刷新
-  const _texel=(_sr*2)/_sm,_st=_isMob?_texel*4:_texel;
+  const _texel=(_sr*2)/_sm,_st=_isMob?Math.max(_texel*18,1.5):_texel*6;
   const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
   const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
   const _shSt = (window.__shadowStats ||= { totalFrames:0, updates:0, lastX:1e9, lastZ:1e9, lastF:-9 });
   _shSt.totalFrames++;
-  if(window.__forceShadowRefresh || Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st || (_frameIdx - _shSt.lastF) >= 15){
+  const _df = _frameIdx - _shSt.lastF;
+  if(window.__forceShadowRefresh || (_df >= (_isMob ? 6 : 4) && (Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st)) || _df >= 24){
     sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
     _shSt.lastX = _sx; _shSt.lastZ = _sz; _shSt.lastF = _frameIdx; _shSt.updates++;
@@ -7937,7 +7940,7 @@ function renderLoop(){
   if(window.__movingEntities) window.__movingEntities.syncAll(dt, _frameIdx);
   if(_g) _g.endPhase('r40Systems', _t);
   _t = _g ? _g.beginPhase('workerAssemble') : 0;
-  const _bgCap = window.__cpuBudget ? window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) : 2.0;
+  const _bgCap = Math.min(window.__cpuBudget ? window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) : 2.0, _isMob ? 1.5 : 2.0);
   if(window.__workerPool && window.__workerPool.drainAssemble && _bgCap > 0.25) window.__workerPool.drainAssemble(_bgCap);
   if(_g) _g.endPhase('workerAssemble', _t);
   if(window.__cpuBudget) window.__cpuBudget.recordFrame(performance.now() - _fStart);
@@ -11354,9 +11357,9 @@ window.__cullingSystem = (function(){
     let glbVis = 0, glbCulled = 0, lod1Vis = 0, lod1Culled = 0;
     const isCruise = !!(window.__skyFlight && window.__skyFlight.isActive());
     const spd = Math.min(80, Math.abs(heroState.speed || 0)), alt = Math.max(0, heroState.pos.y || 0);
-    const scaleMul = 1 + spd * 0.015 + Math.min(1.6, alt * 0.018);
-    const nearR = Math.round((isCruise ? 220 : (_isMob ? (driving ? 115 : 88) : 110)) * scaleMul);
-    const farR = Math.round(260 * scaleMul + spd * 2.0), landR = Math.round(210 * scaleMul);
+    const scaleMul = 1 + Math.min(1.6, alt * 0.018);
+    const nearR = Math.round((isCruise ? 220 : (_isMob ? 88 : 110)) * scaleMul);
+    const farR = Math.round(260 * scaleMul), landR = Math.round(210 * scaleMul);
     const turnFast = Math.abs(_cy - _prevCamYaw) > 0.61; // |Δyaw|>35° 优先刷新方向队列
     if(turnFast && window.__streamCoreModels) window.__streamCoreModels(true);
     if(window.__skylineProxy && window.__skylineProxy.im){
@@ -11370,35 +11373,35 @@ window.__cullingSystem = (function(){
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
       if((frameIdx%12===0||turnFast)&&window.__streamBuildingsNear)window.__streamBuildingsNear(leadX,leadZ,Math.max(200,nearR+spd*2.2));
-      const _lod0Solid=new Set(),_lod0Fade=new Map(),_applyF=(o,fU,inv)=>{if(!o.material)return;const om=(o.userData._origMat||=o.material),k=inv?'_ditherMatInv':'_ditherMat';if(fU.value<.999){if(!o.userData[k])o.userData[k]=applyDitherLodMaterial(om.clone(),fU,inv);if(o.material!==o.userData[k])o.material=o.userData[k];}else if(o.material!==om)o.material=om;};
+      const _lod0Solid=new Set(),keepR2=nearR*nearR;
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
-        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),baseLim=o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR,effLim=baseLim+(o.visible?18:0);
+        const d2=(o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,baseLim=o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR,effLim=baseLim+(o.visible?18:0);
         if(d2>effLim*effLim){o.visible=false;frustumCulledCount++;glbCulled++;continue;}
+        if(o.userData.backendChunkInst&&window.__isChunkReady&&!window.__isChunkReady(o.userData.chunkKey)){o.visible=false;glbCulled++;continue;}
         _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||72)+(o.visible?12:0);
-        const vis=d2<4225||_frustum.intersectsSphere(_sph);o.visible=vis;
+        const vis=d2<keepR2||_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
-          const fU=(o.userData._lodFadeU||={value:1});fU.value=THREE.MathUtils.clamp((baseLim+18-Math.sqrt(d2))/24,.08,1);_applyF(o,fU);
-          if(o.userData.backendChunkInst&&(!window.__isChunkReady||window.__isChunkReady(o.userData.chunkKey)))fU.value>=.999?_lod0Solid.add(o.userData.chunkKey):_lod0Fade.set(o.userData.chunkKey,fU.value);
+          if(o.userData._origMat&&o.material!==o.userData._origMat)o.material=o.userData._origMat;
+          if(o.userData.backendChunkInst)_lod0Solid.add(o.userData.chunkKey);
           visibleCount++;glbVis++;
         }else{frustumCulledCount++;glbCulled++;}
       }
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkLod)continue;
         if(_lod0Solid.has(o.userData.chunkKey)){o.visible=false;lod1Culled++;continue;}
-        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),effFar=farR+(o.visible?18:0);
+        const d2=(o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,effFar=farR+(o.visible?18:0);
         if(d2>effFar*effFar){o.visible=false;frustumCulledCount++;lod1Culled++;continue;}
         _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||96)+(o.visible?12:0);
-        const vis=_frustum.intersectsSphere(_sph);o.visible=vis;
+        const vis=d2<keepR2||_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
           o.castShadow=o.receiveShadow=false;
-          const fU=(o.userData._lodFadeU||={value:1}),cf=_lod0Fade.get(o.userData.chunkKey);
-          const iv=cf!==undefined;fU.value=iv?cf:1;
-          _applyF(o,fU,iv);visibleCount++;lod1Vis++;
+          if(o.userData._origMat&&o.material!==o.userData._origMat)o.material=o.userData._origMat;
+          visibleCount++;lod1Vis++;
         }else{frustumCulledCount++;lod1Culled++;}
       }
     }
-    window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:!_isMob, skylineBackdrop:true };
+    window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:false, skylineBackdrop:true };
     window.__backendGlbCullStats = { visible: glbVis, culled: glbCulled, lod1Visible: lod1Vis, lod1Culled: lod1Culled };
     if(typeof traffic !== 'undefined'){
       for(let i = 0; i < traffic.length; i++){
@@ -11431,7 +11434,7 @@ window.__portalSystem = (function(){
   const STREAM_IN_M = 28, STREAM_OUT_M = 38;
   const rooms = [];
   const prunedNonEnterable = [];
-  let activeRooms = 0, culledRooms = 0, playerInsideRoomId = null;
+  let activeRooms = 0, culledRooms = 0, playerInsideRoomId = null, inRm = null;
 
   function _initFromWorld(){
     if(rooms.length > 0) return;
@@ -11476,13 +11479,13 @@ window.__portalSystem = (function(){
   function update(cam, heroPos){
     _initFromWorld();
     if(!heroPos) return;
-    activeRooms = 0; culledRooms = 0; playerInsideRoomId = null;
+    activeRooms = 0; culledRooms = 0; playerInsideRoomId = inRm = null;
     for(let i = 0; i < rooms.length; i++){
       const rm = rooms[i];
       const dx = rm.x - heroPos.x, dz = rm.z - heroPos.z;
       const dist = Math.hypot(dx, dz);
       const inside = Math.abs(dx) <= rm.w * 0.55 && Math.abs(dz) <= rm.d * 0.55;
-      if(inside) playerInsideRoomId = rm.id;
+      if(inside){ playerInsideRoomId = rm.id; inRm = rm; }
       if(!rm.loaded && dist <= STREAM_IN_M) rm.loaded = true;
       else if(rm.loaded && dist > STREAM_OUT_M) rm.loaded = false;
       rm.visible = rm.loaded && (inside || dist <= STREAM_IN_M);
@@ -11545,7 +11548,7 @@ window.__portalSystem = (function(){
       exteriorVisibleThroughPortals: true
     };
   }
-  return { update, applyBackendBuildings, status, getRooms: () => rooms };
+  return { update, applyBackendBuildings, status, getRooms: () => rooms, inRm: () => inRm };
 })();
 
 window.__backendSync = (function(){
@@ -14873,8 +14876,8 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
 })();
 window.__xinghuaArcade=(()=>{
 let bn,bl,md,iz=0,st='spring_sakura',sv,rc='TWN956359',pn=0;
-const F=scene.fog,G=renderer,J=u=>fetch(u).then(r=>r.json()).then(d=>d.regions||d.placements||d.data||d),
-D=()=>bl&&(scene.remove(bl.group),bl.dispose(),bl=0),
+const C=colliders,F=scene.fog,G=renderer,J=u=>fetch(u).then(r=>r.json()).then(d=>d.placements||d.regions||d.data||d),
+D=()=>{for(let i=C.length;i--;)C[i].xh&&C.splice(i,1);_colGridN=-1;bl&&(scene.remove(bl.group),bl.dispose(),bl=0);},
 R=()=>sv&&(F?.color.copy(sv[0]),G.toneMappingExposure=sv[1],sv=0),
 E=a=>window.__rx=(window.__rx||[]).filter(r=>r.code!==rc).concat(a||[]),
 S=(m,x,y,z,sx,sy,sz,ry)=>{m.visible=!0;m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.y=ry||0;},
@@ -14882,10 +14885,10 @@ status=()=>({code:rc,ready:!!bl,active:!!bn,inZone:!!iz,style:st,placements:pn,d
 sync=async()=>{try{
 const r=(await J('https://api.game.jpedu.asia/api/regions?map_id=0')).find(x=>x.region_code===rc&&!x.deleted_at);
 if(!r){bn=pn=iz=0;D();R();E();return status();}
-const k=s=>r['bounds_'+s+'_mm']/1e3;bn={code:rc,minX:k('min_x'),maxX:k('max_x'),minZ:k('min_z'),maxZ:k('max_z')};E([bn]);
+const k=s=>r[s+'_mm']/1e3;bn={code:rc,minX:k('min_x'),maxX:k('max_x'),minZ:k('min_z'),maxZ:k('max_z')};E([bn]);
 const pl=await J('https://api.game.jpedu.asia/api/scene/placements?region='+rc);pn=pl.length;
 md=md||await import(URL.createObjectURL(new Blob([await(await fetch('/models/jsd/xinghua_arcade_kit.jsd')).text()],{type:'text/javascript'})));
-D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);
+D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);bl.focus.map(({x,z,w,h,d})=>h>6&&C.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,xh:1}));
 }catch{}return status();},
 step=()=>{
 if(!bn||!bl)return;
