@@ -4389,7 +4389,7 @@ function updateFollowCamera(dt){
   const jumpFar = snapCamera || Math.hypot(targetFX - _camFocusX, targetFZ - _camFocusZ) > 4.0 || Math.abs(targetFY - _camFocusY) > 2.5;
   const kY = 1 - Math.exp(-dt * 14);
   _camFocusX = targetFX;
-  _camFocusY = (jumpFar || heroState.onMovingPlatform) ? targetFY : _camFocusY + (targetFY - _camFocusY) * kY;
+  _camFocusY = targetFY; // 视角锁定:高度直跟不浮动
   _camFocusZ = targetFZ;
   _camFocus.set(_camFocusX, _camFocusY, _camFocusZ);
   OCC_FOCUS.value.copy(_camFocus);
@@ -4425,7 +4425,7 @@ function updateFollowCamera(dt){
   }
   dist = Math.max(dist, 1.35);
   if(snapCamera || dist < _camCurDist){ _camCurDist = dist; snapCamera = false; _prevCamRel = null; }
-  else _camCurDist += (dist - _camCurDist) * (1 - Math.exp(-dt * 8));
+  else _camCurDist = dist; // 视角锁定:出墙立刻恢复原距离
   camTargetPos.copy(_camFocus).addScaledVector(_camDir, _camCurDist);
   const camGnd = groundHeightAt(camTargetPos.x, camTargetPos.z, _camFocus.y + 1) + 0.45;
   camTargetPos.y = Math.max(camTargetPos.y, Math.max(0.7, camGnd));
@@ -6123,10 +6123,7 @@ function updateDriving(dt){
               window.__heroKind === 'ranger');
   }
   // 60Hz 丝滑镜头跟随车后（无抖动/半帧卡顿）
-  let diff = (v.heading - Math.PI) - camYaw;
-  while(diff > Math.PI) diff -= Math.PI*2;
-  while(diff < -Math.PI) diff += Math.PI*2;
-  camYaw += diff * Math.min(1, dt * 3.8);
+  // 视角锁定:开车不自动转镜头,角度只由玩家拖动
   window.__driveState = {
     kind:v.kind, vehicleClass:vClass, model:v.model, massKg:vp.massKg,
     speed:+v.speed.toFixed(2), latVel:+v.latVel.toFixed(2),
@@ -6961,8 +6958,8 @@ function initNpcLife(npc, i){
   applyNpcLife(npc);
 }
 function applyNpcLife(npc){
-  const L=npc.life, g=lifeScale(L.age, L.life);
-  npc.holder.scale.setScalar(g);
+  const L=npc.life, g=1; // NPC按模型实际大小,不设比例缩放
+  npc.holder.scale.setScalar(1);
   const stage=lifeStage(L.age,L.life);
   if(npc.speed!==undefined && L.baseSpeed)
     npc.speed = L.baseSpeed * (stage==='幼年'?0.75:stage==='老年'?0.55:stage==='临终'?0.3:1);
