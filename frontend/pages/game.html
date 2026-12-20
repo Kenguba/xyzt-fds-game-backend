@@ -11374,12 +11374,12 @@ window.__cullingSystem = (function(){
       const _lod0Solid=new Set(),_lod0Fade=new Map(),_applyF=(o,fU,inv)=>{if(!o.material)return;const om=(o.userData._origMat||=o.material),k=inv?'_ditherMatInv':'_ditherMat';if(fU.value<.999){if(!o.userData[k])o.userData[k]=applyDitherLodMaterial(om.clone(),fU,inv);if(o.material!==o.userData[k])o.material=o.userData[k];}else if(o.material!==om)o.material=om;};
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
-        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),effLim=(o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR)+(o.visible?18:0);
+        const d2=Math.min((o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,(o.userData.cx-leadX)**2+(o.userData.cz-leadZ)**2),baseLim=o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR,effLim=baseLim+(o.visible?18:0);
         if(d2>effLim*effLim){o.visible=false;frustumCulledCount++;glbCulled++;continue;}
         _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||72)+(o.visible?12:0);
         const vis=d2<4225||_frustum.intersectsSphere(_sph);o.visible=vis;
         if(vis){
-          const fU=(o.userData._lodFadeU||={value:1});fU.value=THREE.MathUtils.clamp((effLim-Math.sqrt(d2))/24,.08,1);_applyF(o,fU);
+          const fU=(o.userData._lodFadeU||={value:1});fU.value=THREE.MathUtils.clamp((baseLim+18-Math.sqrt(d2))/24,.08,1);_applyF(o,fU);
           if(o.userData.backendChunkInst&&(!window.__isChunkReady||window.__isChunkReady(o.userData.chunkKey)))fU.value>=.999?_lod0Solid.add(o.userData.chunkKey):_lod0Fade.set(o.userData.chunkKey,fU.value);
           visibleCount++;glbVis++;
         }else{frustumCulledCount++;glbCulled++;}
@@ -11394,7 +11394,7 @@ window.__cullingSystem = (function(){
         if(vis){
           o.castShadow=o.receiveShadow=false;
           const fU=(o.userData._lodFadeU||={value:1}),cf=_lod0Fade.get(o.userData.chunkKey);
-          const iv=cf!==undefined;fU.value=iv?cf:THREE.MathUtils.clamp((effFar-Math.sqrt(d2))/36,.12,1);
+          const iv=cf!==undefined;fU.value=iv?cf:1;
           _applyF(o,fU,iv);visibleCount++;lod1Vis++;
         }else{frustumCulledCount++;lod1Culled++;}
       }
@@ -11719,7 +11719,7 @@ window.__backendSync = (function(){
         if(o.geometry && o.geometry !== window.__sharedPool?.unitBox) o.geometry.dispose?.();
         const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
         for(const m of ms) if(m && m !== _flatGlbMat) m.dispose?.();
-        if(o.userData?._ditherMat && o.userData._ditherMat !== o.material) o.userData._ditherMat.dispose?.();
+        for(const k of ['_ditherMat','_ditherMatInv'])if(o.userData?.[k]&&o.userData[k]!==o.material)o.userData[k].dispose?.();
               });
       backendGroup.remove(ch);
     }
@@ -11815,7 +11815,7 @@ window.__backendSync = (function(){
   window.__corePreloadGatePromise=new Promise(r=>{_coreRes=r;});
   const _getImpGeo=()=>{if(!_impGeo){const a=new THREE.PlaneGeometry(1,1),b=a.clone().rotateY(Math.PI/2);_impGeo=BufferGeometryUtils.mergeGeometries([a,b],false);a.dispose();b.dispose();}return _impGeo;};
   const _getImpDef=()=>{if(!_impDef){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.fillStyle='#c4ceda';g.fillRect(2,4,60,60);g.fillStyle='#5c6978';g.fillRect(1,1,62,5);g.fillStyle='#3c5068';for(let y=10;y<58;y+=8)for(let x=6;x<58;x+=10)g.fillRect(x,y,5,5);_impDef=_ct(c);}return _impDef;};
-  const _setImp=(i,t)=>{_impTex.set(i,t);if(_impMat&&!_impMat._bk){_impMat.map=t;_impMat.needsUpdate=true;_impMat._bk=1;}};
+  const _setImp=(i,t)=>{_impTex.set(i,t);};
   const _bakeImp=(i,sc)=>{if(_noImp||_impTex.has(i)||!sc)return;_impTex.set(i,_getImpDef());const r=async()=>{try{
     const k='/__imp1/'+i+'.png',ca=typeof caches!=='undefined'?await caches.open('fds_imp_v1'):null,h=ca&&await ca.match(k);
     if(h){_impHt++;return _setImp(i,_ct(await createImageBitmap(await h.blob())));}
@@ -11950,7 +11950,7 @@ window.__backendSync = (function(){
     for(let i = 0; i < matchedBuildings.length; i++){
       const b = matchedBuildings[i];
       const ax = (b.anchor_x_mm || 0) / 1000, az = (b.anchor_z_mm || 0) / 1000;
-      const ck = Math.floor(ax / CHUNK_M) + ',' + Math.floor(az / CHUNK_M);
+      const ck = Math.floor(ax / CHUNK_M) + ',' + Math.floor(az / CHUNK_M) + (b.template_id >= 2000 ? ':L' : '');
       if(!byChunk.has(ck)) byChunk.set(ck, []);
       byChunk.get(ck).push(b);
     }
@@ -12154,7 +12154,7 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
           _ckNeed.clear();_ckDone.clear();
           const CHUNK_M=128,lodMap=new Map();
           for(const arr of byTid.values())for(let i=0;i<arr.length;i++){
-            const b=arr[i],ck=Math.floor((b.anchor_x_mm||0)/1e3/CHUNK_M)+','+Math.floor((b.anchor_z_mm||0)/1e3/CHUNK_M);
+            const b=arr[i],ck=Math.floor((b.anchor_x_mm||0)/1e3/CHUNK_M)+','+Math.floor((b.anchor_z_mm||0)/1e3/CHUNK_M)+(b.template_id>=2000?':L':'');
             (lodMap.get(ck)||lodMap.set(ck,[]).get(ck)).push(b);(_ckNeed.get(ck)||_ckNeed.set(ck,new Set()).get(ck)).add(b.template_id);
           }
           const lodGeo=_noImp?(window.__sharedPool?window.__sharedPool.unitBox:new THREE.BoxGeometry(1,1,1)):_getImpGeo();
@@ -12219,7 +12219,7 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             const assets = mr.data.assets.slice().sort((a, b) => _minDist2(a.template_id) - _minDist2(b.template_id));
             manifestTemplatesTotal = assets.length;
             _pendFar.clear();
-            const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=assets.filter(a=>_minDist2(a.template_id)<=cR2),mA=assets.filter(a=>{const d=_minDist2(a.template_id);return d>cR2&&d<=fR2;}),fA=assets.filter(a=>_minDist2(a.template_id)>fR2);
+            const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=[],mA=[],fA=[],_m=new Set();for(const a of assets){const t=a.template_id,d=_minDist2(t);_m.add(t);(d<=cR2?nA:d<=fR2||t>=2000?mA:fA).push(a);}_ckNeed.forEach(s=>s.forEach(t=>_m.has(t)||s.delete(t)));
             const _loadL=async(l,c,iy)=>{let i=0;const w=async()=>{while(i<l.length){const a=l[i++],m=byTid.get(a.template_id);if(!m?.length)continue;
               try{if(iy&&window.__mainThreadGuard)await window.__mainThreadGuard.waitForIdle(260);
                 const k='blob:'+(a.sha256||a.url);let g=_glbCache.get(k);
