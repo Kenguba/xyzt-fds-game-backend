@@ -5558,7 +5558,7 @@ async function _fetchBackendTraffic(){
     }
     await new Promise(r => setTimeout(r, 500));
   }
-  throw new Error('traffic HTTP 401/no-token');
+  return null;
 }
 const _jsdModCache = new Map(), MAX_JSD_LRU = 24;
 async function _loadJsdCached(url, codeHint){
@@ -5628,6 +5628,7 @@ function _saveTrafficState(v){
 async function loadTraffic(){
   await heroReadyPromise;
   const data = await _fetchBackendTraffic();
+  if(!data) return _ensureSpawnCar();
   trafficLoops = data.loops || {};
   loopCache.clear();
   const urlByCode = {};
@@ -13726,7 +13727,7 @@ window.__skyJsdRegistry = (function(){
 // Module C: Backend Hill (north_emerald_hill: center -80,0,-470, r=75m, peak=+26m, 64 trees + 36 rocks)
 window.__northHill = (function(){
   const CX = -80, CZ = -470, R = 75, PEAK = 26, SEED = 20261218;
-  let source = 'init', group = null, treeCount = 0, rockCount = 0;
+  let source = 'init', group = null, treeCount = 0, rockCount = 0, syncP;
   function hillY(x, z){
     const d = Math.hypot(x - CX, z - CZ);
     if(d >= R) return 0;
@@ -14401,7 +14402,7 @@ window.__pickupInventory = (function(){
 
   async function syncFromBackend(){
     _loadLocal();
-    try {
+    if(_authHdr().Authorization) try {
       const res = await fetch(_apiBase() + '/api/inventory', { headers: _authHdr(), cache: 'no-store' });
       if(res.ok){
         const j = await res.json();
@@ -14739,8 +14740,8 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
         const side = isFly ? (p.off[1] * 1.4) : p.off[1];
         const tx = hPos.x - Math.sin(hYaw) * back + Math.cos(hYaw) * side;
-        const ty = isFly ? hPos.y + 0.55 : (typeof groundHeightAt === 'function' ? groundHeightAt(tx, tz) : hPos.y);
         const tz = hPos.z - Math.cos(hYaw) * back - Math.sin(hYaw) * side;
+        const ty = isFly ? hPos.y + 0.55 : (typeof groundHeightAt === 'function' ? groundHeightAt(tx, tz) : hPos.y);
         const prevX = p.px, prevZ = p.pz;
         const distSq = (tx - p.px) ** 2 + (ty - p.py) ** 2 + (tz - p.pz) ** 2;
         if(distSq > 324){ p.px = tx; p.py = ty; p.pz = tz; }
