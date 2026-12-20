@@ -194,7 +194,7 @@ function makeViewer(el, m, { withActions = false } = {}) {
       if (String(m.model_asset || '').endsWith('.jsd')) {
         const txt = await (await fetch(m.model_asset)).text();
         const mod = await import(URL.createObjectURL(new Blob([txt], { type: 'text/javascript' })));
-        const built = mod.createCharacter ? await mod.createCharacter(THREE) : (mod.createSceneModel ? await mod.createSceneModel(THREE) : await mod.createVehicle(THREE));
+        const built=mod.createCharacter?await mod.createCharacter(THREE):mod.createSceneModel?await mod.createSceneModel(THREE,{code:m.code,style:m.style_variant}):await mod.createVehicle(THREE);v.as=built.applyStyle;v.sv=built.styleVariants;
         holder.add(built.root);
         v.jsdVehicleUpdate = built.update || null;
         v.toggleDoor = built.toggleDoor || null;
@@ -318,8 +318,7 @@ function openModal(m) {
   let curStyle = m.style_variant || 'camp_lush', curSeason = 'summer', closeView = false;
   const renderPickBar = () => {
     pickBar.style.display = 'flex';
-    const regOpts = (window.__regionsCache || [{ region_code: 'GRS076179', display_name: '北郊大草地' }, { region_code: 'HIL255734', display_name: '北郊翠岭' }, { region_code: 'CTY068027', display_name: '横滨城区' }])
-      .map(r => `<option value="${r.region_code}"${r.region_code === 'GRS076179' ? ' selected' : ''}>${r.region_code} ${r.display_name}</option>`).join('');
+    const dR=/_xh_/.test(m.code)?'TWN956359':'GRS076179',regOpts=(window.__regionsCache||[{region_code:dR,display_name:dR}]).map(r=>`<option value="${r.region_code}"${r.region_code===dR?' selected':''}>${r.region_code} ${r.display_name}</option>`).join('');
     pickBar.innerHTML = `<span><b>选用入库</b></span><label>区域 <select id="pkReg">${regOpts}</select></label>` +
       `<label>X(m) <input id="pkX" type="number" value="-80" style="width:72px"></label>` +
       `<label>Z(m) <input id="pkZ" type="number" value="-378" style="width:72px"></label>` +
@@ -343,8 +342,7 @@ function openModal(m) {
       } catch (err) { msg.textContent = '网络错误：' + err.message; }
     };
   };
-  mv.addEventListener('jsd-ready', () => {
-    actBox.innerHTML = '';
+  mv.addEventListener('jsd-ready',()=>{actBox.innerHTML='';modalViewer.sv&&modalViewer.sv.forEach((sv,i)=>{const b=document.createElement('button');b.className='act'+(i?'':' active');b.textContent=sv.name;b.onclick=()=>{curStyle=sv.id;modalViewer.as(sv.id);actBox.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));};actBox.appendChild(b);});
     if (modalViewer.grassCtrl && modalViewer.grassMod) {
       modalViewer.grassMod.model.style_variants.forEach(sv => {
         const b = document.createElement('button'); b.className = 'act' + (sv.id === curStyle ? ' active' : '');

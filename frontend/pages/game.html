@@ -411,10 +411,10 @@ window.__dynRes = (function(){
     { tier:2, name:'dyn_dpr_mid', dprCap:MID_DPR, p2Paused:true, grassLodMul:1.00 },
     { tier:3, name:'dyn_dpr_low', dprCap:LOW_DPR, p2Paused:true, grassLodMul:1.00 }
   ];
-  let dynEnabled = false;
+  let dynEnabled = _isMob;
   try {
-    const _q = new URLSearchParams(location.search).get('dpr');
-    if(_q === 'auto' || _q === '1' || localStorage.getItem('game_dyn_dpr') === '1') dynEnabled = true;
+    const _q = new URLSearchParams(location.search).get('dpr'), _ls = localStorage.getItem('game_dyn_dpr');
+    if(_q==='fixed'||_q==='0'||_ls==='0') dynEnabled=false; else if(_q==='auto'||_q==='1'||_ls==='1') dynEnabled=true;
   } catch(_e) {}
   let idx = 0, activeDpr = FULL_DPR, emaMs = 16.7, highStreak = 0, lowStreak = 0, cooldown = 0, switches = 0, dprSwitches = 0;
   function applyDpr(nextDpr){
@@ -1289,7 +1289,7 @@ window.__workerPool = (function(){
   function drainAssemble(ms=2.5){
     _dispatchNext();
     if(assembleHead>=assembleQueue.length)return 0;
-    const cap=Math.min(2.8,Math.max(2,ms||2.5)),t0=performance.now();let ran=0;
+    const cap=Math.min(2.8,Math.max(0.4,ms||1.2)),t0=performance.now();let ran=0;
     do{try{assembleQueue[assembleHead++]();ran++;}catch(_){}}while(assembleHead<assembleQueue.length&&performance.now()-t0<cap);
     if(assembleHead>=assembleQueue.length){assembleQueue.length=0;assembleHead=0;}
     const el=performance.now()-t0;
@@ -6793,6 +6793,7 @@ function updatePhysics(dt){
   }
   if(window.__demolitionSystem && window.__demolitionSystem.step) window.__demolitionSystem.step(dt);
   if(window.__grassMacroZone && window.__grassMacroZone.step) window.__grassMacroZone.step(dt);
+  window.__xinghuaArcade?.step();
 }
 function dropPhysCrate(){
   const fx = heroState.pos.x + Math.sin(heroState.heading)*2.2;
@@ -7891,12 +7892,12 @@ function renderLoop(){
   if(!_highAir){ updatePhysics(dt); if(window.__updateGpt63) window.__updateGpt63(dt, false); }
   if(_g) _g.endPhase('physics', _t);
   // 阴影贴图节流：纹素位移或每 3 帧或传送瞬切触发刷新
-  const _texel = (_sr * 2) / _sm;
+  const _texel=(_sr*2)/_sm,_st=_isMob?_texel*4:_texel;
   const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
   const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
   const _shSt = (window.__shadowStats ||= { totalFrames:0, updates:0, lastX:1e9, lastZ:1e9, lastF:-9 });
   _shSt.totalFrames++;
-  if(window.__forceShadowRefresh || Math.abs(_sx - _shSt.lastX) >= _texel || Math.abs(_sz - _shSt.lastZ) >= _texel || (_frameIdx - _shSt.lastF) >= 15){
+  if(window.__forceShadowRefresh || Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st || (_frameIdx - _shSt.lastF) >= 15){
     sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
     _shSt.lastX = _sx; _shSt.lastZ = _sz; _shSt.lastF = _frameIdx; _shSt.updates++;
@@ -13851,7 +13852,7 @@ window.__grassMacroZone = (function(){
     if(!waters.length && window.__waterSystem?.surfaces) for(const s of window.__waterSystem.surfaces) waters.push({ minX:s.cx-s.w*0.5, maxX:s.cx+s.w*0.5, minZ:s.cz-s.d*0.5, maxZ:s.cz+s.d*0.5 });
     const buildings = [];
     if(Array.isArray(window.__colliders)) for(const c of window.__colliders) if(c && !c.localFallback && !c.camp && Number.isFinite(c.minX) && (c.maxY===undefined || c.maxY>1.5)) buildings.push({ minX:c.minX, maxX:c.maxX, minZ:c.minZ, maxZ:c.maxZ });
-    return { cityRect: { minX: -480, maxX: 443, minZ: -355, maxZ: 320 }, roads, waters, buildings };
+    return { cityRect: { minX: -480, maxX: 443, minZ: -355, maxZ: 320 }, roads, waters, buildings, rects:window.__rx||[] };
   }
 
   function renderPlacements(list){
@@ -14872,6 +14873,36 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     if(mmPos) mmPos.textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
   }
   draw(); setInterval(()=>{if(window.__progressHidden)draw();},250);
+})();
+window.__xinghuaArcade=(()=>{
+let bn,bl,md,iz=0,st='spring_sakura',sv,rc='TWN956359',pn=0;
+const F=scene.fog,G=renderer,J=u=>fetch(u).then(r=>r.json()).then(d=>d.regions||d.placements||d.data||d),
+D=()=>bl&&(scene.remove(bl.group),bl.dispose(),bl=0),
+R=()=>sv&&(F?.color.copy(sv[0]),G.toneMappingExposure=sv[1],sv=0),
+E=a=>window.__rx=(window.__rx||[]).filter(r=>r.code!==rc).concat(a||[]),
+S=(m,x,y,z,sx,sy,sz,ry)=>{m.visible=!0;m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.y=ry||0;},
+status=()=>({code:rc,ready:!!bl,active:!!bn,inZone:!!iz,style:st,placements:pn,drawCalls:bl?bl.group.children.length-3:0,hullActive:!!(bl&&bl.hulls[1].visible)}),
+sync=async()=>{try{
+const r=(await J('/api/regions')).find(x=>x.region_code===rc&&!x.deleted_at);
+if(!r){bn=pn=iz=0;D();R();E();return status();}
+const k=s=>r['bounds_'+s+'_mm']/1e3;bn={code:rc,minX:k('min_x'),maxX:k('max_x'),minZ:k('min_z'),maxZ:k('max_z')};E([bn]);
+const pl=await J('/api/scene/placements?region='+rc);pn=pl.length;
+md=md||await import(URL.createObjectURL(new Blob([await(await fetch('/models/jsd/xinghua_arcade_kit.jsd')).text()],{type:'text/javascript'})));
+D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);
+}catch{}return status();},
+step=()=>{
+if(!bn||!bl)return;
+const p=heroState.pos,h=bl.hulls,ins=p.x>=bn.minX&&p.x<=bn.maxX&&p.z>=bn.minZ&&p.z<=bn.maxZ;
+if(ins!=iz){iz=ins;ins?(sv=[F?.color.clone(),G.toneMappingExposure],F?.color.setHex(0xffe8f0),G.toneMappingExposure=1.22):R();}
+if(!ins)return h.map(m=>m.visible=!1);
+S(h[1],p.x,p.y+.95,p.z,.9,1.9,.9);
+const dv=window.__driveState&&driving;
+dv?.pos?S(h[2],dv.pos.x,(dv.pos.y||0)+.8,dv.pos.z,2.1,1.6,4.5,dv.yaw):h[2].visible=!1;
+let b,bd=400;for(const f of bl.focus){const d=(f.x-p.x)**2+(f.z-p.z)**2;d<bd&&(bd=d,b=f);}
+b?S(h[0],b.x,b.y+b.h/2,b.z,b.w*1.04,b.h*1.04,b.d*1.04,b.yw):h[0].visible=!1;
+};
+setTimeout(sync,1200);
+return{sync,step,setStyle:id=>bl?.applyStyle(st=id),status,teleport:()=>bn&&(teleportHero((bn.minX+bn.maxX)/2,(bn.minZ+bn.maxZ)/2),step())};
 })();
 </script>
 </body>

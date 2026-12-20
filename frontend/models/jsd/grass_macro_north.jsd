@@ -220,6 +220,7 @@ if (d<16)return Math.max(0,1-d/16);
 if (ex.waters)for (let i=0;i<ex.waters.length;i++){
 const w=ex.waters[i];if (wx>=w.minX-6&&wx<=w.maxX+6&&wz>=w.minZ-6&&wz<=w.maxZ+6)return 1;
 }
+if(ex.rects)for(let r of ex.rects)if(wx>=r.minX-4&&wx<=r.maxX+4&&wz>=r.minZ-4&&wz<=r.maxZ+4)return 1;
 if (ex.buildings)for (let i=0;i<ex.buildings.length;i++){
 const b=ex.buildings[i];if (wx>=b.minX-1.5&&wx<=b.maxX+1.5&&wz>=b.minZ-1.5&&wz<=b.maxZ+1.5)return 1;
 }

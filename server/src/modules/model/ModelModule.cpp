@@ -1000,11 +1000,11 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         if (yaw < 0 || yaw >= 360000) yaw = 0;
         if (sc < 50 || sc > 20000) sc = 1000;
         std::lock_guard<std::mutex> g(s->Mutex());
-        if (rid == 0 && !rcode.empty()) {
-            if (PGresult* rr = s->Query("SELECT id FROM world_regions WHERE region_code=$1 AND deleted_at IS NULL", {rcode})) {
-                if (PQntuples(rr) > 0) rid = std::atoll(PQgetvalue(rr, 0, 0));
-                PQclear(rr);
-            }
+        if (rid == 0) {
+            PGresult* rr = !rcode.empty()
+                ? s->Query("SELECT id FROM world_regions WHERE region_code=$1 AND deleted_at IS NULL", {rcode})
+                : s->Query("SELECT id FROM world_regions WHERE map_id=$1 AND deleted_at IS NULL AND $2 BETWEEN min_x_mm AND max_x_mm AND $3 BETWEEN min_z_mm AND max_z_mm ORDER BY priority DESC LIMIT 1", {std::to_string(mid), std::to_string(px), std::to_string(pz)});
+            if (rr) { if (PQntuples(rr) > 0) rid = std::atoll(PQgetvalue(rr, 0, 0)); PQclear(rr); }
         }
         S outId = "0", outRev = "1";
         PGresult* res = s->Query(
