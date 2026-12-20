@@ -411,7 +411,7 @@ window.__dynRes = (function(){
     { tier:2, name:'dyn_dpr_mid', dprCap:MID_DPR, p2Paused:true, grassLodMul:1.00 },
     { tier:3, name:'dyn_dpr_low', dprCap:LOW_DPR, p2Paused:true, grassLodMul:1.00 }
   ];
-  let dynEnabled = _isMob;
+  let dynEnabled = false;
   try {
     const _q = new URLSearchParams(location.search).get('dpr'), _ls = localStorage.getItem('game_dyn_dpr');
     if(_q==='fixed'||_q==='0'||_ls==='0') dynEnabled=false; else if(_q==='auto'||_q==='1'||_ls==='1') dynEnabled=true;
@@ -14883,10 +14883,10 @@ E=a=>window.__rx=(window.__rx||[]).filter(r=>r.code!==rc).concat(a||[]),
 S=(m,x,y,z,sx,sy,sz,ry)=>{m.visible=!0;m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.y=ry||0;},
 status=()=>({code:rc,ready:!!bl,active:!!bn,inZone:!!iz,style:st,placements:pn,drawCalls:bl?bl.group.children.length-3:0,hullActive:!!(bl&&bl.hulls[1].visible)}),
 sync=async()=>{try{
-const r=(await J('/api/regions')).find(x=>x.region_code===rc&&!x.deleted_at);
+const r=(await J('https://api.game.jpedu.asia/api/regions?map_id=0')).find(x=>x.region_code===rc&&!x.deleted_at);
 if(!r){bn=pn=iz=0;D();R();E();return status();}
 const k=s=>r['bounds_'+s+'_mm']/1e3;bn={code:rc,minX:k('min_x'),maxX:k('max_x'),minZ:k('min_z'),maxZ:k('max_z')};E([bn]);
-const pl=await J('/api/scene/placements?region='+rc);pn=pl.length;
+const pl=await J('https://api.game.jpedu.asia/api/scene/placements?region='+rc);pn=pl.length;
 md=md||await import(URL.createObjectURL(new Blob([await(await fetch('/models/jsd/xinghua_arcade_kit.jsd')).text()],{type:'text/javascript'})));
 D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);
 }catch{}return status();},
