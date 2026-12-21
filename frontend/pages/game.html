@@ -4379,7 +4379,7 @@ function updateCharacters(dt, stepMode = false){
 }
 const _mvFwd = new THREE.Vector3(), _mvRight = new THREE.Vector3();
 const _camFocus = new THREE.Vector3(), _camDir = new THREE.Vector3(), _camTest = new THREE.Vector3();
-let _camCurDist = 7, _camFocusY = 1.55, _camFocusX = -20, _camFocusZ = 3.4, _prevCamRel = null;
+let _camCurDist = 7, _camCurPitch = .28, _camShX = 0, _camFocusY = 1.55, _camFocusX = -20, _camFocusZ = 3.4, _prevCamRel = null;
 const _jitterStats = { samples:0, maxCm:0, sumSqCm:0, lastCm:0 };
 window.__jitterStats = _jitterStats;
 function updateFollowCamera(dt){
@@ -4393,44 +4393,45 @@ function updateFollowCamera(dt){
   _camFocusZ = targetFZ;
   _camFocus.set(_camFocusX, _camFocusY, _camFocusZ);
   OCC_FOCUS.value.copy(_camFocus);
-  const rm=window.__portalSystem?.inRm?.(),ep=rm?THREE.MathUtils.clamp(camPitch,-.15,.38):camPitch,cp=Math.cos(ep);
-  _camDir.set(Math.sin(camYaw)*cp,Math.sin(ep),Math.cos(camYaw)*cp);
-  let dist=rm?Math.min(camDist,3.2):camDist,hw=0;
-  const nearC = _nearColliders(_camFocus, dist + 3);
-  const ox = _camFocus.x, oy = _camFocus.y, oz = _camFocus.z;
-  const dx = _camDir.x, dy = _camDir.y, dz = _camDir.z;
-  for(let j = 0; j < nearC.length; j++){
-    const c = nearC[j];
-    const maxY = c.maxY !== undefined ? c.maxY : 12;
-    const minY = c.minY !== undefined ? c.minY : -2;
-    if(oy > maxY + 1.2 && dy >= 0) continue;
-    let tmin = 0, tmax = dist;
-    if(Math.abs(dy) < 1e-6){ if(oy <= minY || oy >= maxY) continue; }
-    else { let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-    if(c.ux !== undefined){
-      const rx = ox - c.cx, rz = oz - c.cz;
-      const lox = rx*c.ux + rz*c.uz, loz = rx*c.vx + rz*c.vz;
-      const ldx = dx*c.ux + dz*c.uz, ldz = dx*c.vx + dz*c.vz;
-      if(Math.abs(ldx) < 1e-6){ if(lox <= -c.hx || lox >= c.hx) continue; }
-      else { let t1 = (-c.hx - lox) / ldx, t2 = (c.hx - lox) / ldx; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-      if(Math.abs(ldz) < 1e-6){ if(loz <= -c.hz || loz >= c.hz) continue; }
-      else { let t1 = (-c.hz - loz) / ldz, t2 = (c.hz - loz) / ldz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-    } else {
-      if(Math.abs(dx) < 1e-6){ if(ox <= c.minX || ox >= c.maxX) continue; }
-      else { let t1 = (c.minX - ox) / dx, t2 = (c.maxX - ox) / dx; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-      if(Math.abs(dz) < 1e-6){ if(oz <= c.minZ || oz >= c.maxZ) continue; }
-      else { let t1 = (c.minZ - oz) / dz, t2 = (c.maxZ - oz) / dz; if(t1 > t2){ const tmp = t1; t1 = t2; t2 = tmp; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if(tmin > tmax) continue; }
-    }
-    if(tmin>0.08&&tmin-0.35<dist){dist=Math.max(rm?1.8:1.35,tmin-0.35);hw=1;}
+  const rm=window.__portalSystem?.inRm?.(),uC=rm?Math.max(0,Math.min(1,(2.2-_camCurDist)/.6)):0,kR=1-Math.exp(-dt/(rm?.12:.18));
+  const tp=rm?Math.min(.42,Math.max(-.15,Math.min(.38,camPitch))+uC*.1):camPitch;
+  _camCurPitch=(snapCamera||(!rm&&Math.abs(tp-_camCurPitch)<.003))?tp:_camCurPitch+(tp-_camCurPitch)*kR;
+  const cp=Math.cos(_camCurPitch);
+  _camDir.set(Math.sin(camYaw)*cp,Math.sin(_camCurPitch),Math.cos(camYaw)*cp);
+  let dist=rm?Math.min(camDist,3.2):camDist,hw=0,tmin=0,tmax=dist;
+  const nearC=_nearColliders(_camFocus,dist+3),ox=_camFocus.x,oy=_camFocus.y,oz=_camFocus.z,dx=_camDir.x,dy=_camDir.y,dz=_camDir.z,cr=.28;
+  const sl=(o,d,a,b)=>{if(Math.abs(d)<1e-6)return o>a&&o<b;let u=(a-o)/d,v=(b-o)/d;if(u>v){const t=u;u=v;v=t;}return(tmin=Math.max(tmin,u))<=(tmax=Math.min(tmax,v));};
+  for(let j=0;j<nearC.length;j++){
+    const c=nearC[j],maxY=(c.maxY!==undefined?c.maxY:12)+cr,minY=(c.minY!==undefined?c.minY:-2)-cr;
+    if(oy>maxY+1.2&&dy>=0)continue;
+    tmin=0;tmax=dist;
+    if(!sl(oy,dy,minY,maxY))continue;
+    if(c.ux!==undefined){
+      const rx=ox-c.cx,rz=oz-c.cz;
+      if(!sl(rx*c.ux+rz*c.uz,dx*c.ux+dz*c.uz,-c.hx-cr,c.hx+cr)||!sl(rx*c.vx+rz*c.vz,dx*c.vx+dz*c.vz,-c.hz-cr,c.hz+cr))continue;
+    }else if(!sl(ox,dx,c.minX-cr,c.maxX+cr)||!sl(oz,dz,c.minZ-cr,c.maxZ+cr))continue;
+    if(tmin>.08&&tmin-.02<dist){dist=Math.max(rm?1.8:1.35,tmin-.02);hw=1;}
   }
-  dist=Math.max(dist,rm?1.8:1.35);
-  if(snapCamera||hw){_camCurDist=dist;snapCamera=false;_prevCamRel=null;}
-  else _camCurDist=rm?_camCurDist+(dist-_camCurDist)*(1-Math.exp(-dt*10)):dist;
+  const hx=rm?Math.max(.5,rm.w*.5-.35):0,hz=rm?Math.max(.5,rm.d*.5-.35):0,top=rm?(rm.y||0)+(rm.floors||1)*3.4-.35:0;
+  if(rm){
+    let tR=dist;
+    if(Math.abs(dx)>1e-6)tR=Math.min(tR,((dx>0?rm.x+hx:rm.x-hx)-ox)/dx);
+    if(Math.abs(dz)>1e-6)tR=Math.min(tR,((dz>0?rm.z+hz:rm.z-hz)-oz)/dz);
+    if(dy>1e-6)tR=Math.min(tR,(top-oy)/dy);
+    if(tR>0&&tR<dist){dist=Math.max(1.05,tR);hw=1;}
+  }
+  const snap=snapCamera;
+  if(snap||(hw&&dist<_camCurDist)){_camCurDist=dist;if(snap){snapCamera=false;_prevCamRel=null;}}
+  else _camCurDist+=(dist-_camCurDist)*(1-Math.exp(-dt/(dist<_camCurDist?.12:.18)));
+  const wn=rm?.15:(_camCurDist>=3.6?.35:camera.near);
+  if(camera.near!==wn){camera.near=wn;camera.updateProjectionMatrix();}
   camTargetPos.copy(_camFocus).addScaledVector(_camDir,_camCurDist);
-  if(rm&&hw){const tx=-_camDir.z,tz=_camDir.x,s=((camTargetPos.x-rm.x)*tx+(camTargetPos.z-rm.z)*tz>=0?-.45:.45);camTargetPos.x+=tx*s;camTargetPos.z+=tz*s;}
-  const camGnd=groundHeightAt(camTargetPos.x,camTargetPos.z,_camFocus.y+1)+0.45;
-  camTargetPos.y=Math.max(camTargetPos.y,Math.max(0.7,camGnd));
-  if(rm)camTargetPos.y=Math.min(camTargetPos.y,(rm.y||0)+(rm.floors||1)*3.4-.35);
+  const tx=-_camDir.z,tz=_camDir.x,sg=rm?((camTargetPos.x-rm.x)*tx+(camTargetPos.z-rm.z)*tz>=0?-1:1):0;
+  _camShX=snap?0:_camShX+(sg*.35*uC-_camShX)*kR;
+  camTargetPos.x+=tx*_camShX;camTargetPos.z+=tz*_camShX;
+  const camGnd=groundHeightAt(camTargetPos.x,camTargetPos.z,_camFocus.y+1)+.45;
+  camTargetPos.y=Math.max(camTargetPos.y,Math.max(.7,camGnd));
+  if(rm){camTargetPos.x=Math.max(rm.x-hx,Math.min(rm.x+hx,camTargetPos.x));camTargetPos.z=Math.max(rm.z-hz,Math.min(rm.z+hz,camTargetPos.z));camTargetPos.y=Math.min(camTargetPos.y,top);}
   camera.position.copy(camTargetPos);
   if(shakeT>0){ const a=shakeT/0.18*0.055; // 命中震屏
     camera.position.x+=(Math.random()*2-1)*a; camera.position.y+=(Math.random()*2-1)*a; }
@@ -11479,12 +11480,14 @@ window.__portalSystem = (function(){
   function update(cam, heroPos){
     _initFromWorld();
     if(!heroPos) return;
+    const _pRm = inRm;
     activeRooms = 0; culledRooms = 0; playerInsideRoomId = inRm = null;
     for(let i = 0; i < rooms.length; i++){
       const rm = rooms[i];
       const dx = rm.x - heroPos.x, dz = rm.z - heroPos.z;
       const dist = Math.hypot(dx, dz);
-      const inside = Math.abs(dx) <= rm.w * 0.55 && Math.abs(dz) <= rm.d * 0.55;
+      const _rk = _pRm === rm ? .6 : .54;
+      const inside = Math.abs(dx) <= rm.w * _rk && Math.abs(dz) <= rm.d * _rk;
       if(inside){ playerInsideRoomId = rm.id; inRm = rm; }
       if(!rm.loaded && dist <= STREAM_IN_M) rm.loaded = true;
       else if(rm.loaded && dist > STREAM_OUT_M) rm.loaded = false;
