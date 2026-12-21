@@ -14919,7 +14919,7 @@ let b,bd=400;for(const f of bl.focus){if(f.h<=7)continue;const d=(f.x-p.x)**2+(f
 b?S(h[0],b.x,b.y+b.h/2,b.z,b.w*1.015,b.h*1.015,b.d*1.015,b.yw):h[0].visible=!1;
 };
 setTimeout(sync,1200);
-const teleport=async()=>{if(!bn)await sync();if(!bn)return;teleportHero(228,486);heroState.heading=Math.PI/2;camYaw=0;camPitch=.1;camDist=7;snapCamera=!0;updateFollowCamera(.016);step();showToast('已传送至杏花商业街');};
+const teleport=async()=>{if(!bn)await sync();if(!bn)return;teleportHero(236,488);heroState.heading=Math.PI/2;camYaw=0;camPitch=.1;camDist=9;snapCamera=!0;updateFollowCamera(.016);step();showToast('已传送至杏花商业街');};
 return{sync,step,setStyle:id=>bl?.applyStyle(st=id),status,teleport};
 })();
 </script>
