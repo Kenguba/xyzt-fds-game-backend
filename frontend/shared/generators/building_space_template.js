@@ -178,7 +178,7 @@ export function resolveRotatedDoorCollision(pos, r, c) {
   const rx = pos.x - cx, rz = pos.z - cz;
   const lx = rx * ux + rz * uz, lz = rx * vx + rz * vz;
   const doorOpen = (e.op || 0) > 0.55;
-  const inDoorBand = doorOpen && Math.abs(lx) <= Math.max(0.2, (e.dw || 1.6) * 0.5 - r * 0.35) && pos.y < (e.by || 0) + (e.dh || 2.3) - 0.1;
+  const inDoorBand = doorOpen && Math.abs(lx) <= Math.max(0.2, (e.dw || 1.6) * 0.5 - r * (r > 0.5 ? 0.18 : 0.35)) && pos.y < (e.by || 0) + (e.dh || 2.3) - 0.1;
   const insideOuter = Math.abs(lx) < hx && Math.abs(lz) < hz;
   const crossingDoor = inDoorBand && lz >= ihz - r && lz <= hz + r;
   if (!insideOuter && !crossingDoor) return false;

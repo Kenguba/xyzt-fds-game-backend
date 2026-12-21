@@ -1289,7 +1289,7 @@ window.__workerPool = (function(){
   }
   function drainAssemble(ms=2.5){
     _dispatchNext();
-    if(assembleHead>=assembleQueue.length)return 0;
+    if(ms<0.4||assembleHead>=assembleQueue.length)return 0;
     const cap=Math.min(2.8,Math.max(0.4,ms||1.2)),t0=performance.now();let ran=0;
     do{try{assembleQueue[assembleHead++]();ran++;}catch(_){}}while(assembleHead<assembleQueue.length&&performance.now()-t0<cap);
     if(assembleHead>=assembleQueue.length){assembleQueue.length=0;assembleHead=0;}
@@ -2429,13 +2429,13 @@ function makeCharacter(key, height = 1.72, castShadow = false){
   const actions = {};
   for(const clip of tpl.animations) actions[clip.name] = mixer.clipAction(clip);
   if(!tpl.animations.length) obj.traverse(o=>{if(o.isBone){const n=o.name.toLowerCase();if(/upperarm.?l|leftarm|arm_l/.test(n))o.rotation.z-=1.15;else if(/upperarm.?r|rightarm|arm_r/.test(n))o.rotation.z+=1.15;}});
-  let current = null;
+  let current = null, curName = 'Idle';
   function play(name, fade = 0.25){
     const next = actions[name] || actions.Idle || actions.Walk || Object.values(actions)[0];
     if(!next || next === current) return;
     next.reset().setEffectiveWeight(1).fadeIn(fade).play();
     if(current) current.fadeOut(fade);
-    current = next;
+    current = next; curName = actions[name] ? name : curName;
   }
   play('Idle', 0);
   scene.add(holder);
@@ -2450,10 +2450,10 @@ function makeCharacter(key, height = 1.72, castShadow = false){
     next.time = reverse ? dur : 0;
     next.fadeIn(0.22).play();
     if(current && current !== next) current.fadeOut(0.22);
-    current = next;
+    current = next; curName = name;
     return dur / ts;
   }
-  return { holder, mixer, actions, play, playOnce, get current(){ return current; } };
+  return { holder, mixer, actions, play, playOnce, get current(){ return current; }, get curName(){ return curName; } };
 }
 
 // 主角：站在主街北侧人行道，面向街道纵深（+x）
@@ -3013,6 +3013,7 @@ function makeFallbackHero(){
       const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
       const fxOut = updateEngineFx ? updateEngineFx({ action: cur, mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, phase: anim.walkPhase, progress: p, applyPose: true }) : { active: showFlightFx, thrusterScale: 0, wingOpen: 0 };
       anim.wingOpen = fxOut.wingOpen || 0;
+      if((window.__stairPose?.active||window.__portalSystem?.inRm?.())&&rig.wings){for(let i=0;i<rig.wings.length;i++){const w=rig.wings[i];if(w?.wing){const s=w.s??(i%2?-1:1);w.wing.rotation.set(0,s*1.28,s*-.58);}}anim.wingOpen=0;}
       const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
@@ -3562,7 +3563,7 @@ async function loadCharacters(){
         heroState.heading = pc.heading;
         camYaw = pc.heading - Math.PI;
       }
-      if(Number.isFinite(pc.hp)){ heroHealth.hp = pc.hp; heroHealth.dead = pc.hp <= 0; updateHpBar(); }
+      if(Number.isFinite(pc.hp)){ heroHealth.hp = pc.hp; heroHealth.dead = pc.hp <= 0; refreshHp(); }
       if(Number.isFinite(pc.level)) window.__playerLevel = pc.level;
       if(Number.isFinite(pc.exp)) window.__playerExp = pc.exp;
       await window.__switchHero(pc.character_code, true);
@@ -3645,7 +3646,7 @@ async function loadCharacters(){
     window.__heroKind = next[0];
     document.getElementById('btnHero').textContent = next[2];
     _syncHeroPickerUi();
-    if(next[4] && Number.isFinite(next[4].base_hp) && !heroHealth.dead && heroHealth.hp > next[4].base_hp){ heroHealth.hp = next[4].base_hp; updateHpBar(); }
+    if(next[4] && Number.isFinite(next[4].base_hp) && !heroHealth.dead && heroHealth.hp > next[4].base_hp){ heroHealth.hp = next[4].base_hp; refreshHp(); }
     if(window.__skyFlight && window.__skyFlight.onHeroChanged) window.__skyFlight.onHeroChanged();
     if(window.__syncPlayerCharacter) window.__syncPlayerCharacter(true);
     showToast('已切换: ' + next[2]);
@@ -3950,7 +3951,7 @@ function updateCharacters(dt, stepMode = false){
   if(!stepMode) for(const m of mixers) if((!hero || m !== hero.mixer) && (!m._holder || m._holder.visible)) m.update(dt);
   // R32 根因修抖(RC-1A)：呼吸微动仅在真正静立时生效，跑动/攀爬/跳跃零叠加防骨骼打架
   const _heroIdleStill = hero && !heroAct.lying && !driving && !heroAct.climb && !heroAct.jump && heroState.speed < 0.22 && heroAct.busyLeft <= 0;
-  if(_heroIdleStill){ _breathT += dt;
+  if(!stepMode && _heroIdleStill){ _breathT += dt;
     const idleW = 1;
     if(hero._breathBones === undefined){ hero._breathBones = {};
       hero.holder.traverse(o => { if(!o.isBone) return;
@@ -4087,8 +4088,8 @@ function updateCharacters(dt, stepMode = false){
       const pb = b.holder.position, dx = pb.x - pa.x, dz = pb.z - pa.z, d2 = dx*dx + dz*dz;
       if(d2 < 0.4624 && d2 > 1e-6){
         const d = Math.sqrt(d2), push = (0.68 - d) * 0.5, nx = dx / d, nz = dz / d;
-        if(!a.stand){ pa.x -= nx * push; pa.z -= nz * push; }
-        if(!b.stand){ pb.x += nx * push; pb.z += nz * push; }
+        if(!a.stand){ pa.x -= nx * push; pa.z -= nz * push; a.simX = pa.x; a.simZ = pa.z; }
+        if(!b.stand){ pb.x += nx * push; pb.z += nz * push; b.simX = pb.x; b.simZ = pb.z; }
       }
     }
   }
@@ -4370,12 +4371,11 @@ function updateCharacters(dt, stepMode = false){
       hero.holder.position.y = heroState.pos.y - cu * 0.08;
     }
   }
-  window.__heroPos = { x:heroState.pos.x, y:heroState.pos.y, z:heroState.pos.z, speed:heroState.speed,
-    anim: hero.current ? Object.keys(hero.actions).find(k => hero.actions[k] === hero.current) : null,
-    timeScale: hero.current ? hero.current.getEffectiveTimeScale() : null,
-    action: heroAct.name, lying: heroAct.lying,
-    busy: heroAct.busyLeft > 0, animTime: hero.current ? hero.current.time : null,
-    vx: heroState.vx, vy: +(heroState.vy || 0).toFixed(2), vz: heroState.vz, jumping: !!heroAct.jump, climbing: !!heroAct.climb };
+  const _hp = window.__heroPos || (window.__heroPos = {});
+  _hp.x=heroState.pos.x;_hp.y=heroState.pos.y;_hp.z=heroState.pos.z;_hp.speed=heroState.speed;
+  _hp.anim=hero.current?(hero.curName||null):null;_hp.timeScale=hero.current?hero.current.getEffectiveTimeScale():null;
+  _hp.action=heroAct.name;_hp.lying=heroAct.lying;_hp.busy=heroAct.busyLeft>0;_hp.animTime=hero.current?hero.current.time:null;
+  _hp.vx=heroState.vx;_hp.vy=+(heroState.vy||0).toFixed(2);_hp.vz=heroState.vz;_hp.jumping=!!heroAct.jump;_hp.climbing=!!heroAct.climb;
 }
 const _mvFwd = new THREE.Vector3(), _mvRight = new THREE.Vector3();
 const _camFocus = new THREE.Vector3(), _camDir = new THREE.Vector3(), _camTest = new THREE.Vector3();
@@ -4413,7 +4413,7 @@ function updateFollowCamera(dt){
     if(tmin>.08&&tmin-.02<dist){dist=Math.max(rm?1.8:1.35,tmin-.02);hw=1;}
   }
   if(!driving)for(const v of _worldGrid.queryRadius(ox,oz,dist+3,LAYER_VEHICLE,_qBuf)){if(!v?.pos||v.len===undefined)continue;const vy=v.pos.y||0,ch=Math.cos(v.heading||0),sh=Math.sin(v.heading||0),rx=ox-v.pos.x,rz=oz-v.pos.z,hl=v.len*.5+cr,hwv=(v.len>5.4?1.25:1)+cr;tmin=0;tmax=dist;if(sl(oy,dy,vy-cr,vy+(v.len>5.4?2.1:1.65)+cr)&&sl(rx*sh+rz*ch,dx*sh+dz*ch,-hl,hl)&&sl(rx*ch-rz*sh,dx*ch-dz*sh,-hwv,hwv)&&tmin>.08&&tmin-.02<dist){dist=Math.max(1.25,tmin-.02);hw=1;}}
-  const hx=rm?Math.max(.5,rm.w*.5-.35):0,hz=rm?Math.max(.5,rm.d*.5-.35):0,top=rm?(rm.y||0)+(rm.floors||1)*3.4-.35:0;
+  const hx=rm?Math.max(.5,rm.w*.5-.35):0,hz=rm?Math.max(.5,rm.d*.5-.35):0,top=rm?(rm.y||0)+(rm.floors||1)*3.1-.35:0;
   if(rm){
     let tR=dist;
     if(Math.abs(dx)>1e-6)tR=Math.min(tR,((dx>0?rm.x+hx:rm.x-hx)-ox)/dx);
@@ -5552,14 +5552,12 @@ function placeRider(holder, v){
 async function _fetchBackendTraffic(){
   const path = '/api/models/traffic?zone_key=yokohama_core&map_id=0';
   // 交通接口需登录令牌：必须 auth:true，且等游客/登录令牌就绪再拉（旧版不带令牌恒401，路上无车）
-  let authFails = 0;
   for(let i = 0; i < 60; i++){
     const net = window.__fdsNet;
-    if(net && net.token && typeof net.apiReq === 'function'){
+    if(net && net.online && net.token && typeof net.apiReq === 'function'){
       const r = await net.apiReq(path, { auth:true, timeoutMs: 8000 });
       if(r && r.ok && r.data && Array.isArray(r.data.instances)) return r.data;
-      if(r && r.status === 401 && ++authFails >= 3) break;
-      if(r && r.status && r.status !== 401 && r.status !== 0) break;
+      if(r && r.status) break;
     }
     await new Promise(r => setTimeout(r, 500));
   }
@@ -7830,7 +7828,7 @@ function renderLoop(){
   if(!_highAir&&(_frameIdx&1)===0){updatePetals(dt*2,clock.elapsedTime);updateFishing(dt*2);window.__sharedBuildingSpace?.tickDoors(heroState.pos,dt*2);}
   // R33 固定步长累加器(1/60s) + 平台先行速度继承 + 位置/平台/骨骼同帧同步
   const FIXED_DT = 1 / 60;
-  window.__physAccum = Math.min((window.__physAccum || 0) + dt, FIXED_DT * 2);
+  window.__physAccum = Math.min((window.__physAccum || 0) + dt, FIXED_DT * 4);
   const _fStart = performance.now();
   const _g = window.__mainThreadGuard;
   let _t = _g ? _g.beginPhase('characters') : 0;
@@ -7865,11 +7863,12 @@ function renderLoop(){
         _n.prevZ + (_n.simZ - _n.prevZ) * _alpha
       );
     }
-    if(_n.holder.visible&&_n.mixer&&!_n._farFrozen&&(!_n._farBand||((_frameIdx+_ni)%3)===0))_n.mixer.update(_n._farBand?dt*3:dt);
+    if(_n.holder.visible&&_n.mixer&&!_n._farFrozen)_n.mixer.update(dt);
   }
   if(hero && !_isAirborne){
     heroState.renderPos.lerpVectors(heroState.prevPos, heroState.pos, _alpha);
     hero.holder.position.copy(heroState.renderPos);
+    if(heroState.prevHeading!==undefined){let _dh=heroState.heading-heroState.prevHeading;if(_dh>Math.PI)_dh-=6.283185;else if(_dh<-Math.PI)_dh+=6.283185;hero.holder.rotation.y=heroState.prevHeading+_dh*_alpha;}
     if(heroState.landCushion > 0 && heroState.landCushionDur > 0){
       hero.holder.position.y -= Math.sin((heroState.landCushion / heroState.landCushionDur) * Math.PI) * 0.08;
     }
@@ -7900,7 +7899,7 @@ function renderLoop(){
   const _shSt = (window.__shadowStats ||= { totalFrames:0, updates:0, lastX:1e9, lastZ:1e9, lastF:-9 });
   _shSt.totalFrames++;
   const _df = _frameIdx - _shSt.lastF;
-  if(window.__forceShadowRefresh || (_df >= (_isMob ? 6 : 4) && (Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st)) || _df >= 24){
+  if(window.__forceShadowRefresh || (_df >= (_isMob ? 8 : 6) && (Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st))){
     sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
     _shSt.lastX = _sx; _shSt.lastZ = _sz; _shSt.lastF = _frameIdx; _shSt.updates++;
@@ -10739,7 +10738,8 @@ if(!ez.loaded||typeof heroState==='undefined'){if(typeof heroState!=='undefined'
     if(p.ok && p.data && p.data.ok){
       state.online = true; state.mode = 'online'; state.corsBlocked = false;
       if(typeof p.data.t === 'number') syncServerClock(p.data.t);
-      const tm = state.token ? await apiReq('/api/time', { auth: true, timeoutMs: 4000 }) : { ok: false, status: 0, data: null };
+      const tm = (state.token && !state._noTime) ? await apiReq('/api/time', { auth: true, timeoutMs: 4000 }) : { ok: false, status: 0, data: null };
+      if(tm.status === 404) state._noTime = true;
       if(tm.ok && tm.data && typeof tm.data.t === 'number'){
         syncServerClock(tm.data.t, tm.data.season ?? 0, tm.data.seasonName || ['春','夏','秋','冬'][tm.data.season ?? 0] || '春');
       }
@@ -10835,13 +10835,15 @@ if(!ez.loaded||typeof heroState==='undefined'){if(typeof heroState!=='undefined'
   async function loadHomeData(){
     let me = null, objs = null, growth = null;
     if(state.online && state.token){
-      const rTm = await apiReq('/api/time', { auth:true, timeoutMs:4000 });
+      const rTm = state._noTime ? { ok:false } : await apiReq('/api/time', { auth:true, timeoutMs:4000 });
+      if(rTm.status === 404) state._noTime = true;
       if(rTm.ok && rTm.data && typeof rTm.data.t === 'number'){
         syncServerClock(rTm.data.t, rTm.data.season ?? 0, rTm.data.seasonName || ['春','夏','秋','冬'][rTm.data.season ?? 0] || '春');
       }
       const rMe = await apiReq('/api/me', { auth:true });
       if(rMe.ok && rMe.data){ me = rMe.data; state.user = me; ACCOUNT.uid = String(me.uid||ACCOUNT.uid); ACCOUNT.nickname = me.nickname||ACCOUNT.nickname; }
-      const rObj = await apiReq('/api/objects', { auth:true });
+      const rObj = state._noObj ? { ok:false } : await apiReq('/api/objects', { auth:true });
+      if(rObj.status === 404) state._noObj = true;
       if(rObj.ok && rObj.data && Array.isArray(rObj.data.objects)){ objs = rObj.data.objects; state.objects = objs; }
       state.growthSource = 'offline_sim'; ACCOUNT.growthSource = 'offline_sim';
     } else {
@@ -11317,7 +11319,7 @@ window.__cullingSystem = (function(){
       const _farLod = window.__npcFarLod || null;
       const _isAir = !!(window.__skyFlight && window.__skyFlight.isActive());
       const _farMax2 = (_isAir ? 420 : 260) ** 2;
-      let _nearFull = 0, _farDot = 0, _hiddenN = 0;
+      let _nearFull = 0, _farDot = 0, _hiddenN = 0, _flDirty = false;
       for(let i = 0; i < npcs.length; i++){
         const n = npcs[i];
         if(!n || !n.holder) continue;
@@ -11334,9 +11336,10 @@ window.__cullingSystem = (function(){
         const showDot = !showFull && inFrust && d2 <= _farMax2;
         n._r40Downclocked = !showFull;
         n._r40Culled = !showFull;
+        const _prevDot = !!n._r17FarDot;
         n._r17FarDot = showDot;
         n.holder.visible = showFull;
-        if(_farLod && _farLod.im && i < _farLod.im.count){
+        if(_farLod && _farLod.im && i < _farLod.im.count && (showDot || _prevDot)){
           if(showDot){
             _farLod.pos.set(px, py + 0.85, pz);
             const _s = Math.min(1.8, Math.max(0.95, Math.sqrt(d2) / 95));
@@ -11345,13 +11348,13 @@ window.__cullingSystem = (function(){
           } else {
             _farLod.mat4.compose(_farLod.zero, _farLod.quat, _farLod.zero);
           }
-          _farLod.im.setMatrixAt(i, _farLod.mat4);
+          _farLod.im.setMatrixAt(i, _farLod.mat4); _flDirty = true;
         }
         if(showFull){ _nearFull++; visibleCount++; }
         else if(showDot){ _farDot++; visibleCount++; downclockedCount++; }
         else { _hiddenN++; downclockedCount++; if((frameIdx & 3) !== (i & 3)) stationarySkipped++; }
       }
-      if(_farLod && _farLod.im) _farLod.im.instanceMatrix.needsUpdate = true;
+      if(_farLod && _farLod.im && _flDirty) _farLod.im.instanceMatrix.needsUpdate = true;
       window.__npcLodStats = { nearFull: _nearFull, farDot: _farDot, hidden: _hiddenN, drawCalls: _farLod ? 1 : 0, nearShowM: 46, nearHideM: 54, farMaxM: _isAir ? 420 : 260 };
     }
     // 3. 统一距离画质档位控制器：步行/跑动/驾驶/飞行连续缩放 + 4x4 Bayer 屏幕抖动溶解 + 速度×提前量方向预测 + 远景垫底至雾终
@@ -11649,7 +11652,7 @@ window.__backendSync = (function(){
         if(gi) ch.geos.push(gi);
       };
       const pal = BUILDING_SPACE_PALETTES[pickInteriorPalette(b.model_code)];
-      const layout = { w: bw, d: bd, roofY: wallH, mode: 'full_multi_floor', enterable: true, wt: 0.24, fl: 2, fh: wallH * 0.5, dw: Math.min(1.4, bw - 0.8), dh: Math.min(2.3, wallH * 0.5 - 0.2), hasStair: true, stairKind: 'internal_wood' };
+      const layout = { w: bw, d: bd, roofY: wallH, mode: 'full_multi_floor', enterable: true, wt: 0.24, fl: 2, fh: wallH * 0.5, dw: Math.min(Math.max(1.8, bw * 0.32), bw - 0.8), dh: Math.min(2.6, wallH * 0.5 - 0.15), hasStair: true, stairKind: 'internal_wood' };
       const { parts, hinge } = buildHollowBoxParts(layout);
       const wi = b.id % WALL_PAL.length, ri = b.id % ROOF_PAL.length;
       pushG(0x86b06a, new THREE.BoxGeometry(w, 0.12, d), x, 0.06, z);
@@ -12020,7 +12023,7 @@ window.__backendSync = (function(){
                 _c.e.by=ay; _c.e.ry=ay+_rh; _c.e.minX=_c.minX+_c.e.wt; _c.e.maxX=_c.maxX-_c.e.wt; _c.e.minZ=_c.minZ+_c.e.wt; _c.e.maxZ=_c.maxZ-_c.e.wt; _c.e.cx=ax; _c.e.cz=az;
                 if(_rw >= 3.6 && _rd >= 3.6){
                   const _pal = BUILDING_SPACE_PALETTES[pickInteriorPalette(b.model_code)];
-                  const _lay = { w: _rw, d: _rd, roofY: Math.min(_rh, 6.2), mode: 'ground_lobby', enterable: true, wt: _c.e.wt || 0.24, fl: 1, fh: Math.min(_rh, 3.4), dw: Math.min(2.2, Math.max(1.4, _rw * 0.26)), dh: Math.min(3.2, Math.max(2.3, _rh * 0.55)), hasStair: false };
+                  const _lay = { w: _rw, d: _rd, roofY: Math.min(_rh, 6.2), mode: 'ground_lobby', enterable: true, wt: _c.e.wt || 0.24, fl: 1, fh: Math.min(_rh, 3.4), dw: Math.min(2.2, Math.max(1.8, _rw * 0.26)), dh: Math.min(3.2, Math.max(2.6, _rh * 0.55)), hasStair: false };
                   const _hb = buildHollowBoxParts(_lay);
                   for(const [role, px, py, pz, sx, sy, sz] of _hb.parts){
                     if(role === 'wall') continue;
@@ -12152,7 +12155,7 @@ if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.an
 const ry=by+(sp?.roof_y_m||c.maxY-by);roofZones.push({...c,y:ry});
 if(sp?.schema_v===2&&sp.enterable){
 const wt=Math.max(.22,sp.collision_delta?.wall_thickness_m||.28),dr=(sp.openings||[]).find(o=>o.kind==='door')||{},fl=Math.max(1,sp.floors||1),fh=Math.max(2.6,Math.min(4,(ry-by)/fl));
-const e={backendId:id,m:b.model_code,wt,dw:dr.width_m||1.8,dh:dr.height_m||2.4,minX:c.minX+wt,maxX:c.maxX-wt,minZ:c.minZ+wt,maxZ:c.maxZ-wt,cx:c.cx??(c.minX+c.maxX)/2,cz:c.cz??(c.minZ+c.maxZ)/2,by,ry,fl,fh,op:0,targetOpen:false};
+const e={backendId:id,m:b.model_code,wt,dw:dr.width_m||1.8,dh:dr.height_m||2.6,minX:c.minX+wt,maxX:c.maxX-wt,minZ:c.minZ+wt,maxZ:c.maxZ-wt,cx:c.cx??(c.minX+c.maxX)/2,cz:c.cz??(c.minZ+c.maxZ)/2,by,ry,fl,fh,op:0,targetOpen:false};
 c.e=e;B.push(e);const mf=sp.interior_mode==='full_multi_floor'?fl:Math.min(fl,2);
 for(let f=1;f<mf;f++)heightZones.push({...e,y:by+f*fh});
 if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.maxX-.1,minZ:e.minZ+.4,maxZ:e.maxZ-.4,y0:by+fh,y1:by,axis:'z',stepH:.26});
@@ -13642,9 +13645,10 @@ window.__terrainZones = (function(){
     if(!net || !net.apiReq) return { ok:false, zoneCount: zones.length, source };
     try {
       const tok = net.state.token || '';
-      const headers = tok ? { Authorization: 'Bearer ' + tok } : {};
-      let r = await net.apiReq('/api/terrain?map_id=0', { auth: !!tok, headers, timeoutMs: 6000 });
-      if(!r.ok) r = await net.apiReq('/api/terrain', { auth: !!tok, headers, timeoutMs: 6000 });
+      if(!tok) return { ok:false, zoneCount: zones.length, source };
+      const headers = { Authorization: 'Bearer ' + tok };
+      let r = await net.apiReq('/api/terrain?map_id=0', { auth: true, headers, timeoutMs: 6000 });
+      if(!r.ok) r = await net.apiReq('/api/terrain', { auth: true, headers, timeoutMs: 6000 });
       if(r.ok && r.data){
         const list = r.data.zones || r.data.terrain_zones || r.data.terrain || (Array.isArray(r.data) ? r.data : []);
         if(list.length > 0){
@@ -13832,8 +13836,8 @@ window.__northHill = (function(){
   async function _sync(){
     try {
       const net = window.__fdsNet;
-      if(net && net.apiReq){
-        const r = await net.apiReq('/api/models/instances?zone_key=north_emerald_hill&limit=200', { timeoutMs: 5000 });
+      if(net && net.apiReq && net.state?.token){
+        const r = await net.apiReq('/api/models/instances?zone_key=north_emerald_hill&limit=200', { auth: true, timeoutMs: 5000 });
         const arr = r.ok && r.data && (r.data.instances || r.data.items);
         if(Array.isArray(arr) && arr.length > 0){
           source = 'live_backend_db'; buildInstances(arr); return status();
@@ -13921,10 +13925,10 @@ window.__grassMacroZone = (function(){
       if(window.__roadNetwork?.getSegments?.().length===0 && window.__roadNetwork.syncFromBackend) await window.__roadNetwork.syncFromBackend().catch(()=>{});
       let terrainList = [], placements = [];
       const net = window.__fdsNet;
-      if(net && net.apiReq){
+      if(net && net.apiReq && net.state?.token){
         const [rT, rP] = await Promise.all([
-          net.apiReq('/api/terrain?map_id=0', { timeoutMs: 5000 }).catch(() => ({ ok:false })),
-          net.apiReq('/api/scene/placements', { timeoutMs: 5000 }).catch(() => ({ ok:false })),
+          net.apiReq('/api/terrain?map_id=0', { auth: true, timeoutMs: 5000 }).catch(() => ({ ok:false })),
+          net.apiReq('/api/scene/placements', { auth: true, timeoutMs: 5000 }).catch(() => ({ ok:false })),
         ]);
         if(rT.ok && rT.data) terrainList = rT.data.zones || rT.data.terrain_zones || [];
         if(rP.ok && rP.data) placements = rP.data.placements || rP.data.items || [];
@@ -14319,16 +14323,16 @@ window.__demolitionSystem = (function(){
     let applied = false;
     try {
       const net = window.__fdsNet;
-      if(net && net.apiReq){
+      if(net && net.apiReq && net.state?.token){
         const headers = lastDamageEtag ? { 'If-None-Match': lastDamageEtag } : {};
-        const rDmg = await net.apiReq('/api/buildings/damage?building_key=demo_demolition', { headers, timeoutMs: 5000 }).catch(() => ({ ok:false }));
+        const rDmg = await net.apiReq('/api/buildings/damage?building_key=demo_demolition', { auth: true, headers, timeoutMs: 5000 }).catch(() => ({ ok:false }));
         if(rDmg.ok && rDmg.data){
           if(Number.isFinite(rDmg.data.rev)) buildingRev = rDmg.data.rev;
           const sp = rDmg.data.damage_map || rDmg.data.modules || {};
           for(const [k, hp] of Object.entries(sp)){ const m = modByKey.get(k); if(m){ m.hp = Number(hp); m.alive = m.hp > 0; } }
           source = 'live_damage_snapshot'; applied = true;
         }
-        const r = await net.apiReq('/api/models/instances?zone_key=demo_demolition&limit=200', { timeoutMs: 5000 });
+        const r = await net.apiReq('/api/models/instances?zone_key=demo_demolition&limit=200', { auth: true, timeoutMs: 5000 });
         const arr = r.ok && r.data && (r.data.instances || r.data.items);
         if(Array.isArray(arr) && arr.length > 0){
           source = 'live_backend_db';
@@ -14891,7 +14895,7 @@ window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
     b.fillStyle='#ffd23f'; b.strokeStyle='#7a5b00'; b.beginPath(); b.moveTo(0,-14); b.lineTo(9,10); b.lineTo(-9,10); b.closePath(); b.fill(); b.stroke(); b.restore();
     if(mmPos) mmPos.textContent='坐标 x '+Math.round(heroState.pos.x)+' · z '+Math.round(heroState.pos.z)+' · 建筑 '+BUILDINGS.length+' 栋';
   }
-  draw(); setInterval(()=>{if(window.__progressHidden)draw();},250);
+  let _mx=1e9,_mz=1e9,_mh=1e9; draw(); setInterval(()=>{if(!window.__progressHidden)return;const p=heroState.pos;if(Math.hypot(p.x-_mx,p.z-_mz)<0.5&&Math.abs(heroState.heading-_mh)<0.05)return;_mx=p.x;_mz=p.z;_mh=heroState.heading;draw();},250);
 })();
 window.__xinghuaArcade=(()=>{
 let bn,bl,md,iz=0,st='spring_sakura',sv,rc='TWN956359',pn=0;
@@ -14919,7 +14923,7 @@ let b,bd=400;for(const f of bl.focus){if(f.h<=7)continue;const d=(f.x-p.x)**2+(f
 b?S(h[0],b.x,b.y+b.h/2,b.z,b.w*1.015,b.h*1.015,b.d*1.015,b.yw):h[0].visible=!1;
 };
 setTimeout(sync,1200);
-const teleport=async()=>{if(!bn)await sync();if(!bn)return;teleportHero(228,486);heroState.heading=Math.PI/2;camYaw=0;camPitch=.1;camDist=7;snapCamera=!0;updateFollowCamera(.016);step();showToast('已传送至杏花商业街');};
+const teleport=async()=>{if(!bn)await sync();if(!bn)return;teleportHero(229,484.5);heroState.heading=Math.PI/2;camYaw=.18;camPitch=.06;camDist=8.2;snapCamera=!0;updateFollowCamera(.016);step();showToast('已传送至杏花商业街');};
 return{sync,step,setStyle:id=>bl?.applyStyle(st=id),status,teleport};
 })();
 </script>
