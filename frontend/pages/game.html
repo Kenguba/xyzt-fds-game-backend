@@ -159,6 +159,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <span id="mark">R47</span>
   <span id="carHint" role="button" title="传送到白车旁" onclick="window.__teleportToSpawnCar&&window.__teleportToSpawnCar()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px;cursor:pointer">🌀 传送门：点我到白车旁</span>
   <button id="teleportGrass" type="button" title="传送到北郊草地营地" onclick="window.__teleportGrassland&&window.__teleportGrassland()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#2f8f3c;padding:6px 10px;border-radius:999px;cursor:pointer;border:0">🌿 传送草地</button>
+  <button id="teleportXinghua" type="button" title="传送到杏花商业街" onclick="window.__xinghuaArcade?.teleport()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#d94b78;padding:6px 10px;border-radius:999px;cursor:pointer;border:0">🌸 杏花商业街</button>
   <div class="actions">
     <button type="button" style="background:#1d9e57" onclick="window.__gotoEntrance&&window.__gotoEntrance('soccer')">⚽ 足球体育馆</button>
     <button type="button" style="background:#b3541e" onclick="window.__gotoEntrance&&window.__gotoEntrance('saltline')">港口入口</button>
@@ -2072,7 +2073,7 @@ function addPlacements(key, template, placements){
     const im = new THREE.InstancedMesh(sGeo, sMat, signFaceList.length);
     signFaceList.forEach((f, i) => { im.setMatrixAt(i, f.m); off[i*2]=(f.t%8)/8; off[i*2+1]=1-(Math.floor(f.t/8)+1)/2; });
     sGeo.setAttribute('aUvOff', new THREE.InstancedBufferAttribute(off, 2));
-    im.computeBoundingSphere(); scene.add(im); rec.objs.push(im);
+    im.instanceMatrix.needsUpdate=true; im.computeBoundingSphere(); scene.add(im); rec.objs.push(im);
   }
   coreVisualRecords.set(key, rec);
   if(window.__updateCoreCulling) window.__updateCoreCulling();
@@ -3805,17 +3806,16 @@ cvs.addEventListener('wheel', e => {
 const joyVec = { x:0, y:0 };
 const joy = document.getElementById('joy');
 const joyKnob = document.getElementById('joyKnob');
-let joyPointer = null;
+let joyPointer=null,joyRect=null;
+addEventListener('resize',()=>{joyRect=null;},{passive:true});
 function joyMove(e){
-  const r = joy.getBoundingClientRect();
-  let dx = (e.clientX - (r.left + r.width/2)) / (r.width/2);
-  let dy = (e.clientY - (r.top + r.height/2)) / (r.height/2);
-  const len = Math.hypot(dx, dy);
-  if(len > 1){ dx /= len; dy /= len; }
-  joyVec.x = dx; joyVec.y = dy;
-  joyKnob.style.transform = `translate(calc(-50% + ${dx*34}px), calc(-50% + ${dy*34}px))`;
+  const r=joyRect||(joyRect=joy.getBoundingClientRect());
+  let dx=(e.clientX-(r.left+r.width/2))/(r.width/2),dy=(e.clientY-(r.top+r.height/2))/(r.height/2);
+  const len=Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len;}
+  joyVec.x=dx;joyVec.y=dy;
+  joyKnob.style.transform=`translate3d(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px),0)`;
 }
-joy.addEventListener('pointerdown', e => { e.preventDefault(); joyPointer = e.pointerId; try{ joy.setPointerCapture(e.pointerId); }catch{} joyMove(e); });
+joy.addEventListener('pointerdown',e=>{e.preventDefault();joyPointer=e.pointerId;joyRect=joy.getBoundingClientRect();try{joy.setPointerCapture(e.pointerId);}catch{}joyMove(e);});
 joy.addEventListener('pointermove', e => { if(e.pointerId === joyPointer) joyMove(e); });
 const joyEnd = e => {
   if(e.pointerId !== joyPointer) return;
@@ -4412,6 +4412,7 @@ function updateFollowCamera(dt){
     }else if(!sl(ox,dx,c.minX-cr,c.maxX+cr)||!sl(oz,dz,c.minZ-cr,c.maxZ+cr))continue;
     if(tmin>.08&&tmin-.02<dist){dist=Math.max(rm?1.8:1.35,tmin-.02);hw=1;}
   }
+  if(!driving)for(const v of _worldGrid.queryRadius(ox,oz,dist+3,LAYER_VEHICLE,_qBuf)){if(!v?.pos||v.len===undefined)continue;const vy=v.pos.y||0,ch=Math.cos(v.heading||0),sh=Math.sin(v.heading||0),rx=ox-v.pos.x,rz=oz-v.pos.z,hl=v.len*.5+cr,hwv=(v.len>5.4?1.25:1)+cr;tmin=0;tmax=dist;if(sl(oy,dy,vy-cr,vy+(v.len>5.4?2.1:1.65)+cr)&&sl(rx*sh+rz*ch,dx*sh+dz*ch,-hl,hl)&&sl(rx*ch-rz*sh,dx*ch-dz*sh,-hwv,hwv)&&tmin>.08&&tmin-.02<dist){dist=Math.max(1.25,tmin-.02);hw=1;}}
   const hx=rm?Math.max(.5,rm.w*.5-.35):0,hz=rm?Math.max(.5,rm.d*.5-.35):0,top=rm?(rm.y||0)+(rm.floors||1)*3.4-.35:0;
   if(rm){
     let tR=dist;
@@ -4519,7 +4520,7 @@ window.__stairRamps = stairRamps;
     { key:'lm_wall_n', minX:-204, maxX:-188, minZ:12.0, maxZ:12.35, maxY:6.3 },
     { key:'lm_wall_sl', minX:-204, maxX:-197.85, minZ:23.65, maxZ:24.0, maxY:6.3 },
     { key:'lm_wall_sr', minX:-194.15, maxX:-188, minZ:23.65, maxZ:24.0, maxY:6.3 },
-    { key:'lm_wall_w', minX:-204.0, maxX:-203.65, minZ:12.0, maxZ:24.0, maxY:3.12 },
+    { key:'lm_wall_w', minX:-204.0, maxX:-203.65, minZ:12.0, maxZ:24.0, maxY:6.3 },
     { key:'lm_door_leaf', minX:-197.85, maxX:-194.15, minZ:23.65, maxZ:24.05, maxY:3.45, doorRef:lmDoorCol.e }
   );
 
@@ -5337,7 +5338,7 @@ function teleportHero(x, z){
   heroState.pos.y = groundHeightAt(heroState.pos.x, heroState.pos.z, heroState.pos.y + 1.2); resetHeroMotion();
   heroState.heading = Math.PI; heroState.speed = 0;
   _syncHeroVisualTransform();
-  camYaw = 0; camDist = 3.2; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
+  camYaw = 0; camDist = 3.2; setFollowMode(); window.__portalSystem?.update?.(camera,heroState.pos); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x, y:heroState.pos.y, z, heading:heroState.heading };
 }
 document.getElementById('teleportStairs').addEventListener('click', () => {
@@ -5362,8 +5363,9 @@ function teleportWindow(){
   if(heroHealth.dead) return;
   if(driving) exitVehicle();
   if(fishState.active) toggleFishing();
-  heroState.pos.set(-202.5, 3.15, 18); heroState.heading = -Math.PI/2; resetHeroMotion(); _syncHeroVisualTransform();
-  camYaw = Math.PI/2; camPitch = 0.08; camDist = 5.6; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
+  heroState.pos.set(-201.8, 3.15, 18); heroState.heading = -Math.PI/2; resetHeroMotion(); _syncHeroVisualTransform();
+  window.__portalSystem?.update?.(camera, heroState.pos);
+  camYaw = Math.PI/2; camPitch = 0.08; camDist = 2.6; setFollowMode(); snapCamera = true; updateFollowCamera(0.016);
   window.__teleport = { x:-202.5, y:3.15, z:18, heading:-Math.PI/2 };
 }
 document.getElementById('teleportWindow').addEventListener('click', teleportWindow);
@@ -7913,16 +7915,15 @@ function renderLoop(){
   }
   if(window.__pickupGrp) window.__pickupGrp.visible = !driving;
   if(window.__tickPets) window.__tickPets(dt, clock.elapsedTime);
-  if(_frameIdx % 6 === 0 && (!window.__cpuBudget || window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) > 0.2)){
-    _t = _g ? _g.beginPhase('bgPreload') : 0;
-    if(window.__updateCoreCulling) window.__updateCoreCulling();
-    if(window.__chunkSync) window.__chunkSync.update(heroState.pos.x, heroState.pos.z);
-    updateBiomeAtmosphere(heroState.pos.x, heroState.pos.z, dt * 6);
-    updateSeedVegetation(heroState.pos.x, heroState.pos.z, clock.elapsedTime);
-    /* Removed foliage visible=true reset that fought __cullingSystem */
-    if(window.__interiorOcclusion) window.__interiorOcclusion.update(heroState.pos.x, heroState.pos.z);
-    if(window.__bgScheduler) window.__bgScheduler.tick(performance.now() - _fStart, !!(window.__dynRes && window.__dynRes.cfg().p2Paused));
-    if(_g) _g.endPhase('bgPreload', _t);
+  if(!window.__cpuBudget||window.__cpuBudget.getWorkerBudgetMs(performance.now()-_fStart)>.2){
+    const s=_frameIdx%6;_t=_g?_g.beginPhase('bgPreload'):0;
+    if(s===0)window.__updateCoreCulling?.();
+    else if(s===1)window.__chunkSync?.update(heroState.pos.x,heroState.pos.z);
+    else if(s===2)updateBiomeAtmosphere(heroState.pos.x,heroState.pos.z,dt*6);
+    else if(s===3)updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);
+    else if(s===4)window.__interiorOcclusion?.update(heroState.pos.x,heroState.pos.z);
+    else window.__bgScheduler?.tick(performance.now()-_fStart,!!(window.__dynRes&&window.__dynRes.cfg().p2Paused));
+    if(_g)_g.endPhase('bgPreload',_t);
   }
   _t = _g ? _g.beginPhase('entityTraits') : 0;
   if(window.__entityTraits) window.__entityTraits.step(dt, clock.elapsedTime);
@@ -7941,7 +7942,7 @@ function renderLoop(){
   if(window.__movingEntities) window.__movingEntities.syncAll(dt, _frameIdx);
   if(_g) _g.endPhase('r40Systems', _t);
   _t = _g ? _g.beginPhase('workerAssemble') : 0;
-  const _bgCap = Math.min(window.__cpuBudget ? window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) : 2.0, _isMob ? 1.5 : 2.0);
+  const _bgCap = Math.min(window.__cpuBudget ? window.__cpuBudget.getWorkerBudgetMs(performance.now() - _fStart) : 2.0, joyPointer!==null ? .5 : (_isMob ? 1.5 : 2));
   if(window.__workerPool && window.__workerPool.drainAssemble && _bgCap > 0.25) window.__workerPool.drainAssemble(_bgCap);
   if(_g) _g.endPhase('workerAssemble', _t);
   if(window.__cpuBudget) window.__cpuBudget.recordFrame(performance.now() - _fStart);
@@ -11439,6 +11440,7 @@ window.__portalSystem = (function(){
 
   function _initFromWorld(){
     if(rooms.length > 0) return;
+    const b=window.__landmarkDoorSpec?.c;if(b)rooms.push({id:'room_lm',x:b.cx,y:0,z:b.cz,w:16,d:12,floors:2,hasStairsToRoof:true,portals:[],loaded:true,visible:true,exteriorVisibleFromInside:true});
     const cols = (typeof colliders !== 'undefined' && Array.isArray(colliders)) ? colliders : [];
     const seen = new Set();
     let idx = 0;
@@ -12041,6 +12043,20 @@ window.__backendSync = (function(){
         inst.computeBoundingBox();
         inst.computeBoundingSphere();
         backendGroup.add(inst);
+      }
+      if(/vertical_sign/i.test(asset?.code||asset?.name||asset?.asset_key||'')&&cBlds.length){
+        const g=signFaceGeo.clone(),of=new Float32Array(cBlds.length*4),m=new THREE.MeshStandardMaterial({map:signAtlas,emissive:0xffffff,emissiveMap:signAtlas,emissiveIntensity:.42,roughness:.55});
+        m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 aUvOff;').replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=vMapUv*vec2(.125,.5)+aUvOff;\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*vec2(.125,.5)+aUvOff;\n#endif');};
+        m.customProgramCacheKey=()=>'bkCoreSign';
+        const im=new THREE.InstancedMesh(g,m,cBlds.length*2),mf=new THREE.Matrix4();let si=0;
+        for(let i=0;i<cBlds.length;i++){
+          const b=cBlds[i],{w,h,d}=dims(b),[tw,td]=footprint(b,w,d),yr=yawOf(b),k=Math.min(tw/Math.max(baseSize.x,.01),td/Math.max(baseSize.z,.01)),cY=Math.cos(yr),sY=Math.sin(yr),t=((b.id||i)*7)%16;
+          _instV0.set((b.anchor_x_mm||0)/1e3-(baseCtr.x*k*cY+baseCtr.z*k*sY),baseOf(b)-baseBox.min.y*k,(b.anchor_z_mm||0)/1e3-(-baseCtr.x*k*sY+baseCtr.z*k*cY));
+          _instE0.set(0,yr,0);_instQ0.setFromEuler(_instE0);_instV1.set(k,k,k);_instM0.compose(_instV0,_instQ0,_instV1);
+          for(const sd of[1,-1]){mf.makeRotationY(sd<0?Math.PI:0).setPosition(.0925,1.2,sd*.083);_instM1.multiplyMatrices(_instM0,mf);im.setMatrixAt(si,_instM1);of[si*2]=(t%8)/8;of[si*2+1]=1-(Math.floor(t/8)+1)/2;si++;}
+        }
+        g.setAttribute('aUvOff',new THREE.InstancedBufferAttribute(of,2));im.instanceMatrix.needsUpdate=true;im.computeBoundingSphere();im.frustumCulled=true;
+        Object.assign(im.userData,{backendChunkInst:true,chunkKey:ck,cx,cz,cy:maxH*.5,radius:maxR});backendGroup.add(im);
       }
       const _mi=()=>{
       if(_intGeos.length){
@@ -14898,14 +14914,13 @@ if(!bn||!bl)return;
 const p=heroState.pos,h=bl.hulls,ins=p.x>=bn.minX&&p.x<=bn.maxX&&p.z>=bn.minZ&&p.z<=bn.maxZ;
 if(ins!=iz){iz=ins;ins?(sv=[F?.color.clone(),G.toneMappingExposure],F?.color.setHex(0xffe8f0),G.toneMappingExposure=1.22):R();}
 if(!ins)return h.map(m=>m.visible=!1);
-S(h[1],p.x,p.y+.95,p.z,.9,1.9,.9);
-const dv=window.__driveState&&driving;
-dv?.pos?S(h[2],dv.pos.x,(dv.pos.y||0)+.8,dv.pos.z,2.1,1.6,4.5,dv.yaw):h[2].visible=!1;
-let b,bd=400;for(const f of bl.focus){const d=(f.x-p.x)**2+(f.z-p.z)**2;d<bd&&(bd=d,b=f);}
-b?S(h[0],b.x,b.y+b.h/2,b.z,b.w*1.04,b.h*1.04,b.d*1.04,b.yw):h[0].visible=!1;
+h[1].visible=h[2].visible=!1;
+let b,bd=400;for(const f of bl.focus){if(f.h<=7)continue;const d=(f.x-p.x)**2+(f.z-p.z)**2;d<bd&&(bd=d,b=f);}
+b?S(h[0],b.x,b.y+b.h/2,b.z,b.w*1.015,b.h*1.015,b.d*1.015,b.yw):h[0].visible=!1;
 };
 setTimeout(sync,1200);
-return{sync,step,setStyle:id=>bl?.applyStyle(st=id),status,teleport:()=>bn&&(teleportHero((bn.minX+bn.maxX)/2,(bn.minZ+bn.maxZ)/2),step())};
+const teleport=async()=>{if(!bn)await sync();if(!bn)return;teleportHero(240,480);heroState.heading=-Math.PI/2;camYaw=Math.PI/2;camPitch=.14;camDist=6.4;snapCamera=!0;updateFollowCamera(.016);step();showToast('已传送至杏花商业街');};
+return{sync,step,setStyle:id=>bl?.applyStyle(st=id),status,teleport};
 })();
 </script>
 </body>

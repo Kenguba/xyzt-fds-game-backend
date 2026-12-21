@@ -4,17 +4,21 @@ export const model={code:'xinghua_arcade_kit',name:'杏花商业街',type:'jsd',
 {id:'sunny_pastel',name:'晴空糖果',c:[0xfffdf2,0x5aa9e6,0xffd166,0x4a5568]}]};
 const SP={machia_2f:[12,8.4,10,0,1.8],cafe_corner:[14,9.2,12,0,1.6],arcade_gallery:[16,10,10,1,2.4],bookshop_3f:[12,12,11,0,1.4],apricot_tree:[5.6,6.2,5.6,2,3.4],neon_sign:[1.8,4.2,.8,3,3],street_lamp:[1,4.8,1,3,.7],awning_stall:[4.4,2.9,2.8,4,0]},
 G=id=>model.style_variants.find(v=>v.id===id)||model.style_variants[0],
-P=([w,h,d,k,r],b=h-r)=>k<2?[[w,b,d,0,b/2,0,0],[w,r,d,0,b+r/2,0,k?2:1],[w*.9,.6,.2,0,3,d/2-.1,2]]:k<4?[[k-2?.2:.7,b,k-2?.2:.7,0,b/2,0,3],[w,r,d,0,h-r/2,0,k-1]]:[[w,1,d,0,.5,0,3],[w,.6,d,0,h-.3,0,1],[.2,h,.2,0,h/2,0,3]];
+P=([w,h,d,k,r],b=h-r)=>k<2?[[w,b,d,0,b/2,0,0],[w,r,d,0,b+r/2,0,k?2:1],[w*.9,.6,.2,0,3,d/2-.1,2]]:k==2?[[.65,3.2,.65,0,1.6,0,3],[w*.92,1.9,d*.92,0,3.9,0,2],[w*.74,1.6,d*.74,0,5.2,0,1],[w*.48,1.2,d*.48,0,6.2,0,2]]:k==3?[[.22,b,.22,0,b/2,0,3],[w,r,d,0,h-r/2,0,k-1]]:[[w,1,d,0,.5,0,3],[w,.6,d,0,h-.3,0,1],[.2,h,.2,0,h/2,0,3]],
+mkSign=(T,t)=>{const v=document.createElement('canvas');v.width=256;v.height=384;const q=v.getContext('2d');q.fillStyle='#2a1628';q.fillRect(0,0,256,384);q.strokeStyle='#ffb7c5';q.lineWidth=14;q.strokeRect(12,12,232,360);q.fillStyle='#fff6ec';q.font='bold 72px sans-serif';q.textAlign='center';q.textBaseline='middle';[...t].forEach((c,i)=>q.fillText(c,128,84+i*74));const x=new T.CanvasTexture(v);x.colorSpace=T.SRGBColorSpace;return x;};
 export const buildRegionGroup=(T,pl,sty)=>{
 const ms=[0,1,2,3].map(i=>new T.MeshToonMaterial({emissiveIntensity:i==2?.45:0})),hm=new T.MeshBasicMaterial({color:0x2b1828,side:T.BackSide}),
 as=id=>G(id).c.map((h,i)=>{ms[i].color.setHex(h);i==2&&ms[i].emissive.setHex(h);}),
-g=new T.Group(),u=new T.BoxGeometry(),by=[[],[],[],[]],fc=[],o=new T.Object3D(),c=new T.Object3D();as(sty);
-for(const it of pl||[]){const sp=SP[(it.model_code||'').split('_xh_')[1]];if(!sp)continue;
+g=new T.Group(),u=new T.BoxGeometry(),by=[[],[],[],[]],fc=[],o=new T.Object3D(),c=new T.Object3D(),
+sn=['杏花茶屋','花見珈琲','桜本舗','和菓子処'],sg=new T.PlaneGeometry(1.68,2.82),st=[],sm=[];as(sty);let si=0;
+for(const it of pl||[]){const k=(it.model_code||'').split('_xh_')[1],sp=SP[k];if(!sp)continue;
 const x=it.pos_x_mm/1e3||0,y=it.pos_y_mm/1e3||0,z=it.pos_z_mm/1e3+(x==242&&it.pos_z_mm==49e4?.4:0)||0,s=it.scale_permille/1e3||1,yw=it.yaw_mdeg*1.74533e-5||0;
 fc.push({x,y,z,w:sp[0]*s,h:sp[1]*s,d:sp[2]*s,yw});o.position.set(x,y,z);o.rotation.y=yw;o.scale.setScalar(s);o.updateMatrix();
-for(const[W,H,D,X,Y,Z,i]of P(sp)){c.position.set(X,Y,Z);c.scale.set(W,H,D);c.updateMatrix();by[i].push(o.matrix.clone().multiply(c.matrix));}}
-by.map((a,i)=>{if(a.length){const m=new T.InstancedMesh(u,ms[i],a.length);a.map((x,j)=>m.setMatrixAt(j,x));g.add(m);}});
+for(const[W,H,D,X,Y,Z,i]of P(sp)){c.position.set(X,Y,Z);c.scale.set(W,H,D);c.updateMatrix();by[i].push(o.matrix.clone().multiply(c.matrix));}
+if(k=='neon_sign'){const tx=mkSign(T,sn[si++%4]),mt=new T.MeshBasicMaterial({map:tx});st.push(tx);sm.push(mt);
+for(const sd of[1,-1]){const fm=new T.Mesh(sg,mt);fm.position.set(x+Math.sin(yw)*sd*.42*s,y+2.7*s,z+Math.cos(yw)*sd*.42*s);fm.rotation.y=yw+(sd<0?Math.PI:0);fm.scale.setScalar(s);g.add(fm);}}}
+by.map((a,i)=>{if(a.length){const m=new T.InstancedMesh(u,ms[i],a.length);a.map((x,j)=>m.setMatrixAt(j,x));m.instanceMatrix.needsUpdate=!0;g.add(m);}});
 const hl=[0,1,2].map(()=>{const m=new T.Mesh(u,hm);m.visible=!1;return g.add(m),m;});
-return{group:g,focus:fc,hulls:hl,applyStyle:as,dispose:()=>{u.dispose();hm.dispose();ms.map(x=>x.dispose());}};
+return{group:g,focus:fc,hulls:hl,applyStyle:as,dispose:()=>{u.dispose();sg.dispose();hm.dispose();ms.map(x=>x.dispose());sm.map(x=>x.dispose());st.map(x=>x.dispose());}};
 };
 export const createSceneModel=(T,o={})=>{const r=buildRegionGroup(T,[{model_code:o.code||'bld_xh_machia_2f'}],o.style);return{root:r.group,applyStyle:r.applyStyle,styleVariants:model.style_variants};};
