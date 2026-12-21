@@ -14509,7 +14509,7 @@ window.__pickupInventory = (function(){
   // HUD 按钮 + 背包/仓库弹窗
   const hudWrap = document.createElement('div');
   hudWrap.id = 'invHudWrap';
-  hudWrap.style.cssText = 'position:fixed;left:12px;bottom:172px;z-index:26;display:flex;gap:8px;align-items:center';
+  hudWrap.style.cssText = 'position:fixed;left:12px;bottom:214px;z-index:26;display:flex;gap:8px;align-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none';
   hudWrap.innerHTML = `<button id="btnPickup" type="button" style="border:1px solid #38bdf8;background:rgba(15,23,42,.88);color:#e0f2fe;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">拾取 [E]</button><button id="btnBackpack" type="button" style="border:1px solid #fbbf24;background:rgba(15,23,42,.88);color:#fef3c7;padding:7px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">背包/仓库 [I]</button>`;
   document.body.appendChild(hudWrap);
 

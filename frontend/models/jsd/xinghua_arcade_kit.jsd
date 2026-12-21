@@ -17,7 +17,7 @@ fc.push({x,y,z,w:sp[0]*s,h:sp[1]*s,d:sp[2]*s,yw});o.position.set(x,y,z);o.rotati
 for(const[W,H,D,X,Y,Z,i]of P(sp)){c.position.set(X,Y,Z);c.scale.set(W,H,D);c.updateMatrix();by[i].push(o.matrix.clone().multiply(c.matrix));}
 if(k=='neon_sign'){const tx=mkSign(T,sn[si++%4]),mt=new T.MeshBasicMaterial({map:tx});st.push(tx);sm.push(mt);
 for(const sd of[1,-1]){const fm=new T.Mesh(sg,mt);fm.position.set(x+Math.sin(yw)*sd*.42*s,y+2.7*s,z+Math.cos(yw)*sd*.42*s);fm.rotation.y=yw+(sd<0?Math.PI:0);fm.scale.setScalar(s);g.add(fm);}}}
-by.map((a,i)=>{if(a.length){const m=new T.InstancedMesh(u,ms[i],a.length);a.map((x,j)=>m.setMatrixAt(j,x));m.instanceMatrix.needsUpdate=!0;g.add(m);}});
+by.map((a,i)=>{if(a.length){const m=new T.InstancedMesh(u,ms[i],a.length);a.map((x,j)=>m.setMatrixAt(j,x));m.instanceMatrix.needsUpdate=!0;m.frustumCulled=!1;g.add(m);}});
 const hl=[0,1,2].map(()=>{const m=new T.Mesh(u,hm);m.visible=!1;return g.add(m),m;});
 return{group:g,focus:fc,hulls:hl,applyStyle:as,dispose:()=>{u.dispose();sg.dispose();hm.dispose();ms.map(x=>x.dispose());sm.map(x=>x.dispose());st.map(x=>x.dispose());}};
 };
