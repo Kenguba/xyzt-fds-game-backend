@@ -14849,13 +14849,13 @@ D=()=>{for(let i=C.length;i--;)C[i].xh&&C.splice(i,1);_colGridN=-1;bl&&(scene.re
 R=()=>sv&&(F?.color.copy(sv[0]),G.toneMappingExposure=sv[1],sv=0),
 E=a=>window.__rx=(window.__rx||[]).filter(r=>r.code!==rc).concat(a||[]),
 S=(m,x,y,z,sx,sy,sz,ry)=>{m.visible=!0;m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.y=ry||0;},
-status=()=>({code:rc,ready:!!bl,active:!!bn,inZone:!!iz,style:st,placements:pn,drawCalls:bl?bl.group.children.length-3:0,hullActive:!!(bl&&bl.hulls[1].visible)}),
+status=()=>({code:rc,ready:!!bl,active:!!bn,inZone:!!iz,style:st,placements:pn,drawCalls:bl?bl.group.children.length-3:0,hullActive:!!(bl&&bl.hulls[1].visible),pilot:['machia_2f','cafe_corner','arcade_gallery','bookshop_3f']}),
 sync=async()=>{try{
 const r=(await J('https://api.game.jpedu.asia/api/regions?map_id=0')).find(x=>x.region_code===rc&&!x.deleted_at);
 if(!r){bn=pn=iz=0;D();R();E();return status();}
 const k=s=>r[s+'_mm']/1e3;bn={code:rc,minX:k('min_x'),maxX:k('max_x'),minZ:k('min_z'),maxZ:k('max_z')};E([bn]);
 const pl=await J('https://api.game.jpedu.asia/api/scene/placements?region='+rc);pn=pl.length;
-md=md||await import(URL.createObjectURL(new Blob([await(await fetch('/models/jsd/xinghua_arcade_kit.jsd')).text()],{type:'text/javascript'})));
+md=md||await import(URL.createObjectURL(new Blob([await(window.__assetCache?.getOrFetchText?window.__assetCache.getOrFetchText('/models/jsd/xinghua_arcade_kit.jsd',u=>fetch(u).then(r=>r.text())):fetch('/models/jsd/xinghua_arcade_kit.jsd').then(r=>r.text()))],{type:'text/javascript'})));
 D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);bl.focus.map(({x,z,w,h,d})=>h>6&&C.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,xh:1}));
 }catch{}return status();},
 step=()=>{
