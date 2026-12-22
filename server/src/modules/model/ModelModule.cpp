@@ -87,7 +87,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                 "model_format,jsd_path,builder_id,spatial_spec::text,bbox_spec::text,model_version,pricing_tier,price,"
                 "COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
-                "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
+                "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'stride',m.stride,'priority',m.priority,"
                 "'mount_type',m.mount_type,'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'prop_code',a.prop_code,'weapon_prop',CASE WHEN m.weapon_override<>'' THEN m.weapon_override ELSE a.weapon_prop END,'weapon_bone',a.weapon_bone,'version',a.version) "
                 "ORDER BY m.state, m.priority DESC, a.anim_code) "
                 "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
@@ -835,12 +835,12 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
         PGresult* mr = modelCode.empty()
             ? s->Query(
                 "SELECT m.model_code,m.state,m.anim_code,a.name,a.clip_source,a.clip_name,"
-                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version "
+                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version,m.stride "
                 "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
                 "WHERE m.enabled=TRUE AND a.enabled=TRUE ORDER BY m.model_code, m.state, m.priority DESC LIMIT 2000", {})
             : s->Query(
                 "SELECT m.model_code,m.state,m.anim_code,a.name,a.clip_source,a.clip_name,"
-                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version "
+                "a.duration_s,a.loop_mode,m.priority,m.speed_scale,a.skeleton_type,m.retarget_profile,a.version,m.stride "
                 "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "
                 "WHERE m.model_code=$1 AND m.enabled=TRUE AND a.enabled=TRUE ORDER BY m.state, m.priority DESC LIMIT 200", {modelCode});
         if (mr) {
@@ -853,7 +853,7 @@ void RegisterModelModule(HttpServer& http, Database& db, ServerClock& clock) {
                        "\",\"duration\":" + G(6) + ",\"loop\":" + (G(7) == "repeat" ? "true" : "false") +
                        ",\"priority\":" + G(8) + ",\"speed_scale\":" + G(9) +
                        ",\"skeleton_type\":\"" + Esc(G(10)) + "\",\"retarget_profile\":\"" + Esc(G(11)) +
-                       "\",\"version\":\"" + Esc(G(12)) + "\"}";
+                       "\",\"version\":\"" + Esc(G(12)) + "\",\"stride\":" + (PQgetisnull(mr,i,13)?S("null"):G(13)) + "}";
             }
             PQclear(mr);
         }

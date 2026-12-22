@@ -58,7 +58,7 @@ const CAMP_FENCES=[
 [-99.8,-372.5,-99.8,-363.2],[-99.8,-363.2,-85.8,-363.2],[-85.8,-363.2,-85.8,-371.5],
 [-73.2,-363.5,-58.5,-363.5],[-58.5,-363.5,-58.5,-373.8],
 ];
-export function isOnCampStone(wx,wz,pad=0){const dx=wx-CAMP_X,dz=wz-CAMP_Z,d=Math.hypot(dx,dz);if(d<6.8+pad)return true;const rw=2.207+pad;return wz<=-340&&wz>=-430&&Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<rw;}
+export function isOnCampStone(wx,wz,pad=0){const dx=wx-CAMP_X,dz=wz-CAMP_Z,d=Math.hypot(dx,dz);if(d<6.8+pad)return true;const rw=2.207+pad;if(wz>-340&&wz<=-327.9&&Math.abs(dx)<3.2)return true;return wz<=-340&&wz>=-430&&Math.min(Math.abs(dx+Math.sin(dz*0.12)*0.9),Math.abs(dz+Math.cos(dx*0.12)*0.8))<rw;}
 function segDist(px,pz,x1,z1,x2,z2){
 const vx=x2-x1,vz=z2-z1,t=clamp01(((px-x1)*vx+(pz-z1)*vz)/(vx*vx+vz*vz||1));
 return Math.hypot(px-(x1+vx*t),pz-(z1+vz*t));
@@ -406,6 +406,10 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
+const mR=mStone.clone();mR.polygonOffset=true;mR.polygonOffsetFactor=mR.polygonOffsetUnits=-2;
+const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
+for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
+rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);
 return {
 group:camp,colliders,
 animate(t){

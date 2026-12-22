@@ -675,7 +675,7 @@ bool Database::ListCharacterModels(std::vector<CharacterModelRecord>& o) {
         "c.unified_model_key,c.height_m,c.scale,c.base_hp,c.move_speed,c.run_speed,c.fly_speed,c.jump_speed,c.sort_order,"
         "COALESCE((SELECT jsonb_agg(jsonb_build_object("
         "'state',m.state,'anim_code',a.anim_code,'name',a.name,'clip_source',a.clip_source,'clip_name',a.clip_name,"
-        "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'priority',m.priority,"
+        "'duration',a.duration_s,'loop',(a.loop_mode='repeat'),'speed_scale',m.speed_scale,'stride',m.stride,'priority',m.priority,"
         "'mount_type',m.mount_type,'skeleton_type',a.skeleton_type,'retarget_profile',m.retarget_profile,'prop_code',a.prop_code,'weapon_prop',CASE WHEN m.weapon_override<>'' THEN m.weapon_override ELSE a.weapon_prop END,'weapon_bone',a.weapon_bone,'version',a.version) "
         "ORDER BY m.state, m.priority DESC, a.anim_code) "
         "FROM model_animation_mounts m JOIN animation_library a ON a.anim_code=m.anim_code "

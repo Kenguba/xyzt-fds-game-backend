@@ -779,6 +779,7 @@ CREATE TABLE IF NOT EXISTS model_animation_mounts (
     mount_type       VARCHAR(24)  NOT NULL DEFAULT 'skeletal_glb', -- 必须与 animation_library.mount_type 一致，严禁混挂
     priority         INT          NOT NULL DEFAULT 10,
     speed_scale      NUMERIC(6,3) NOT NULL DEFAULT 1.000,
+    stride REAL,
     retarget_profile VARCHAR(32)  NOT NULL DEFAULT 'auto',-- direct | polyfork_tpose_to_apose | mecha_script | auto
     weapon_override  VARCHAR(32)  NOT NULL DEFAULT '',    -- 按角色覆盖手持武器：如 soldier->gun, ranger->bow
     enabled          BOOLEAN      NOT NULL DEFAULT TRUE,
@@ -792,6 +793,7 @@ CREATE TABLE IF NOT EXISTS model_animation_mounts (
 
 ALTER TABLE model_animation_mounts ADD COLUMN IF NOT EXISTS mount_type      VARCHAR(24) NOT NULL DEFAULT 'skeletal_glb';
 ALTER TABLE model_animation_mounts ADD COLUMN IF NOT EXISTS weapon_override VARCHAR(32) NOT NULL DEFAULT '';
+ALTER TABLE model_animation_mounts ADD COLUMN IF NOT EXISTS stride REAL;
 
 CREATE INDEX IF NOT EXISTS idx_model_anim_mounts_lookup
     ON model_animation_mounts (model_code, state, priority DESC)

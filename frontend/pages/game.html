@@ -349,7 +349,11 @@ globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
 globalThis.__G63_RBG = { RoundedBoxGeometry };
 import * as CANNON from 'cannon-es';
-import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS, LAYER_STATIC_BLD, LAYER_VEHICLE, LAYER_HERO, LAYER_NPC, LAYER_ZOMBIE, LAYER_JSD_PROXY, WorldSpatialHashGrid, sweptCircleVsBoxTOI, resolveImpulse2D, verifyAndRegisterJsdProxy, applyDitherLodMaterial } from '/shared/world-core.js';
+import { resolveApiBase, ApiClient, ScriptZoneManager, TerrainV1, SharedResourcePool, buildCanonicalRoadNetwork, JsdModelRegistry, alignAndVerifyModelBBox, verifyVersionFreeze, createHeroTurntable, bindAnimationsFromManifest, DEFAULT_HUMANOID_MOUNTS, resolveStride, calcLocomotionCadence, LAYER_STATIC_BLD, LAYER_VEHICLE, LAYER_HERO, LAYER_NPC, LAYER_ZOMBIE, LAYER_JSD_PROXY, WorldSpatialHashGrid, sweptCircleVsBoxTOI, resolveImpulse2D, verifyAndRegisterJsdProxy, applyDitherLodMaterial } from '/shared/world-core.js';
+const _getMSt=(c,st)=>{const m=(window.__unifiedModelsCatalog?.living_models||[]).find(x=>x.model_code===c)?.animation_mounts?.find(a=>a.state===st);return m&&+m.stride>0.05?m:null;};
+const _syncCadence=(ch,ak,sp,h=1.72)=>{const st=ak==='SprintUAL'||ak==='Sprint'?'sprint':ak==='Run'?'run':'walk';const sv=ch?.strides?.[st];const act=ch?.current;const r=calcLocomotionCadence(sp,resolveStride(sv?{stride:sv}:_getMSt(ch?.modelCode||ch?.key,st),st,ch?.heightM||h),act?.getClip?.()?.duration||1);if(act)act.setEffectiveTimeScale(r.moving?r.timeScale:0);return r;};
+const _syncNpcMove=(n,sp)=>{const cl=sp<0.05?'Idle':(sp>=2.6&&n.actions.Run?'Run':'Walk');if(n.curAnim!==cl){n.play(cl,0.15);n.curAnim=cl;}if(cl!=='Idle')_syncCadence(n,cl,sp);else if(n.current)n.current.setEffectiveTimeScale(1);};
+window.__syncLocomotionCadence=_syncCadence;window.__calcLocomotionCadence=calcLocomotionCadence;
 import { createShutoVehicleCluster } from '/shared/shuto-vehicle-audio.js';
 import { createInfiniteWorldChunks } from '/shared/infinite-world-chunks.js';
 import { createAssetCacheLayer } from '/shared/asset-cache-layer.js';
@@ -2932,8 +2936,7 @@ function updateNpcKnock(npc, dt){
       npc.state = npc.stand ? 'stand' : 'walk'; npc.stateT = 0;
       if(npc.stand) npc.play(npc.actions[npc.standAnim] ? npc.standAnim : 'Idle', 0.2);
       else {
-        npc.play(npc.speed > 2 ? 'Run' : 'Walk', 0.2);
-        if(npc.current) npc.current.setEffectiveTimeScale(npc.speed > 2 ? npc.speed/6.2 : npc.speed/3.2);
+        const _kn=npc.speed>2?'Run':'Walk';npc.play(_kn,0.2);_syncCadence(npc,_kn,npc.speed);
       }
     }
   }
@@ -2998,14 +3001,10 @@ function makeFallbackHero(){
         anim.onceT += dt;
         if(anim.once !== 'Death' && anim.onceT >= anim.onceDur){ anim.once = null; anim.onceT = 0; anim.onceDur = 0; }
       }
-      const cur = anim.once || (heroHealth.dead ? 'Death' : (flying ? 'Flight' : (air ? 'Jump' : (spd > 4.2 ? 'Run' : (spd > 0.25 ? 'Walk' : 'Idle')))));
-      const p = anim.onceDur > 0 ? Math.min(1, anim.onceT / anim.onceDur) : 0;
-      const strideLen = cur === 'Run' ? 1.85 : 1.25;
-      if(spd > 0.25 && !air && !flying && cur !== 'Death'){
-        anim.walkPhase += (spd / strideLen) * Math.PI * 2 * dt;
-      } else if(cur === 'Idle'){
-        anim.walkPhase += dt * 1.6;
-      }
+      const cur=anim.once||(heroHealth.dead?'Death':(flying?'Flight':(air?'Jump':(spd>7.8?'Sprint':(spd>4.2?'Run':(spd>=0.05?'Walk':'Idle'))))));
+      const p=anim.onceDur>0?Math.min(1,anim.onceT/anim.onceDur):0,_ms=cur==='Sprint'?'sprint':cur==='Run'?'run':'walk';
+      const _mc=calcLocomotionCadence(spd,resolveStride(_getMSt('sky_flyer',_ms),_ms,2.45));
+      if(_mc.moving&&!air&&!flying&&cur!=='Death')anim.walkPhase+=_mc.cadence*Math.PI*2*dt;
       const previewMode = !!st.preview;
       const aliveFx = cur !== 'Death';
       const showFlightFx = (flying || cur === 'Takeoff') && aliveFx;
@@ -3613,6 +3612,7 @@ async function loadCharacters(){
         const k = stateKeyMap[st] || st;
         const act = ch.mixer.clipAction(entry.clip);
         if(entry.mount && Number.isFinite(Number(entry.mount.speed_scale))) act.setEffectiveTimeScale(Number(entry.mount.speed_scale));
+        if(+entry.mount?.stride>0.05)(ch.strides=ch.strides||{})[st]=+entry.mount.stride;
         ch.actions[k] = act;
       }
       if(ch.play && ch.actions.Idle) ch.play('Idle', 0.12);
@@ -3671,8 +3671,7 @@ async function loadCharacters(){
     const npc = makeCharacter(key, 1.66 + Math.random() * 0.12, true);
     const t = Math.random();
     npc.holder.position.set(x0 + (x1 - x0) * t, 0, z + (Math.random() - 0.5) * 0.5);
-    npc.play(speed > 2 ? 'Run' : 'Walk', 0);
-    if(npc.current) npc.current.setEffectiveTimeScale(speed > 2 ? speed/6.2 : speed/3.2);
+    const _in=speed>2?'Run':'Walk';npc.play(_in,0);_syncCadence(npc,_in,speed);
     npc.holder.visible = false;
     resolveCollision(npc.holder.position, 0.36, 1.72, { skipChars: true });
     npc.holder.position.y = groundHeightAt(npc.holder.position.x, npc.holder.position.z, 1.2);
@@ -3712,9 +3711,8 @@ async function loadCharacters(){
       npc.runSpeed = +rn.toFixed(2);
       npc.speed = +Math.max(1.1, Math.min(7.2, spd)).toFixed(2);
       npc.speedSource = rb.initial_speed ? 'backend_role_behavior' : 'backend_living_models';
-      const clipName = (mode === 'run' || mode === 'jog' || npc.speed >= 2.6) ? 'Run' : 'Walk';
-      npc.play(clipName, 0);
-      if(npc.current) npc.current.setEffectiveTimeScale(clipName === 'Run' ? npc.speed / 5.4 : npc.speed / 2.8);
+      if(Array.isArray(row.animation_mounts)){npc.strides={};for(const m of row.animation_mounts)if(+m.stride>0.05)npc.strides[m.state]=+m.stride;}
+      const clipName=(mode==='run'||mode==='jog'||npc.speed>=2.6)?'Run':'Walk';npc.play(clipName,0);_syncCadence(npc,clipName,npc.speed,+row.height_m||1.72);
       manifest.push({ model_code: npc.modelCode, name: npc.displayName, key: npc.key, initial_mode: mode, speed: npc.speed, move_speed: npc.moveSpeed, run_speed: npc.runSpeed, source: npc.speedSource });
     }
     window.__npcManifest = manifest;
@@ -4004,14 +4002,14 @@ function updateCharacters(dt, stepMode = false){
     if(nearZ){
       npc.fleeing = true;
       const fx = (p.x - nearZ.x) / Math.max(0.05, nearZD), fz = (p.z - nearZ.z) / Math.max(0.05, nearZD);
-      const fleeSpd = 5.2;
+      const fleeSpd = 5.2, fX = p.x, fZ = p.z;
       p.x += fx * fleeSpd * dt; p.z += fz * fleeSpd * dt;
       resolveCollision(p, 0.36, 1.72, { skipChars: true });
       p.y = groundHeightAt(p.x, p.z, p.y + 0.55);
       npc.simX = p.x; npc.simY = p.y; npc.simZ = p.z;
       npc.holder.position.set(p.x, p.y, p.z);
       npc.holder.rotation.y = Math.atan2(fx, fz);
-      if(npc.actions.Run && npc.curAnim !== 'Run'){ npc.play('Run', 0.15); npc.curAnim = 'Run'; }
+      _syncNpcMove(npc, Math.hypot(p.x - fX, p.z - fZ) / Math.max(dt, 1e-4));
       continue;
     } else if(npc.fleeing){
       npc.fleeing = false; npc.curAnim = '';
@@ -4062,6 +4060,7 @@ function updateCharacters(dt, stepMode = false){
     const moved = Math.hypot(p.x - oldX, p.z - oldZ);
     if(moved < npc.speed * dt * 0.15){ npc.stuckT = (npc.stuckT || 0) + dt; if(npc.stuckT > 0.9){ npc.dir *= -1; npc.avoidZ = 0; npc.stuckT = 0; } }
     else npc.stuckT = 0;
+    _syncNpcMove(npc, moved / Math.max(dt, 1e-4));
     p.y = groundHeightAt(p.x, p.z, p.y + 0.55);
     if(window.__stairSystem && window.__stairSystem.applyEntityStairAlignment) window.__stairSystem.applyEntityStairAlignment('npc_' + _ni, p);
     npc.simX = p.x; npc.simY = p.y; npc.simZ = p.z;
@@ -4351,17 +4350,14 @@ function updateCharacters(dt, stepMode = false){
     // R32 根因修抖(RC-1C/1E)：三档迟滞带防阈值抖动 + SprintUAL 同步锁步频
     const sp = heroState.speed, curL = heroState.locoState || 'Idle';
     let animName = curL;
-    if(curL === 'Idle'){ if(sp > 0.32) animName = 'Walk'; }
-    else if(curL === 'Walk'){ if(sp < 0.20) animName = 'Idle'; else if(sp > 5.7) animName = 'Run'; }
+    if(sp < 0.05) animName = 'Idle';
+    else if(curL === 'Idle'){ animName = sp > 5.7 ? 'Run' : 'Walk'; }
+    else if(curL === 'Walk'){ if(sp > 5.7) animName = 'Run'; }
     else if(curL === 'Run'){ if(sp < 5.2) animName = 'Walk'; else if(sp > 8.8 && hero.actions.SprintUAL) animName = 'SprintUAL'; }
     else if(curL === 'SprintUAL'){ if(sp < 8.2) animName = 'Run'; }
     if(animName === 'SprintUAL' && !hero.actions.SprintUAL) animName = 'Run';
-    heroState.locoState = animName;
-    hero.play(animName);
-    if(hero.current) hero.current.setEffectiveTimeScale(
-      animName === 'Walk' ? THREE.MathUtils.clamp(sp / 3.2, 0.65, 1.45)
-      : animName === 'Run' ? THREE.MathUtils.clamp(sp / 6.2, 0.80, 1.50)
-      : animName === 'SprintUAL' ? THREE.MathUtils.clamp(sp / 9.2, 0.85, 1.35) : 1);
+    heroState.locoState = animName; hero.play(animName);
+    if(animName === 'Idle'){ if(hero.current) hero.current.setEffectiveTimeScale(1); } else _syncCadence(hero, animName, sp);
   }
   if(heroState.landCushion > 0) heroState.landCushion = Math.max(0, heroState.landCushion - dt);
   if(!stepMode){
@@ -13863,7 +13859,7 @@ window.__grassMacroZone = (function(){
     for(let i = 0; i < segs.length; i++){
       const s = segs[i];
       if(Number.isFinite(s.x1) && Number.isFinite(s.z1) && Number.isFinite(s.x2) && Number.isFinite(s.z2)){
-        roads.push({ x1: s.x1, z1: s.z1, x2: s.x2, z2: s.z2, hw: (s.width || 10) * 0.5 });
+        roads.push({ x1: s.x1, z1: s.z1, x2: s.x2, z2: s.z2, hw: Math.max(14, s.width || 10) * 0.5 + 1.2 });
       }
     }
     const waters = [];
