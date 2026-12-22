@@ -332,7 +332,7 @@ g.computeVertexNormals();return g;
 function buildCampVillage(THREE,heightFn){
 const camp=new THREE.Group();camp.name='CampVillageNorth';
 const yAt=(x,z)=>heightFn?heightFn(x,z):0,T=THREE;
-const {daisTex,stoneTex}=buildLayerTextures(T);
+const {daisTex,stoneTex,stoneBump}=buildLayerTextures(T);
 const M=(c,r=0.88,o={})=>new T.MeshStandardMaterial({color:c,roughness:r,...o});
 const mStone=M(0xd2c4ae,0.9,{map:stoneTex}),mDais=M(0xffffff,0.88,{map:daisTex}),mSide=M(0xb7aa95,0.92);
 const mWood=M(0x9b6e44),mDark=M(0x624227,0.9),mCanvas=M(0xe2d5be);
@@ -406,7 +406,7 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
-const mR=mStone.clone();mR.polygonOffset=true;mR.polygonOffsetFactor=mR.polygonOffsetUnits=-2;
+const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.28,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.125;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
 const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
 for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
 rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);

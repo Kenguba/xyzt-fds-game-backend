@@ -1417,7 +1417,7 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
         push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.12, r.width), cx, 0.08 + yo, cz, ry);
         push('pier', 0x9aa0a6, new THREE.BoxGeometry(len + 0.6, 0.52, r.width + 2.4), cx, -0.22, cz, ry);
         for(const sg of [-1, 1]){
-          push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
+          push('sidewalk', 0x8f9296, new THREE.BoxGeometry(len, 0.18, 1.15), cx + px*sg*(r.width/2 + 0.58), 0.16 + yo, cz + pz*sg*(r.width/2 + 0.58), ry);
           push('parapet', 0xb9bec4, new THREE.BoxGeometry(len, 0.34, 0.22), cx + px*sg*(r.width/2 + 1.06), 0.36 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
           push('rail', 0x8a949c, new THREE.BoxGeometry(len, 0.09, 0.12), cx + px*sg*(r.width/2 + 1.06), 0.88 + yo, cz + pz*sg*(r.width/2 + 1.06), ry);
           for(let pt = 0.6; pt <= len - 0.5; pt += 2.6){
@@ -1430,7 +1430,9 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
       } else {
         push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
         if(r.kind !== 'quay'){
-          for(const sg of [-1, 1]) push('sidewalk', 0xd4d0c6, new THREE.BoxGeometry(len, 0.05, 1.2), cx + px*sg*(r.width/2 + 0.6), 0.11 + yo, cz + pz*sg*(r.width/2 + 0.6), ry);
+          for(const sg of [-1, 1]){const sx=cx+px*sg*(r.width/2+.6),sz=cz+pz*sg*(r.width/2+.6),a=Math.min(x1,x2),b=Math.max(x1,x2);
+            if(Math.abs(uz)<.05&&sz>-331&&sz<-325&&a<-83.2&&b>-76.8){for(const[p0,p1]of[[a,-83.2],[-76.8,b]])if(p1-p0>.2)push('sidewalk',0x8f9296,new THREE.BoxGeometry(p1-p0,.05,1.2),(p0+p1)/2,.11+yo,sz,0);}
+            else push('sidewalk',0x8f9296,new THREE.BoxGeometry(len,.05,1.2),sx,.11+yo,sz,ry);}
         }
         const step = core ? 5 : 10;
         for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(len, 0.03, 0.12), cx + px*sg, 0.14 + yo, cz + pz*sg, ry);

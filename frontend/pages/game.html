@@ -44,22 +44,15 @@
   .sheet td:last-child,.sheet th:last-child{text-align:right}
   #fdsGate{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse 80% 55% at 50% 18%,rgba(34,76,126,.48) 0%,rgba(12,24,42,.92) 52%,#050912 100%);padding:20px 16px;box-sizing:border-box;overflow:hidden}
   #fdsGate::before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(120,180,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(120,180,255,.045) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(circle at 50% 42%,rgba(0,0,0,.75),transparent 76%);pointer-events:none}
-  .dragon-eye-stage{position:relative;width:min(80vw,280px);height:112px;flex:none;pointer-events:none;filter:drop-shadow(0 12px 32px rgba(245,184,76,.36))}
-  .dragon-eye-frame{position:absolute;inset:0;width:100%;height:100%;transition:opacity .12s ease-out}
-  .dragon-eye-frame.slow{transition:opacity .38s ease-in-out}
+  .gate-sky{width:min(86vw,340px);height:112px;flex:none;pointer-events:none;filter:drop-shadow(0 10px 26px rgba(41,151,255,.28))}
   #fdsGate.hidden{display:none}
-  .gate-card{box-sizing:border-box;position:relative;width:min(calc(100vw - 32px),480px);max-height:84dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(28,28,30,.96);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:24px 26px 20px;box-shadow:0 28px 80px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.08);color:#eaf2fc;font-size:13px}
-  .gate-eyebrow{font-size:10px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:#a1a1a6;margin-bottom:4px}
-  .gate-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
-  .gate-card h2{margin:0;font-size:19px;font-weight:600;color:#f5f5f7;letter-spacing:.03em}
+  .gate-card{box-sizing:border-box;position:relative;width:min(calc(100vw - 32px),440px);max-height:84dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(24,28,38,.94);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:22px 24px 18px;box-shadow:0 24px 72px rgba(0,0,0,.62);color:#eaf2fc;font-size:13px}
+  .gate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .gate-card h2{margin:0;font-size:20px;font-weight:700;color:#f5f5f7;letter-spacing:.04em}
   .gate-close{padding:6px 13px;font-size:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#e5e5ea;border-radius:999px;cursor:pointer;white-space:nowrap}
   .gate-close:hover{background:rgba(255,255,255,.16);color:#fff}
-  .gate-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;margin-bottom:14px}
-  .gate-badge.on{background:rgba(41,151,255,.14);color:#2997ff;border:1px solid rgba(41,151,255,.35)}.gate-badge.off{background:rgba(255,255,255,.06);color:#a1a1a6;border:1px solid rgba(255,255,255,.14)}
-  .gate-guest-cta{width:100%;padding:13px 16px;font-size:15px;font-weight:750;letter-spacing:.03em;background:#2997ff;color:#fff;border:none;border-radius:12px;margin-bottom:12px;box-shadow:none;cursor:pointer}
+  .gate-guest-cta{width:100%;padding:13px 16px;font-size:15px;font-weight:750;letter-spacing:.03em;background:#2997ff;color:#fff;border:none;border-radius:12px;margin-bottom:14px;cursor:pointer}
   .gate-guest-cta:hover{filter:brightness(1.06)}
-  .gate-sep{display:flex;align-items:center;gap:10px;font-size:11px;color:#6e6e73;text-align:center;margin:8px 0 12px}
-  .gate-sep::before,.gate-sep::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.12)}
   .gate-row{margin-bottom:11px}.gate-row label{display:block;font-size:11px;color:#a1a1a6;margin-bottom:5px;letter-spacing:.02em}
   .gate-row input,.gate-row select{width:100%;box-sizing:border-box;padding:10px 13px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#f5f5f7;border-radius:10px;font-size:13px;outline:none}
   .gate-row input:focus,.gate-row select:focus{border-color:#2997ff;box-shadow:0 0 0 2px rgba(41,151,255,.25)}
@@ -187,59 +180,43 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
   <div id="stats" hidden></div>
 </section>
 <div id="fdsGate" role="dialog" aria-label="登录与Home入口">
-  <div id="dragonEyeStage" class="dragon-eye-stage" aria-hidden="true">
-    <svg id="deFrameOpen" class="dragon-eye-frame" style="opacity:1" viewBox="0 0 260 112" xmlns="http://www.w3.org/2000/svg">
-      <defs><radialGradient id="deIris" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff4b8"/><stop offset="48%" stop-color="#f09c2b"/><stop offset="88%" stop-color="#9e360f"/><stop offset="100%" stop-color="#2b0c06"/></radialGradient></defs>
-      <path d="M52,32 L66,10 L76,28 L104,16 L116,28 L130,6 L144,28 L156,16 L184,28 L194,10 L208,32 Z" fill="#1e3148" stroke="#c89a4c" stroke-width="1.4"/>
-      <path d="M18,62 Q130,10 242,62 Q130,114 18,62 Z" fill="#0d1724" stroke="#d8aa54" stroke-width="2.6"/>
-      <circle cx="130" cy="62" r="26" fill="url(#deIris)"/>
-      <ellipse cx="130" cy="62" rx="4.5" ry="20" fill="#080a0e"/>
-      <circle cx="121" cy="52" r="4.2" fill="#fff9dc" opacity="0.88"/>
-    </svg>
-    <svg id="deFrameHalf" class="dragon-eye-frame" style="opacity:0" viewBox="0 0 260 112" xmlns="http://www.w3.org/2000/svg">
-      <path d="M52,32 L66,10 L76,28 L104,16 L116,28 L130,6 L144,28 L156,16 L184,28 L194,10 L208,32 Z" fill="#1e3148" stroke="#c89a4c" stroke-width="1.4"/>
-      <path d="M18,62 Q130,42 242,62 Q130,86 18,62 Z" fill="#0d1724" stroke="#d8aa54" stroke-width="2.6"/>
-      <ellipse cx="130" cy="62" rx="22" ry="11" fill="#d97b1e"/>
-      <ellipse cx="130" cy="62" rx="3.8" ry="10" fill="#080a0e"/>
-    </svg>
-    <svg id="deFrameClosed" class="dragon-eye-frame" style="opacity:0" viewBox="0 0 260 112" xmlns="http://www.w3.org/2000/svg">
-      <path d="M52,32 L66,10 L76,28 L104,16 L116,28 L130,6 L144,28 L156,16 L184,28 L194,10 L208,32 Z" fill="#1e3148" stroke="#c89a4c" stroke-width="1.4"/>
-      <path d="M18,62 Q130,68 242,62" fill="none" stroke="#d8aa54" stroke-width="3" stroke-linecap="round"/>
-    </svg>
-  </div>
+  <svg class="gate-sky" viewBox="0 0 320 112" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs><radialGradient id="ykSun" cx="50%" cy="62%" r="58%"><stop offset="0%" stop-color="#8fd3ff" stop-opacity=".55"/><stop offset="65%" stop-color="#2997ff" stop-opacity=".16"/><stop offset="100%" stop-color="#0a1628" stop-opacity="0"/></radialGradient></defs>
+    <rect width="320" height="112" fill="url(#ykSun)"/>
+    <path d="M36 50Q54 36 78 44Q96 32 120 46H26Z M208 42Q228 28 252 38Q272 30 290 44H198Z" fill="#d9eeff" opacity=".22"/>
+    <path d="M0 96H26V72H44V96H56V56H74V96H92V38L108 20L124 38V96H144V60H168V96H188V48H206V96H226V66H244V96H264V54H282V96H320V112H0Z" fill="#0d1e34" opacity=".92"/>
+    <circle cx="236" cy="70" r="18" fill="none" stroke="#6ec1ff" stroke-width="2" opacity=".7"/>
+    <path d="M0 96H320" stroke="#6ec1ff" stroke-width="1.2" opacity=".45"/>
+  </svg>
   <div class="gate-card">
-    <div class="gate-eyebrow">FDSGAME · YOKOHAMA OPEN WORLD</div>
     <div class="gate-head">
-      <h2>Cloud Access · 账号与大世界联动</h2>
-      <button id="gateCloseBtn" class="gate-close" type="button">Skip · 进世界 ×</button>
+      <h2>横滨大世界</h2>
+      <button id="gateCloseBtn" class="gate-close" type="button">跳过 ×</button>
     </div>
-    <span id="gateStatus" class="gate-badge off">Connecting / 正在探活 /api/ping ...</span>
     <div id="gateLoginPane">
-      <button id="gateGuestBtn" class="gate-guest-cta" type="button">Quick Play · 免登录游客进入</button>
-      <div class="gate-sep">Or Sign In with Account / 正式账号登录注册</div>
-      <div class="gate-row"><label>Account / 账号（仅自动填充，不自动登录）</label><input id="gateAcc" type="text" autocomplete="username" placeholder="Enter account / 输入账号"></div>
-      <div class="gate-row"><label>Password / 密码（RSA-OAEP-256 端到端加密）</label><input id="gatePwd" type="password" autocomplete="current-password" placeholder="Enter password / 输入密码"></div>
+      <button id="gateGuestBtn" class="gate-guest-cta" type="button">游客进入</button>
+      <div class="gate-row"><label>账号</label><input id="gateAcc" type="text" autocomplete="username" placeholder="输入账号"></div>
+      <div class="gate-row"><label>密码</label><input id="gatePwd" type="password" autocomplete="current-password" placeholder="输入密码"></div>
       <div id="gateRegExtra" style="display:none">
-        <div class="gate-row"><label>昵称</label><input id="gateNick" type="text" placeholder="显示昵称（留空默认同账号）"></div>
-        <div class="gate-row"><label>性别（可选）</label><select id="gateSex"><option value="0">保密</option><option value="1">男</option><option value="2">女</option></select></div>
+        <div class="gate-row"><label>昵称</label><input id="gateNick" type="text" placeholder="昵称（可选）"></div>
+        <div class="gate-row"><label>性别</label><select id="gateSex"><option value="0">保密</option><option value="1">男</option><option value="2">女</option></select></div>
       </div>
       <div class="gate-btns">
         <button id="gateSubmitBtn" type="button">登录</button>
         <button id="gateToggleReg" class="secondary" type="button">注册账号</button>
-        <button id="gateRetryPing" class="secondary" type="button">重新探活</button>
       </div>
       <div id="gateMsg" class="gate-msg"></div>
       <details id="gateAdv" class="gate-adv">
-        <summary>高级设置（后端地址：默认正式服）</summary>
-        <div class="gate-row" style="margin-top:6px"><label>后端 API 地址（已预填正式服，仅修改后持久化覆盖）</label><input id="gateApiBase" type="url" value="https://api.game.jpedu.asia" placeholder="https://api.game.jpedu.asia"></div>
-        <div class="gate-btns" style="margin-top:4px"><button id="gateResetApi" class="secondary" type="button">恢复正式服默认地址</button></div>
+        <summary>高级设置</summary>
+        <div class="gate-row" style="margin-top:6px"><label>服务器地址</label><input id="gateApiBase" type="url" value="https://api.game.jpedu.asia" placeholder="https://api.game.jpedu.asia"></div>
+        <div class="gate-btns" style="margin-top:4px"><button id="gateResetApi" class="secondary" type="button">恢复默认</button></div>
       </details>
     </div>
     <div id="gateHomePane" style="display:none">
       <div id="gateHomeInfo" class="gate-kv"></div>
       <details id="gateUpgradeBox" class="gate-adv" style="display:none;margin-top:6px">
-        <summary>绑定 / 升级正式账号（改掉默认占位密码，保留进度）</summary>
-        <div class="gate-row" style="margin-top:6px"><label>设置新密码（6-256 位，RSA-OAEP-256 加密）</label><input id="gateNewPwd" type="password" autocomplete="new-password" placeholder="设置正式登录密码"></div>
+        <summary>绑定 / 升级正式账号</summary>
+        <div class="gate-row" style="margin-top:6px"><label>新密码（6-256 位）</label><input id="gateNewPwd" type="password" autocomplete="new-password" placeholder="设置正式登录密码"></div>
         <div class="gate-btns" style="margin-top:4px"><button id="gateUpgradeBtn" type="button">确认升级并改密</button></div>
         <div id="gateUpgradeMsg" class="gate-msg"></div>
       </details>
@@ -863,6 +840,7 @@ window.__assetCache = {
   cacheName: 'fdsgame-static-v1',
   getOrFetch: (url, fn) => _assetLayer.getOrFetchStatic(url, fn),
   getOrFetchArrayBuffer: (url, fn) => _assetLayer.getOrFetchStatic(url, fn),
+  getOrFetchText: (url, fn) => _assetLayer.getOrFetchText(url, fn),
   stats: () => _assetLayer.stats()
 };
 
@@ -1722,7 +1700,7 @@ async function fetchJsonCached(url, opts={}){
   const t0 = performance.now();
   const { timeoutMs=12000, retries=2, ...fetchOpts } = opts || {};
   try{
-    const txt = await fetchWithRetry(url, { timeoutMs, retries, fetchOpts, asText:true });
+    const txt = window.__assetCache?.getOrFetchText ? await window.__assetCache.getOrFetchText(url, u => fetchWithRetry(u, { timeoutMs, retries, fetchOpts, asText:true })) : await fetchWithRetry(url, { timeoutMs, retries, fetchOpts, asText:true });
     const h = fnv1a32(txt);
     const parsed = JSON.parse(txt);
     _jsonCache.set(key, parsed, txt.length * 2, h, performance.now() - t0);
@@ -2408,6 +2386,7 @@ const CHARACTERS = [
   { key:'char_doctor', url:'models/char_doctor.glb', bytes:250152 },
 ];
 const charTemplates = new Map();
+if(window.__assetCache){window.__assetCache.getOrFetch(CHARACTERS[0].url).catch(()=>{});['models/anim_combat.json','models/anim_ual.json','models/anim_ual2.json'].forEach(u=>window.__assetCache.getOrFetchText?.(u).catch(()=>{}));}
 const mixers = [];
 function makeCharacter(key, height = 1.72, castShadow = false){
   const tpl = charTemplates.get(key);
@@ -3055,36 +3034,29 @@ async function loadCharacters(){
   window.__alignAndVerifyModelBBox = alignAndVerifyModelBBox;
   window.__verifyVersionFreeze = verifyVersionFreeze;
   const _apiBase = (typeof resolveApiBase === 'function') ? resolveApiBase() : '';
-  try{
+  const _t0 = performance.now(), _st0 = window.__assetCache?.stats?.() || {};
+  const _h0 = (_st0.memHits||0)+(_st0.csHits||0)+(_st0.idbHits||0);
+  const _ct = window.__charLoadTiming = { manifestMs:0, fetchMs:0, parseMs:0, bindMs:0, totalMs:0, cacheHit:false };
+  const _metaP = (async()=>{ try{
     const [_r, _mr] = await Promise.all([
       fetch((_apiBase || '') + '/api/characters', { cache:'no-cache' }).catch(() => null),
       fetch((_apiBase || '') + '/api/models?category=living', { cache:'no-cache' }).catch(() => null),
     ]);
-    const _d = (_r && _r.ok) ? await _r.json() : null;
-    const _md = (_mr && _mr.ok) ? await _mr.json() : null;
-    const _chars = (_d && Array.isArray(_d.characters)) ? _d.characters : [];
-    const _living = (_md && Array.isArray(_md.living_models)) ? _md.living_models : [];
+    const _d = (_r && _r.ok) ? await _r.json() : null, _md = (_mr && _mr.ok) ? await _mr.json() : null;
+    const _chars = (_d && Array.isArray(_d.characters)) ? _d.characters : [], _living = (_md && Array.isArray(_md.living_models)) ? _md.living_models : [];
     if(_chars.length || _living.length){
       const _map = { char_hero:'soldier', char_ranger:'ranger', char_robert:'robert', char_woman:'yuki', char_office:'npc_office_m', char_runner:'npc_student_f', char_worker:'npc_tall_guard', char_doctor:'zombie_spitter' };
       const _resolvedUrls = {};
       for(const c of CHARACTERS){
-        const code = _map[c.key];
-        const rec = _chars.find(x => x.code === code);
-        const lrec = _living.find(x => x.model_code === code);
-        const nextUrl = (rec && rec.model_asset && !String(rec.model_asset).startsWith('script:'))
-          ? rec.model_asset
-          : (lrec && lrec.resource_manifest && lrec.resource_manifest.glb ? lrec.resource_manifest.glb : null);
+        const code = _map[c.key], rec = _chars.find(x => x.code === code), lrec = _living.find(x => x.model_code === code);
+        const nextUrl = (rec && rec.model_asset && !String(rec.model_asset).startsWith('script:')) ? rec.model_asset : (lrec && lrec.resource_manifest && lrec.resource_manifest.glb ? lrec.resource_manifest.glb : null);
         if(nextUrl){ c.url = nextUrl; _resolvedUrls[code || c.key] = nextUrl; }
       }
-      window.__charModelSource = 'backend';
-      window.__resolvedCharModelUrls = _resolvedUrls;
-    } else {
-      window.__charModelSource = 'offline-fallback';
-    }
-  }catch(_e){ window.__charModelSource = 'offline-fallback'; }
-  // R31 优先级：先独享带宽拉取主角士兵，立即可见可操作，不再被其余 8 个角色(3.6MB)或 134 个远景模型阻塞
-  const heroSpec = CHARACTERS[0];
-  let heroBytes = 0;
+      window.__charModelSource = 'backend'; window.__resolvedCharModelUrls = _resolvedUrls;
+    } else window.__charModelSource = 'offline-fallback';
+  }catch(_e){ window.__charModelSource = 'offline-fallback'; } _ct.manifestMs = Math.round(performance.now()-_t0); })();
+  const _animP = Promise.all(['models/anim_combat.json','models/anim_mocap.json','models/anim_ual.json','models/anim_ual2.json','models/anim_climb.json','models/anim_ladder.json'].map(u => fetchJsonCached(u)));
+  const heroSpec = CHARACTERS[0]; let heroBytes = 0; const _tf0 = performance.now();
   try{
     progressText.textContent = '正在优先加载主角模型...';
     const gltf = await loader.loadAsync(heroSpec.url, (d)=>{
@@ -3092,37 +3064,31 @@ async function loadCharacters(){
       const pct = Math.min(18, Math.round(heroBytes / Math.max(1, heroSpec.bytes) * 18));
       setLoadProgress(pct, `优先加载主角 ${(heroBytes/1048576).toFixed(2)}/${(heroSpec.bytes/1048576).toFixed(2)} MB`);
     }, { timeoutMs:15000, retries:2 });
+    _ct.fetchMs = Math.round(performance.now()-_tf0);
+    const _tp0 = performance.now();
     charTemplates.set(heroSpec.key, gltf);
     hero = makeCharacter('char_hero', 1.72, true);
+    _ct.parseMs = Math.round(performance.now()-_tp0);
   }catch(err){
     console.warn('主角模型加载超时/失败，启用占位主角保底可玩', err);
     hero = makeFallbackHero();
   }
+  const _st1 = window.__assetCache?.stats?.() || {};
+  _ct.cacheHit = ((_st1.memHits||0)+(_st1.csHits||0)+(_st1.idbHits||0)) > _h0;
   hero.holder.position.copy(heroState.pos);
   window.__heroSoldier = hero;
   hero.holder.traverse(o=>{ if(o.isBone) o.userData.rest=o.rotation.clone(); o.userData.restQ=o.quaternion.clone(); });
   window.__heroReady = true;
   setFollowMode(); snapCamera = true;
   _resolveHeroReady(hero);
-
-  // 其余 8 个配角/NPC 后台容错并行加载（单人失败绝不拖垮主角与世界）
-  await Promise.allSettled(CHARACTERS.slice(1).map(async c => {
-    try{
-      const gltf = await loader.loadAsync(c.url, null, { timeoutMs:12000, retries:1 });
-      charTemplates.set(c.key, gltf);
-    }catch(e){ console.warn('配角/NPC 模型跳过', c.key, e); }
-  }));
-  if(charTemplates.has('char_ranger')){
-    window.__heroRanger = makeCharacter('char_ranger', 1.72, true);
-    window.__heroRanger.holder.visible = false;
-    window.__heroRanger.holder.traverse(o=>{ if(o.isBone) o.userData.rest=o.rotation.clone(); o.userData.restQ=o.quaternion.clone(); });
-  }
-  // 社区骨骼动画：KayKit Character Animations 1.1 Rig_Medium_CombatMelee（Kay Lousberg, CC0）
-  // 离线世界空间重定向烘焙 models/anim_combat.json，打击/格挡/挥拳/脚踢真 clip 套双主角
+  const _tb0 = performance.now();
   try{
-    const [animData, mocap, ual, ual2, climbAnim, ladderAnim] = await Promise.all([
-      'models/anim_combat.json','models/anim_mocap.json','models/anim_ual.json','models/anim_ual2.json','models/anim_climb.json','models/anim_ladder.json'
-    ].map(u => fetchJsonCached(u))); // 动画并行加载走哈希 LRU 缓存（死数据已剔）
+    const [animData, mocap, ual, ual2, climbAnim, ladderAnim] = await _animP;
+    const _npcP = (async()=>{ await _metaP; const list = CHARACTERS.slice(1); let ni = 0;
+      const nw = async()=>{ while(ni < list.length){ const c = list[ni++]; try{ charTemplates.set(c.key, await loader.loadAsync(c.url, null, { timeoutMs:12000, retries:1 })); await new Promise(r=>requestAnimationFrame(r)); }catch(e){ console.warn('配角/NPC 模型跳过', c.key, e); } } };
+      await Promise.all([nw(), nw()]);
+      if(charTemplates.has('char_ranger')){ window.__heroRanger = makeCharacter('char_ranger', 1.72, true); window.__heroRanger.holder.visible = false; window.__heroRanger.holder.traverse(o=>{ if(o.isBone) o.userData.rest=o.rotation.clone(); o.userData.restQ=o.quaternion.clone(); }); }
+    })();
     const addClips = (h, kind) => {
       const boneByNorm = {};
       h.holder.traverse(o => { if(o.isBone) boneByNorm[o.name.toLowerCase().replace(/[^a-z]/g,'')] = o.name; });
@@ -3246,9 +3212,10 @@ async function loadCharacters(){
       }
     };
     if(ladderAnim && !hero._fallback) addLadder(hero, 'soldier');
-    if(ladderAnim && window.__heroRanger) addLadder(window.__heroRanger, 'ranger');
     if(ladderAnim) window.__ladderClips = Object.keys(ladderAnim.soldier);
-    // 罗伯特主角：自动识别 17 骨标准写实骨架（与士兵同源直挂全套动画）或 Mixamo 骨架兜底
+    _ct.bindMs = Math.round(performance.now()-_tb0); _ct.totalMs = Math.round(performance.now()-_t0);
+    await _npcP;
+    const _hr=window.__heroRanger;if(_hr){if(animData)addClips(_hr,'ranger');addMocap(_hr,'ranger');addUAL(_hr,'ranger');addUAL2(_hr,'ranger');addClimb(_hr,'ranger');if(ladderAnim)addLadder(_hr,'ranger');const R=_hr.actions||{};for(const[s,t]of[['WalkMocap','Walk'],['RunMocap','Run'],['IdleReal','Idle'],['IdleUAL','Idle'],['JumpStartUAL','Jump_Start'],['JumpLoopUAL','Jump_Air'],['JumpLandUAL','Jump_Land'],['HitChestUAL','Hit'],['DeathUAL','Death'],['RollUAL','Roll'],['LayToIdleUAL','LieStandUp']])if(R[s])R[t]=R[s];}
     if(charTemplates.has('char_robert')){
     window.__heroRobert = makeCharacter('char_robert', 1.72, true);
     window.__heroRobert.holder.visible = false;
@@ -6303,12 +6270,13 @@ async function hideProgressBar(delayMs=400){
       window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:(()=>{const _s=window.__fdsAssetCache?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})()};
     }catch(_){}
   }catch(_e){}
-  setLoadProgress(100,'全部渲染就绪 · 正在进入横滨大世界');
+  const _ch=window.__preloadReady?.cacheHits||0;
+  setLoadProgress(100,_ch?'命中本地缓存 · 秒开横滨大世界':'全部渲染就绪 · 正在进入横滨大世界');
   setTimeout(()=>{
     if(!progressWrap) return;
     progressWrap.classList.add('hidden');
-    setTimeout(()=>{ progressWrap.style.display = 'none'; window.__progressHidden = true; }, 220);
-  }, Math.min(delayMs, 350));
+    setTimeout(()=>{ progressWrap.style.display = 'none'; window.__progressHidden = true; }, _ch?120:220);
+  }, _ch?60:Math.min(delayMs, 350));
 }
 async function loadScene(){
   window.__progressHidden = false;
@@ -7889,13 +7857,13 @@ function renderLoop(){
   if(!_highAir){ updatePhysics(dt); if(window.__updateGpt63) window.__updateGpt63(dt, false); }
   if(_g) _g.endPhase('physics', _t);
   // 阴影贴图节流：纹素位移或每 3 帧或传送瞬切触发刷新
-  const _texel=(_sr*2)/_sm,_st=_isMob?Math.max(_texel*18,1.5):_texel*6;
+  const _texel=(_sr*2)/_sm,_st=_isMob?Math.max(_texel*28,3):_texel*6;
   const _sx = Math.round(heroState.renderPos.x / _texel) * _texel;
   const _sz = Math.round(heroState.renderPos.z / _texel) * _texel;
   const _shSt = (window.__shadowStats ||= { totalFrames:0, updates:0, lastX:1e9, lastZ:1e9, lastF:-9 });
   _shSt.totalFrames++;
   const _df = _frameIdx - _shSt.lastF;
-  if(window.__forceShadowRefresh || (_df >= (_isMob ? 8 : 6) && (Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st))){
+  if(window.__forceShadowRefresh || (joyPointer===null && _df >= (_isMob ? 14 : 6) && (Math.abs(_sx - _shSt.lastX) >= _st || Math.abs(_sz - _shSt.lastZ) >= _st))){
     sun.position.set(_sx - 148, 152, _sz - 82); sun.target.position.set(_sx, heroState.renderPos.y, _sz); sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
     _shSt.lastX = _sx; _shSt.lastZ = _sz; _shSt.lastF = _frameIdx; _shSt.updates++;
@@ -11822,7 +11790,7 @@ window.__backendSync = (function(){
   const _getImpGeo=()=>{if(!_impGeo){const a=new THREE.PlaneGeometry(1,1),b=a.clone().rotateY(Math.PI/2);_impGeo=BufferGeometryUtils.mergeGeometries([a,b],false);a.dispose();b.dispose();}return _impGeo;};
   const _getImpDef=()=>{if(!_impDef){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.fillStyle='#c4ceda';g.fillRect(2,4,60,60);g.fillStyle='#5c6978';g.fillRect(1,1,62,5);g.fillStyle='#3c5068';for(let y=10;y<58;y+=8)for(let x=6;x<58;x+=10)g.fillRect(x,y,5,5);_impDef=_ct(c);}return _impDef;};
   const _setImp=(i,t)=>{_impTex.set(i,t);};
-  const _bakeImp=(i,sc)=>{if(_noImp||_impTex.has(i)||!sc)return;_impTex.set(i,_getImpDef());const r=async()=>{try{
+  const _bakeImp=(i,sc)=>{if(_noImp||_impTex.has(i)||!sc)return;_impTex.set(i,_getImpDef());const r=async()=>{if(joyPointer!==null){requestAnimationFrame(()=>window.__workerPool?.enqueueMainSlice?.(r,2)||r());return;}try{
     const k='/__imp1/'+i+'.png',ca=typeof caches!=='undefined'?await caches.open('fds_imp_v1'):null,h=ca&&await ca.match(k);
     if(h){_impHt++;return _setImp(i,_ct(await createImageBitmap(await h.blob())));}
     const bx=new THREE.Box3().setFromObject(sc),sz=bx.getSize(_instV0);if(sz.x<.01||sz.y<.01)return;
@@ -12213,7 +12181,8 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
         if(tids.length > 0){
           const mergedAssets = [];
           for(let ti = 0; ti < tids.length; ti += 100){
-            const mr = await net.apiReq(API_MANIFEST + '?template_ids=' + tids.slice(ti, ti + 100).join(','), { auth: !!tok, headers: authHeaders, timeoutMs: 10000 });
+            const mh = manifestEtag ? Object.assign({}, authHeaders, { 'If-None-Match': manifestEtag }) : authHeaders;
+            const mr = await net.apiReq(API_MANIFEST + '?template_ids=' + tids.slice(ti, ti + 100).join(','), { auth: !!tok, headers: mh, timeoutMs: 10000 });
             if(mr.ok && mr.data && Array.isArray(mr.data.assets)){
               if(mr.data.manifest_etag) manifestEtag = mr.data.manifest_etag;
               for(const a of mr.data.assets){
@@ -12240,13 +12209,15 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             manifestTemplatesTotal = assets.length;
             _pendFar.clear();
             const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=[],mA=[],fA=[],_m=new Set();for(const a of assets){const t=a.template_id,d=_minDist2(t);_m.add(t);(d<=cR2?nA:d<=fR2||t>=2000?mA:fA).push(a);}_ckNeed.forEach(s=>s.forEach(t=>_m.has(t)||s.delete(t)));
+            const _yf=()=>new Promise(r=>requestAnimationFrame(r));
             const _loadL=async(l,c,iy)=>{let i=0;const w=async()=>{while(i<l.length){const a=l[i++],m=byTid.get(a.template_id);if(!m?.length)continue;
               try{if(iy&&window.__mainThreadGuard)await window.__mainThreadGuard.waitForIdle(260);
+                for(let t=performance.now();joyPointer!==null&&performance.now()-t<240;)await _yf();
                 const k='blob:'+(a.sha256||a.url);let g=_glbCache.get(k);
-                if(g)blobCacheHitCount++;else{const t0=performance.now(),buf=await fetchBlobWithAuth(apiBase,a.url,tok);g=await loader.parseAsync(buf,'');_glbCache.set(k,g,buf.byteLength,a.sha256||fnv1a32(buf),performance.now()-t0);}
+                if(g)blobCacheHitCount++;else{const t0=performance.now(),buf=await fetchBlobWithAuth(apiBase,a.url,tok);g=await loader.parseAsync(buf,'');_glbCache.set(k,g,buf.byteLength,a.sha256||fnv1a32(buf),performance.now()-t0);await _yf();}
                 _bakeImp(a.template_id,g.scene);placeGlbForBuildings(g.scene,a,m);blobSuccessCount++;
               }catch(_){blobFailCount++;}}};await Promise.all(Array.from({length:Math.min(c,l.length)},w));};
-            await _loadL(nA.length?nA:assets.slice(0,6),_isMob?2:4,_isMob);
+            await _loadL(nA.length?nA:assets.slice(0,6),_isMob?1:4,_isMob);
             if(_coreRes){_coreRes(1);_coreRes=null;}
             if(mA.length)_loadL(mA,_isMob?1:2,1);
             if(_noImp){if(fA.length)setTimeout(()=>_loadL(fA,_isMob?1:2,1),600);}
@@ -14804,28 +14775,6 @@ renderer.setAnimationLoop(renderLoop);
 window.__pauseRender = () => { renderer.setAnimationLoop(null); renderer.render(scene, camera); };
 window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
 
-(function initDragonEyeBlink(){
-  const fOpen = document.getElementById('deFrameOpen');
-  const fHalf = document.getElementById('deFrameHalf');
-  const fClosed = document.getElementById('deFrameClosed');
-  const gate = document.getElementById('fdsGate');
-  if(!fOpen || !fHalf || !fClosed) return;
-  const setOp = (o, h, c, slow=false) => {
-    [fOpen, fHalf, fClosed].forEach(el => el.classList.toggle('slow', slow));
-    fOpen.style.opacity = o; fHalf.style.opacity = h; fClosed.style.opacity = c;
-  };
-  let timer = null;
-  const cycle = () => {
-    if(gate && gate.classList.contains('hidden')){ timer = setTimeout(cycle, 1000); return; }
-    setOp(0, 1, 0, false);
-    setTimeout(() => { setOp(0, 0, 1, false); }, 55);
-    setTimeout(() => { setOp(0, 1, 0, true); }, 140);
-    setTimeout(() => { setOp(1, 0, 0, true); }, 320);
-    timer = setTimeout(cycle, 2500 + Math.random() * 450);
-  };
-  timer = setTimeout(cycle, 2500);
-  window.__dragonEyeBlink = { active:true, frames:3, dwellMs:2500, closeMs:120, openMs:380 };
-})();
 // 右上角小地图：纯2D投射，4Hz重绘，不占主帧
 (function initMinimap(){
   const cv=document.createElement('canvas'); cv.width=cv.height=132;
