@@ -11,7 +11,7 @@ bbox_min:[-1130,-2,-1520],bbox_max:[970,26,580],
 anchor:[-80,0,-470],anchor_rule:'center_ground',up_axis:'+Y',scale:[1,1,1],
 },
 style_variants:[
-{id:'camp_lush',name:'营地石路草地(参考视频)',grassTint:[0.54,0.80,0.26],dirtTint:[0.76,0.63,0.42],stoneTint:[0.72,0.66,0.56],roadBias:0.34,flowerRatio:0.24},
+{id:'camp_lush',name:'营地石路草地(参考视频)',grassTint:[0.54,0.80,0.26],dirtTint:[0.76,0.63,0.42],stoneTint:[0.62,0.57,0.48],roadBias:0.34,flowerRatio:0.24},
 {id:'meadow_wild',name:'原生野草平原',grassTint:[0.42,0.72,0.23],dirtTint:[0.64,0.52,0.35],stoneTint:[0.74,0.70,0.62],roadBias:0.16,flowerRatio:0.30},
 {id:'stone_trail',name:'石径砖缝草庭院',grassTint:[0.48,0.76,0.25],dirtTint:[0.72,0.58,0.38],stoneTint:[0.84,0.77,0.65],roadBias:0.50,flowerRatio:0.18},
 {id:'autumn_gold',name:'金秋牧草高地',grassTint:[0.78,0.62,0.25],dirtTint:[0.64,0.49,0.32],stoneTint:[0.76,0.71,0.63],roadBias:0.22,flowerRatio:0.12},
@@ -257,7 +257,7 @@ const wigX=Math.sin(dzC*0.12)*0.9,wigZ=Math.cos(dxC*0.12)*0.8;
 const dNS=Math.abs(dxC+wigX),dEW=Math.abs(dzC+wigZ);
 const inCross=(wz<=-340&&wz>=-430)?Math.min(dNS,dEW):99;
 const stoneD=Math.min(dCamp-6.8,inCross-rw);
-let r=1-sstep(-0.9,0.9,stoneD);
+let r=1-sstep(-0.7,0.7,stoneD);
 let gBase=sstep(0.18,0.58,nMacro*0.52+nMed*0.48);
 if (dCamp<34){
 const dirtBand=(1-sstep(0.2,2.8,stoneD))*sstep(-0.1,0.7,stoneD);
@@ -406,7 +406,7 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
-const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.22;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
+const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.32;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
 const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
 for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
 rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);
@@ -430,7 +430,7 @@ const gGeo=new THREE.PlaneGeometry(halfSpan*2,halfSpan*2,isPreview?48:96,isPrevi
 gGeo.rotateX(-Math.PI/2);
 if (heightFn){const p=gGeo.attributes.position;for (let i=0;i<p.count;i++)p.setY(i,heightFn(cx+p.getX(i),cz+p.getZ(i)));gGeo.computeVertexNormals();}
 const splat=buildSplatTexture(THREE,{minX,maxX,minZ,maxZ,res:isPreview?192:256,opts:splatOpts});
-const gMat=createSplatMaterial(THREE,splat.tex,{style:curStyle,season:curSeason,tileScale:isPreview?0.22:0.22,useBump:isPreview});
+const gMat=createSplatMaterial(THREE,splat.tex,{style:curStyle,season:curSeason,tileScale:isPreview?0.32:0.32,useBump:isPreview});
 materials.push(gMat);
 const groundMesh=new THREE.Mesh(gGeo,gMat);
 groundMesh.position.set(cx,isPreview?0:0.03,cz);groundMesh.receiveShadow=true;group.add(groundMesh);
@@ -447,7 +447,7 @@ if (!isPreview){
 detailGeo=new THREE.PlaneGeometry(dHalf*2,dHalf*2,64,64);detailGeo.rotateX(-Math.PI/2);
 conformDetail(dCX,dCZ);
 detailTex=buildSplatTexture(THREE,{minX:dCX-dHalf,maxX:dCX+dHalf,minZ:dCZ-dHalf,maxZ:dCZ+dHalf,res:dRes,opts:splatOpts}).tex;
-const dMat=createSplatMaterial(THREE,detailTex,{style:curStyle,season:curSeason,tileScale:0.22,isDetail:true,useBump:true});
+const dMat=createSplatMaterial(THREE,detailTex,{style:curStyle,season:curSeason,tileScale:0.32,isDetail:true,useBump:true});
 materials.push(dMat);detailMesh=new THREE.Mesh(detailGeo,dMat);
 detailMesh.position.set(dCX,0,dCZ);detailMesh.receiveShadow=true;detailMesh.renderOrder=1;group.add(detailMesh);
 }
