@@ -101,14 +101,14 @@ const pts=[
 [x+w-pad+j(6),y+h-pad+j(7)],
 [x+pad+j(8),y+h-pad+j(9)],
 ];
-const lum=178+Math.floor(hash2(id,11,613)*36),warm=Math.floor((hash2(id,12,617)-0.35)*18);
+const lum=138+Math.floor(hash2(id,11,613)*34),warm=Math.floor((hash2(id,12,617)-0.35)*18);
 const grd=ctx.createLinearGradient(x,y,x+w,y+h);
 grd.addColorStop(0,`rgb(${lum + 14 + warm},${lum + 4 + (warm >> 1)},${lum - 16})`);
 grd.addColorStop(0.55,`rgb(${lum + warm},${lum - 9},${lum - 28})`);
 grd.addColorStop(1,`rgb(${lum - 20},${lum - 28},${lum - 44})`);
 const rad=10+hash2(id,14,619)*8;
 drawPolySlab(ctx,pts,rad);ctx.fillStyle=grd;ctx.fill();
-ctx.strokeStyle='rgba(255,248,232,0.42)';ctx.lineWidth=2.6;ctx.stroke();
+ctx.strokeStyle='rgba(232,216,192,0.22)';ctx.lineWidth=2.6;ctx.stroke();
 const inPts=pts.map(([px,py])=>[px+(x+w*0.5-px)*0.08,py+(y+h*0.5-py)*0.08]);
 drawPolySlab(ctx,inPts,Math.max(4,rad-3));
 ctx.strokeStyle='rgba(48,38,26,0.28)';ctx.lineWidth=1.6;ctx.stroke();
@@ -257,7 +257,7 @@ const wigX=Math.sin(dzC*0.12)*0.9,wigZ=Math.cos(dxC*0.12)*0.8;
 const dNS=Math.abs(dxC+wigX),dEW=Math.abs(dzC+wigZ);
 const inCross=(wz<=-340&&wz>=-430)?Math.min(dNS,dEW):99;
 const stoneD=Math.min(dCamp-6.8,inCross-rw);
-let r=1-sstep(-0.7,0.7,stoneD);
+let r=1-sstep(-1.3,1.3,stoneD);
 let gBase=sstep(0.18,0.58,nMacro*0.52+nMed*0.48);
 if (dCamp<34){
 const dirtBand=(1-sstep(0.2,2.8,stoneD))*sstep(-0.1,0.7,stoneD);
@@ -308,7 +308,7 @@ sh.fragmentShader=sh.fragmentShader
 .replace('#include <map_fragment>',`#include <map_fragment>
 vec4 sp=texture2D(uSplat,vSplatUv);if (sp.a<0.04)discard;${ef}
 vec2 uc=vWorldPos.xz*uTileScale,uf=uc*0.21;
-vec3 cS=mix(texture2D(uStone,uc).rgb,texture2D(uStone,uf).rgb,0.16)*(uStoneTint*1.26);
+vec3 cS=mix(texture2D(uStone,uc).rgb,texture2D(uStone,uf).rgb,0.16)*(uStoneTint*0.92);
 vec3 cG=mix(texture2D(uGrass,uc*2.2).rgb,texture2D(uGrass,uf*2.2).rgb,0.30)*(uGrassTint*1.46);
 vec3 cD=mix(texture2D(uDirt,uc*1.8).rgb,texture2D(uDirt,uf*1.8).rgb,0.28)*(uDirtTint*1.32);
 vec3 col=cD*max(0.0,1.0-sp.r-sp.g-sp.b)+cS*sp.r+cG*sp.g;
@@ -406,7 +406,7 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
-const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.32;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
+const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.32;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(.57,.52,.44);');};
 const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
 for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
 rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);

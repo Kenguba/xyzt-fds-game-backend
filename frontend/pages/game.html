@@ -14861,7 +14861,7 @@ D();bl=md.buildRegionGroup(THREE,pl,st);scene.add(bl.group);bl.focus.map(({x,z,w
 step=()=>{
 if(!bn||!bl)return;
 const p=heroState.pos,h=bl.hulls,ins=p.x>=bn.minX&&p.x<=bn.maxX&&p.z>=bn.minZ&&p.z<=bn.maxZ;
-if(ins!=iz){iz=ins;ins?(sv=[F?.color.clone(),G.toneMappingExposure],F?.color.setHex(0xffe8f0),G.toneMappingExposure=1.22):R();}
+if(ins!=iz){iz=ins;ins?(sv=[F?.color.clone(),G.toneMappingExposure],F?.color.setHex(0xefe0d0),G.toneMappingExposure=1.06):R();}
 if(!ins)return h.map(m=>m.visible=!1);
 h[1].visible=h[2].visible=!1;
 let b,bd=400;for(const f of bl.focus){if(f.h<=7)continue;const d=(f.x-p.x)**2+(f.z-p.z)**2;d<bd&&(bd=d,b=f);}
