@@ -238,7 +238,7 @@ if (mode==='preview'){
 const d0=Math.hypot(wx,wz),n1=fbm(wx*0.14+4.2,wz*0.14-3.1,seed),n2=fbm(wx*0.36-1.7,wz*0.36+2.8,seed+31);
 const hw=1.9+preset.roadBias*1.4;
 const rd=Math.min(Math.abs(wx+Math.sin(wz*0.16)*1.1),Math.abs(wz+Math.cos(wx*0.16)*1.0));
-const roadM=Math.max(1-sstep(5.4,6.8,d0),1-sstep(hw-0.6,hw+0.9,rd+(n2-0.5)*0.8));
+const roadM=Math.max(1-sstep(5.4,6.8,d0),1-sstep(hw-1.1,hw+1.3,rd));
 let r=roadM;
 let g=r>0.65?0:(1-r)*sstep(0.24,0.62,n1+(d0>8?0.18:0));
 let b=(r>0.25&&r<0.92)?(1-sstep(0.35,0.92,r))*sstep(0.40,0.72,n2):0;
@@ -257,7 +257,7 @@ const wigX=Math.sin(dzC*0.12)*0.9,wigZ=Math.cos(dxC*0.12)*0.8;
 const dNS=Math.abs(dxC+wigX),dEW=Math.abs(dzC+wigZ);
 const inCross=(wz<=-340&&wz>=-430)?Math.min(dNS,dEW):99;
 const stoneD=Math.min(dCamp-6.8,inCross-rw);
-let r=1-sstep(-0.75,0.85,stoneD+(nFine-0.5)*0.85);
+let r=1-sstep(-1.3,1.3,stoneD);
 let gBase=sstep(0.18,0.58,nMacro*0.52+nMed*0.48);
 if (dCamp<34){
 const dirtBand=(1-sstep(0.2,2.8,stoneD))*sstep(-0.1,0.7,stoneD);
