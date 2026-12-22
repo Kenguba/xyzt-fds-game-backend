@@ -11,7 +11,7 @@ bbox_min:[-1130,-2,-1520],bbox_max:[970,26,580],
 anchor:[-80,0,-470],anchor_rule:'center_ground',up_axis:'+Y',scale:[1,1,1],
 },
 style_variants:[
-{id:'camp_lush',name:'营地石路草地(参考视频)',grassTint:[0.54,0.80,0.26],dirtTint:[0.76,0.63,0.42],stoneTint:[0.82,0.75,0.64],roadBias:0.34,flowerRatio:0.24},
+{id:'camp_lush',name:'营地石路草地(参考视频)',grassTint:[0.54,0.80,0.26],dirtTint:[0.76,0.63,0.42],stoneTint:[0.88,0.80,0.68],roadBias:0.34,flowerRatio:0.24},
 {id:'meadow_wild',name:'原生野草平原',grassTint:[0.42,0.72,0.23],dirtTint:[0.64,0.52,0.35],stoneTint:[0.74,0.70,0.62],roadBias:0.16,flowerRatio:0.30},
 {id:'stone_trail',name:'石径砖缝草庭院',grassTint:[0.48,0.76,0.25],dirtTint:[0.72,0.58,0.38],stoneTint:[0.84,0.77,0.65],roadBias:0.50,flowerRatio:0.18},
 {id:'autumn_gold',name:'金秋牧草高地',grassTint:[0.78,0.62,0.25],dirtTint:[0.64,0.49,0.32],stoneTint:[0.76,0.71,0.63],roadBias:0.22,flowerRatio:0.12},
@@ -143,7 +143,7 @@ ctx.fillRect(hash2(i,1,401)*S,hash2(i,2,401)*S,2+hash2(i,4,401)*3,2);
 }
 });
 const stoneBump=new THREE.CanvasTexture(bCv);
-stoneBump.wrapS=stoneBump.wrapT=THREE.RepeatWrapping;stoneBump.anisotropy=4;
+stoneBump.wrapS=stoneBump.wrapT=THREE.RepeatWrapping;stoneBump.anisotropy=8;
 const grassTex=mk((ctx,S)=>{
 ctx.fillStyle='#5e9630';ctx.fillRect(0,0,S,S);
 for (let i=0;i<650;i++){
@@ -295,7 +295,7 @@ uSplat:{value:splatTex},uStone:{value:stoneTex},uGrass:{value:grassTex},uDirt:{v
 uGrassTint:{value:new THREE.Color(...p.grassTint).multiply(new THREE.Color(...sp.grassMul))},
 uDirtTint:{value:new THREE.Color(...p.dirtTint)},uStoneTint:{value:new THREE.Color(...p.stoneTint)},
 };
-const mat=new THREE.MeshStandardMaterial({roughness:0.9,metalness:0.02,transparent:true,depthWrite:!isDetail,alphaTest:isDetail?0.01:0.04,polygonOffset:isDetail,polygonOffsetFactor:-4,polygonOffsetUnits:-4,bumpMap:useBump?stoneBump:null,bumpScale:useBump?0.28:0});
+const mat=new THREE.MeshStandardMaterial({roughness:0.9,metalness:0.02,transparent:true,depthWrite:!isDetail,alphaTest:isDetail?0.01:0.04,polygonOffset:isDetail,polygonOffsetFactor:-4,polygonOffsetUnits:-4,bumpMap:useBump?stoneBump:null,bumpScale:useBump?0.4:0});
 mat.userData.splatUniforms=u;
 mat.onBeforeCompile=sh=>{
 Object.assign(sh.uniforms,u);
@@ -406,7 +406,7 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
-const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.28,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.125;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
+const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.125;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(1.0332,.945,.8064);');};
 const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
 for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
 rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);
