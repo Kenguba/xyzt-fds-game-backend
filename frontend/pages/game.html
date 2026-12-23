@@ -78,7 +78,8 @@
   #actBtns button.key-flash{transform:scale(.92);box-shadow:0 0 0 2px #ffca28,0 4px 14px rgba(0,0,0,.32)}
   #actBtns #btnVehicle{background:rgba(216,90,32,.94);font-weight:700}
   @media(max-width:560px){.panel{left:6px;right:6px;top:6px;padding:4px 6px;gap:4px}#mark{display:none}#carHint,#teleportGrass{font-size:11px!important;padding:4px 8px!important}.actions{gap:4px}.actions button,button{padding:5px 9px;font-size:11px}}
-  #fpsBadge{position:fixed;left:8px;top:52px;z-index:20;padding:3px 8px;border-radius:999px;background:rgba(16,28,40,.72);color:#9ef01a;font:600 11px/1.2 monospace;pointer-events:none}
+  #fpsBadge,#xyzBadge{position:fixed;left:8px;top:52px;z-index:20;padding:3px 8px;border-radius:999px;background:rgba(16,28,40,.72);color:#9ef01a;font:600 11px/1.2 monospace;pointer-events:none}
+  #xyzBadge{top:76px;color:#7dd3fc}
   @media(orientation:landscape){
     #joy{left:22px;bottom:22px;width:112px;height:112px}
     #actBtns{right:18px;bottom:18px;grid-template-columns:repeat(4,48px);gap:8px}
@@ -148,6 +149,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
 <body>
 <div id="app"></div>
 <div id="fpsBadge" aria-hidden="true">-- FPS</div>
+<div id="xyzBadge" aria-hidden="true">X 0.0 Y 0.0 Z 0.0</div>
 <section class="panel">
   <span id="mark">R47</span>
   <span id="carHint" role="button" title="传送到白车旁" onclick="window.__teleportToSpawnCar&&window.__teleportToSpawnCar()" style="flex:none;white-space:nowrap;font-size:12px;font-weight:750;color:#fff;background:#e67e22;padding:6px 10px;border-radius:999px;cursor:pointer">🌀 传送门：点我到白车旁</span>
@@ -4368,7 +4370,7 @@ function updateFollowCamera(dt){
   const cp=Math.cos(_camCurPitch);
   _camDir.set(Math.sin(camYaw)*cp,Math.sin(_camCurPitch),Math.cos(camYaw)*cp);
   let dist=rm?Math.min(camDist,3.2):camDist,hw=0,tmin=0,tmax=dist;
-  const nearC=_nearColliders(_camFocus,dist+3),ox=_camFocus.x,oy=_camFocus.y,oz=_camFocus.z,dx=_camDir.x,dy=_camDir.y,dz=_camDir.z,cr=.28;
+  const nearC=_nearColliders(_camFocus,dist+3),ox=_camFocus.x,oy=_camFocus.y,oz=_camFocus.z,dx=_camDir.x,dy=_camDir.y,dz=_camDir.z,cr=.16;
   const sl=(o,d,a,b)=>{if(Math.abs(d)<1e-6)return o>a&&o<b;let u=(a-o)/d,v=(b-o)/d;if(u>v){const t=u;u=v;v=t;}return(tmin=Math.max(tmin,u))<=(tmax=Math.min(tmax,v));};
   for(let j=0;j<nearC.length;j++){
     const c=nearC[j],maxY=(c.maxY!==undefined?c.maxY:12)+cr,minY=(c.minY!==undefined?c.minY:-2)-cr;
@@ -4379,7 +4381,7 @@ function updateFollowCamera(dt){
       const rx=ox-c.cx,rz=oz-c.cz;
       if(!sl(rx*c.ux+rz*c.uz,dx*c.ux+dz*c.uz,-c.hx-cr,c.hx+cr)||!sl(rx*c.vx+rz*c.vz,dx*c.vx+dz*c.vz,-c.hz-cr,c.hz+cr))continue;
     }else if(!sl(ox,dx,c.minX-cr,c.maxX+cr)||!sl(oz,dz,c.minZ-cr,c.maxZ+cr))continue;
-    if(tmin>.08&&tmin-.02<dist){dist=Math.max(rm?1.8:1.35,tmin-.02);hw=1;}
+    if(tmin>.22&&(tmax-tmin)>.18&&tmin-.04<dist){dist=Math.max(rm?1.8:1.35,tmin-.04);hw=1;}
   }
   if(!driving)for(const v of _worldGrid.queryRadius(ox,oz,dist+3,LAYER_VEHICLE,_qBuf)){if(!v?.pos||v.len===undefined)continue;const vy=v.pos.y||0,ch=Math.cos(v.heading||0),sh=Math.sin(v.heading||0),rx=ox-v.pos.x,rz=oz-v.pos.z,hl=v.len*.5+cr,hwv=(v.len>5.4?1.25:1)+cr;tmin=0;tmax=dist;if(sl(oy,dy,vy-cr,vy+(v.len>5.4?2.1:1.65)+cr)&&sl(rx*sh+rz*ch,dx*sh+dz*ch,-hl,hl)&&sl(rx*ch-rz*sh,dx*ch-dz*sh,-hwv,hwv)&&tmin>.08&&tmin-.02<dist){dist=Math.max(1.25,tmin-.02);hw=1;}}
   const hx=rm?Math.max(.5,rm.w*.5-.35):0,hz=rm?Math.max(.5,rm.d*.5-.35):0,top=rm?(rm.y||0)+(rm.floors||1)*3.1-.35:0;
@@ -4391,8 +4393,8 @@ function updateFollowCamera(dt){
     if(tR>0&&tR<dist){dist=Math.max(1.05,tR);hw=1;}
   }
   const snap=snapCamera;
-  if(snap||(hw&&dist<_camCurDist)){_camCurDist=dist;if(snap){snapCamera=false;_prevCamRel=null;}}
-  else _camCurDist+=(dist-_camCurDist)*(1-Math.exp(-dt/(dist<_camCurDist?.12:.18)));
+  if(snap){_camCurDist=dist;snapCamera=false;_prevCamRel=null;}
+  else _camCurDist+=(dist-_camCurDist)*(1-Math.exp(-dt/(dist<_camCurDist?(hw?.09:.14):.22)));
   const wn=rm?.15:(_camCurDist>=3.6?.35:camera.near);
   if(camera.near!==wn){camera.near=wn;camera.updateProjectionMatrix();}
   camTargetPos.copy(_camFocus).addScaledVector(_camDir,_camCurDist);
@@ -5691,6 +5693,8 @@ async function loadTraffic(){
     _spawnOrangeCar.pos.set(-17.2,0,0.2); _spawnOrangeCar.holder.position.copy(_spawnOrangeCar.pos);
     _spawnOrangeCar.holder.rotation.y=_spawnOrangeCar.heading; _spawnOrangeCar.holder.visible=true;
     window.__spawnOrangeCar={model:_spawnOrangeCar.model,x:_spawnOrangeCar.pos.x,z:_spawnOrangeCar.pos.z}; }
+  const _inB=(x,z,p=1.5)=>{for(const c of _nearColliders({x,z},16))if((c.maxY??12)>=2&&(c.ux!==undefined?Math.abs((x-c.cx)*c.ux+(z-c.cz)*c.uz)<c.hx+p&&Math.abs((x-c.cx)*c.vx+(z-c.cz)*c.vz)<c.hz+p:x>c.minX-p&&x<c.maxX+p&&z>c.minZ-p&&z<c.maxZ+p))return 1;return 0;};
+  (window.__auditTrafficBldgs=()=>{let mig=0,list=[];for(const v of traffic){let m=0;if(_inB(v.pos.x,v.pos.z)&&v.loopObj){const L=v.loopObj.length;for(let k=1;k<=24;k++){const pt=v.loopObj.curve.getPointAt((((v.s+k*4.5)%L)+L)%L/L);if(!_inB(pt.x,pt.z)){v.s=(v.s+k*4.5)%L;v.pos.copy(pt);v.holder.position.copy(pt);m=1;mig++;break;}}}list.push({k:v.instanceKey||v.model,st:v.state,x:+v.pos.x.toFixed(1),z:+v.pos.z.toFixed(1),m});}return window.__trafficAudit={total:traffic.length,migrated:mig,list};})();
   const cars = traffic.filter(v=>v.kind==='car').length;
   const bikes = traffic.filter(v=>v.kind==='bike').length;
   const mopeds = traffic.filter(v=>v.kind==='moped').length;
@@ -6291,7 +6295,7 @@ async function loadScene(){
     try{
       const bs = await Promise.race([window.__backendSync.syncBuildings(), new Promise(r=>setTimeout(()=>r(window.__backendSync.status()), 8000))]);
       if(bs && (bs.ok || bs.source === 'live_backend_db')){
-        buildTreeDetails(); window.__resnapWorldItems?.();
+        buildTreeDetails(); window.__resnapWorldItems?.(); window.__auditTrafficBldgs?.();
         setLoadProgress(88, `后端正本就绪 · ${bs.buildingsTotal || 342} 栋建筑 · ${bs.manifestTemplatesTotal || 97} 模型模板`);
         window.__previewReady = true;
         window.__previewFailures = [];
@@ -7379,10 +7383,22 @@ void main(){
   vec3 sigma=uPool>0.5?vec3(0.30,0.085,0.045):vec3(0.48,0.17,0.10);
   vec3 trans=exp(-sigma*(wDepth*invCosT));
   vec3 deepScat=uPool>0.5?vec3(0.08,0.44,0.60):vec3(0.015,0.17,0.29);
-  // 浅水折射焦散
-  float cWave=1.0-abs(sin(bedXZ.x*1.9-uTime*1.3+n1.x*3.1)-cos(bedXZ.y*1.8+uTime*1.1-n2.x*2.7))*0.5;
-  float caustic=cWave*cWave*cWave*cWave;
-  vec3 body=(bedCol+vec3(0.42,0.76,0.82)*caustic*0.58*_detailFade)*trans+deepScat*(1.0-trans);
+  // 第3阶段物理折射色散焦散（太阳折射投影 + 双层折光网纹 + 城市静水柔流 + 深度聚焦衰减 + FBO涟漪调制）
+  vec3 sunRef=refract(-uSunDir,N,0.75019);
+  vec2 cUv=bedXZ-sunRef.xz*(wDepth/max(-sunRef.y,0.24));
+  float cSpd=mix(0.32,0.85,wFac), cTm=uTime*cSpd;
+  vec2 cFlow=wD*cTm*0.42, cDisp=vec2(0.022,0.014)*(0.45+wDepth*0.28);
+  vec2 qR=cUv+cDisp, qG=cUv, qB=cUv-cDisp;
+  float r1=1.0-abs(sin(qR.x*2.35+cFlow.x+n1.x*2.6)-cos(qR.y*2.25-cFlow.y+n2.x*2.4))*0.5;
+  float r2=1.0-abs(sin((qR.x*1.45-qR.y*1.55)-cTm*0.55+n2.x*2.1)+cos((qR.x*1.35+qR.y*1.40)+cTm*0.48-n1.x*1.9))*0.5;
+  float g1=1.0-abs(sin(qG.x*2.35+cFlow.x+n1.x*2.6)-cos(qG.y*2.25-cFlow.y+n2.x*2.4))*0.5;
+  float g2=1.0-abs(sin((qG.x*1.45-qG.y*1.55)-cTm*0.55+n2.x*2.1)+cos((qG.x*1.35+qG.y*1.40)+cTm*0.48-n1.x*1.9))*0.5;
+  float b1=1.0-abs(sin(qB.x*2.35+cFlow.x+n1.x*2.6)-cos(qB.y*2.25-cFlow.y+n2.x*2.4))*0.5;
+  float b2=1.0-abs(sin((qB.x*1.45-qB.y*1.55)-cTm*0.55+n2.x*2.1)+cos((qB.x*1.35+qB.y*1.40)+cTm*0.48-n1.x*1.9))*0.5;
+  vec3 cNet=pow(clamp(vec3(r1*r2,g1*g2,b1*b2)*1.18,0.0,1.0),vec3(4.2));
+  float cFocus=smoothstep(0.03,0.28,wDepth)*exp(-wDepth*(uPool>0.5?0.26:0.46))*(1.0+min(0.65,length(rSlope)*1.6));
+  vec3 cLight=vec3(0.95,0.98,0.88)*cNet*(uPool>0.5?1.15:0.86)*cFocus*_detailFade;
+  vec3 body=(bedCol+cLight)*trans+deepScat*(1.0-trans);
   vec3 col=mix(body,sky,fres);
   // 太阳高光与毛细波碎闪
   vec3 H=normalize(V+uSunDir);
@@ -7497,7 +7513,7 @@ const WaterSim=(()=>{const T=THREE,R=renderer,M=Math,F=ForceCoupler,B=WATER_U.uS
     rt(oT);WATER_U.uSimTex.value=rts[ix].texture;B.set(cx,cz,1/sp,1);ms=pf.now()-t0;}
   return{step,info:()=>({mode:gl2?'webgl2_fbo':'analytical_fallback',res,hz:90,active:!!act,ms:+ms.toFixed(3)})};
 })();
-window.__waterShader=()=>({stage:2,fresnel:'dielectric',ior:1.333,surfaces:waterSurfaces.length,sim:WaterSim.info(),coupler:ForceCoupler.stats(),amp:+waveAmp('river').toFixed(4),windSpeed:+window.__wind.speed.toFixed(2),windBase:+window.__wind.base.toFixed(2),windDir:window.__wind.dir,waveAtPool:+waveHeight(POOL.cx,POOL.cz,clock.elapsedTime,'pool').toFixed(4)});
+window.__waterShader=()=>({stage:3,caustics:'chromatic_refract_dual',fresnel:'dielectric',ior:1.333,surfaces:waterSurfaces.length,sim:WaterSim.info(),coupler:ForceCoupler.stats(),amp:+waveAmp('river').toFixed(4),windSpeed:+window.__wind.speed.toFixed(2),windBase:+window.__wind.base.toFixed(2),windDir:window.__wind.dir,waveAtPool:+waveHeight(POOL.cx,POOL.cz,clock.elapsedTime,'pool').toFixed(4)});
 { const b1=new THREE.BoxGeometry(1,1,1), pm4=new THREE.Matrix4(), pq0=new THREE.Quaternion();
   const deckIM=new THREE.InstancedMesh(b1,new THREE.MeshStandardMaterial({color:0xd8d2c4,roughness:0.9}),4);
   [[POOL.w+4,2,0,-POOL.d/2-1],[POOL.w+4,2,0,POOL.d/2+1],[2,POOL.d,-POOL.w/2-1,0],[2,POOL.d,POOL.w/2+1,0]].forEach(([w2,d2,ox,oz],i)=>{
@@ -7800,6 +7816,7 @@ function renderLoop(){
   const _gEl = document.getElementById('fdsGate'), _csEl = document.getElementById('charSelectOverlay');
   if((_gEl && !_gEl.classList.contains('hidden')) || (_csEl && _csEl.classList.contains('open'))) return;
   _frameIdx++; window.__frameIdx=_frameIdx;
+  if((_frameIdx%6)===0&&heroState){const _xb=document.getElementById('xyzBadge'),_p=heroState.pos;if(_xb)_xb.textContent=`X ${_p.x.toFixed(1)} Y ${_p.y.toFixed(1)} Z ${_p.z.toFixed(1)} H ${Math.round(((heroState.heading||0)*57.2958%360+360)%360)}°`;}
   const _fNow = performance.now();
   if(_ftPrev){ _ftBuf[_ftIdx] = _fNow - _ftPrev; _ftIdx = (_ftIdx + 1) % 60; if(_ftCount < 60) _ftCount++; }
   _ftPrev = _fNow;
@@ -7821,7 +7838,8 @@ function renderLoop(){
     }
   }
   const _isAirborne = !!(window.__skyFlight && window.__skyFlight.isActive());
-  const _highAir = _isAirborne && (camera.position.y > 16 || heroState.pos.y > 16);
+  const _highAir = _isAirborne && (camera.position.y > 6 || heroState.pos.y > 6);
+  const _airQ = !_isAirborne || (_frameIdx & 3) === 0;
   if(!_highAir&&(_frameIdx&1)===0){updatePetals(dt*2,clock.elapsedTime);updateFishing(dt*2);window.__sharedBuildingSpace?.tickDoors(heroState.pos,dt*2);}
   // R33 固定步长累加器(1/60s) + 平台先行速度继承 + 位置/平台/骨骼同帧同步
   const FIXED_DT = 1 / 60;
@@ -7884,7 +7902,7 @@ function renderLoop(){
   if((_frameIdx & 1) === 0){ if(!_highAir){ updateTraffic(dt*2); updateWhale(rawDt*2); } updateGrowth(rawDt*2); }
   if(_g) _g.endPhase('traffic', _t);
   _t = _g ? _g.beginPhase('water') : 0;
-  if(!_highAir) updateWater(rawDt);
+  if(!_highAir && _airQ) updateWater(rawDt * (_isAirborne ? 4 : 1));
   if(_g) _g.endPhase('water', _t);
   _t = _g ? _g.beginPhase('physics') : 0;
   if(!_highAir){ updatePhysics(dt); if(window.__updateGpt63) window.__updateGpt63(dt, false); }
@@ -7916,18 +7934,18 @@ function renderLoop(){
     if(s===0)window.__updateCoreCulling?.();
     else if(s===1)window.__chunkSync?.update(heroState.pos.x,heroState.pos.z);
     else if(s===2)updateBiomeAtmosphere(heroState.pos.x,heroState.pos.z,dt*6);
-    else if(s===3)updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);
+    else if(s===3&&!_highAir)updateSeedVegetation(heroState.pos.x,heroState.pos.z,clock.elapsedTime);
     else if(s===4)window.__interiorOcclusion?.update(heroState.pos.x,heroState.pos.z);
     else window.__bgScheduler?.tick(performance.now()-_fStart,!!(window.__dynRes&&window.__dynRes.cfg().p2Paused));
     if(_g)_g.endPhase('bgPreload',_t);
   }
   _t = _g ? _g.beginPhase('entityTraits') : 0;
-  if(window.__entityTraits) window.__entityTraits.step(dt, clock.elapsedTime);
+  if(_airQ && window.__entityTraits) window.__entityTraits.step(dt * (_isAirborne ? 4 : 1), clock.elapsedTime);
   if(_g) _g.endPhase('entityTraits', _t);
   /* __realPhysics.step runs inside FIXED_DT substep before renderPos interpolation */
   if(!_highAir && window.__inWorldSoccer) window.__inWorldSoccer.step(dt, clock.elapsedTime);
   _t = _g ? _g.beginPhase('zombies') : 0;
-  window.__infiniteWorld?.update(heroState.pos.x, heroState.pos.z, Math.sin(heroState.heading||0)*(heroState.speed||0), Math.cos(heroState.heading||0)*(heroState.speed||0));
+  if(_airQ) window.__infiniteWorld?.update(heroState.pos.x, heroState.pos.z, Math.sin(heroState.heading||0)*(heroState.speed||0), Math.cos(heroState.heading||0)*(heroState.speed||0));
   if(!_highAir && window.__zombies) window.__zombies.step(dt, clock.elapsedTime);
   if(_g) _g.endPhase('zombies', _t);
   if(!_highAir && window.__inWorldSailing) window.__inWorldSailing.step(dt, clock.elapsedTime);
@@ -11359,8 +11377,8 @@ window.__cullingSystem = (function(){
     let glbVis = 0, glbCulled = 0, lod1Vis = 0, lod1Culled = 0;
     const isCruise = !!(window.__skyFlight && window.__skyFlight.isActive());
     const spd = Math.min(80, Math.abs(heroState.speed || 0)), alt = Math.max(0, heroState.pos.y || 0);
-    const scaleMul = 1 + Math.min(1.6, alt * 0.018);
-    const nearR = Math.round((isCruise ? 220 : (_isMob ? 88 : 110)) * scaleMul);
+    const scaleMul = isCruise ? (1 + Math.min(0.45, alt * 0.008)) : (1 + Math.min(1.6, alt * 0.018));
+    const nearR = Math.round((isCruise ? (_isMob ? 120 : 155) : (_isMob ? 88 : 110)) * scaleMul);
     const farR = Math.round(260 * scaleMul), landR = Math.round(210 * scaleMul);
     const turnFast = Math.abs(_cy - _prevCamYaw) > 0.61; // |Δyaw|>35° 优先刷新方向队列
     if(turnFast && window.__streamCoreModels) window.__streamCoreModels(true);
@@ -11375,7 +11393,7 @@ window.__cullingSystem = (function(){
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
       if((frameIdx%12===0||turnFast)&&window.__streamBuildingsNear)window.__streamBuildingsNear(leadX,leadZ,Math.max(200,nearR+spd*2.2));
-      const _lod0Solid=new Set(),keepR2=nearR*nearR;
+      const _lod0Solid=new Set(),keepR2=(isCruise?Math.min(nearR,55):nearR)**2;
       for(let i=0;i<bgGrp.children.length;i++){
         const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
         const d2=(o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,baseLim=o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR,effLim=baseLim+(o.visible?18:0);
