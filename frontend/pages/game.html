@@ -1712,10 +1712,12 @@ async function fetchBinaryCached(url, onBytes=null, opts={}){
   const hit = _glbCache.get(key);
   if(hit !== null){ if(onBytes && hit.byteLength) onBytes(hit.byteLength); return hit; }
   const t0 = performance.now();
+  let _streamed = false;
+  const _cb = onBytes ? (d) => { _streamed = true; onBytes(d); } : null;
   const buf = window.__assetCache
-    ? await window.__assetCache.getOrFetch(url, (u) => fetchWithRetry(u, { timeoutMs:opts.timeoutMs||12000, retries:opts.retries??2, onBytes }))
-    : await fetchWithRetry(url, { timeoutMs:opts.timeoutMs||12000, retries:opts.retries??2, onBytes });
-  if(onBytes && buf && buf.byteLength) onBytes(buf.byteLength);
+    ? await window.__assetCache.getOrFetch(url, (u) => fetchWithRetry(u, { timeoutMs:opts.timeoutMs||12000, retries:opts.retries??2, onBytes:_cb }))
+    : await fetchWithRetry(url, { timeoutMs:opts.timeoutMs||12000, retries:opts.retries??2, onBytes:_cb });
+  if(onBytes && !_streamed && buf && buf.byteLength) onBytes(buf.byteLength);
   const h = fnv1a32(buf);
   _glbCache.set(key, buf, buf.byteLength, h, performance.now() - t0);
   return buf;
@@ -3059,16 +3061,20 @@ async function loadCharacters(){
   const heroSpec = CHARACTERS[0]; let heroBytes = 0; const _tf0 = performance.now();
   try{
     progressText.textContent = '正在优先加载主角模型...';
-    const gltf = await loader.loadAsync(heroSpec.url, (d)=>{
+    const _heroBuf = await fetchBinaryCached(heroSpec.url, (d)=>{
       heroBytes = Math.max(0, heroBytes + d);
       const pct = Math.min(18, Math.round(heroBytes / Math.max(1, heroSpec.bytes) * 18));
       setLoadProgress(pct, `优先加载主角 ${(heroBytes/1048576).toFixed(2)}/${(heroSpec.bytes/1048576).toFixed(2)} MB`);
     }, { timeoutMs:15000, retries:2 });
     _ct.fetchMs = Math.round(performance.now()-_tf0);
+    setLoadProgress(19, '正在解析主角模型...');
+    await new Promise(r=>requestAnimationFrame(r));
     const _tp0 = performance.now();
+    const gltf = await new Promise((res, rej)=> loader.parse(_heroBuf.slice(0), heroSpec.url.slice(0, heroSpec.url.lastIndexOf('/')+1), res, rej));
     charTemplates.set(heroSpec.key, gltf);
     hero = makeCharacter('char_hero', 1.72, true);
     _ct.parseMs = Math.round(performance.now()-_tp0);
+    setLoadProgress(22, '主角就绪 · 进入场景...');
   }catch(err){
     console.warn('主角模型加载超时/失败，启用占位主角保底可玩', err);
     hero = makeFallbackHero();
@@ -6267,7 +6273,7 @@ async function hideProgressBar(delayMs=400){
       renderer.compile(scene,camera);
       await new Promise(r=>requestAnimationFrame(r));
       renderer.render(scene,camera);
-      window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:(()=>{const _s=window.__fdsAssetCache?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})()};
+      window.__preloadReady={compiled:true,ms:Math.round(performance.now()-_t0),shells:window.__sharedBuildingSpace?.status?.().instances||0,cacheHits:(()=>{const _s=(window.__assetLayer||window.__assetCache)?.stats?.();return _s?(_s.memHits||0)+(_s.idbHits||0)+(_s.csHits||0):0;})()};
     }catch(_){}
   }catch(_e){}
   const _ch=window.__preloadReady?.cacheHits||0;
@@ -6281,7 +6287,6 @@ async function hideProgressBar(delayMs=400){
 async function loadScene(){
   window.__progressHidden = false;
   // R31：先等主角落地可见；R43：优先走后端正本（/api/buildings + /api/assets/manifest/blob），仅离线失败时才回退本地 scene.json
-  await heroReadyPromise;
   if(window.__backendSync){
     try{
       const bs = await Promise.race([window.__backendSync.syncBuildings(), new Promise(r=>setTimeout(()=>r(window.__backendSync.status()), 8000))]);

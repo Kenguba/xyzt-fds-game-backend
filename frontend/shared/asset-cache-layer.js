@@ -18,7 +18,7 @@ export async function sha256Hex(buf,forceJs=false){
 }
 export function createAssetCacheLayer(opts={}){
   const MC=(opts.memCapMB||128)*1048576,MM=opts.maxMem||160,IC=(opts.idbCapMB||200)*1048576,CS='fdsgame-static-v1';
-  const mem=new Map(),mf=new Map(),st={memHits:0,idbHits:0,csHits:0,misses:0,csWrites:0,bytesCached:0,unchanged:0,missing:0,changed:0,hashFailKeepOld:0};
+  const mem=new Map(),mf=new Map(),inflight=new Map(),st={memHits:0,idbHits:0,csHits:0,misses:0,csWrites:0,bytesCached:0,unchanged:0,missing:0,changed:0,hashFailKeepOld:0};
   let mb=0,idbP=null,etag='',legacyPurged=0;
   try{for(const k of Object.keys(localStorage))if(k.startsWith('fds_ac_')){localStorage.removeItem(k);legacyPurged++;}}catch{}
   const reqP=r=>new Promise((s,j)=>{r.onsuccess=()=>s(r.result);r.onerror=()=>j(r.error);});
@@ -39,13 +39,21 @@ export function createAssetCacheLayer(opts={}){
   }
   const toAbs=u=>!/^https?:\/\//i.test(u)&&globalThis.location?new URL(u,location.href).href:u,csOk=()=>typeof caches!=='undefined'&&(location?.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location?.hostname||''));
   const _mk=u=>(u.split('/').pop()||'').replace(/\.[^.?#]+.*$/,'');
-  const _recMeta=(abs,bytes,hk)=>{const c=hk||_mk(abs),it=mf.get(c);if(c)commitAtomic({code:c,url:abs,version:it?.model_version||1,hash:it?.content_hash||'',bytes}).catch(()=>{});};
+  const _recMeta=(abs,bytes,hk,buf=null)=>{const c=hk||_mk(abs),it=mf.get(c);if(!c)return;const rec={code:c,url:abs,version:it?.model_version||1,hash:it?.content_hash||'',bytes};if(buf instanceof ArrayBuffer&&bytes<=16*1048576)rec.payload=buf.slice(0);commitAtomic(rec).catch(()=>{});};
   async function getOrFetchStatic(url,fn,hk=''){
-    const abs=toAbs(url),mh=getMem(abs);if(mh)return mh;const ok=csOk();
-    if(ok)try{const m=await(await caches.open(CS)).match(abs);if(m){const b=await m.arrayBuffer();st.csHits++;st.bytesCached+=b.byteLength;putMem(abs,b,b.byteLength);_recMeta(abs,b.byteLength,hk);return b;}}catch{}
-    st.misses++;const res=fn?await fn(url):await fetch(abs).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer();});
-    if(res?.byteLength){st.bytesCached+=res.byteLength;putMem(abs,res,res.byteLength);if(ok&&res instanceof ArrayBuffer)try{await(await caches.open(CS)).put(abs,new Response(res.slice(0)));st.csWrites++;}catch{}_recMeta(abs,res.byteLength,hk);}
-    return res;
+    const abs=toAbs(url),mh=getMem(abs);if(mh)return mh;
+    if(inflight.has(abs))return inflight.get(abs);
+    const p=(async()=>{
+      const c=hk||_mk(abs),idbRec=c?await getIDB(c):null;
+      if(idbRec?.payload instanceof ArrayBuffer&&idbRec.payload.byteLength){const b=idbRec.payload;st.bytesCached+=b.byteLength;putMem(abs,b,b.byteLength);return b;}
+      const ok=csOk();
+      if(ok)try{const m=await(await caches.open(CS)).match(abs);if(m){const b=await m.arrayBuffer();st.csHits++;st.bytesCached+=b.byteLength;putMem(abs,b,b.byteLength);_recMeta(abs,b.byteLength,hk,b);return b;}}catch{}
+      st.misses++;const res=fn?await fn(url):await fetch(abs).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer();});
+      if(res?.byteLength){st.bytesCached+=res.byteLength;putMem(abs,res,res.byteLength);if(ok&&res instanceof ArrayBuffer)try{await(await caches.open(CS)).put(abs,new Response(res.slice(0)));st.csWrites++;}catch{}_recMeta(abs,res.byteLength,hk,res instanceof ArrayBuffer?res:null);}
+      return res;
+    })();
+    inflight.set(abs,p);
+    try{return await p;}finally{inflight.delete(abs);}
   }
   async function getOrFetchText(url,fn){
     const abs=toAbs(url),mh=getMem(abs);if(mh)return mh;const ok=csOk();
@@ -62,7 +70,7 @@ export function createAssetCacheLayer(opts={}){
       etag=r.headers.get('etag')||etag;const j=await r.json();st.unchanged=st.missing=st.changed=0;
       const db=await idb(),by=new Map((db?await reqP(db.transaction('models','readonly').objectStore('models').getAll()).catch(()=>[]):[]).map(x=>[x.code,x]));
       const cs=csOk()?await caches.open(CS).catch(()=>null):null;
-      for(const it of j.items||[]){mf.set(it.model_code,it);const cur=by.get(it.model_code);if(!cur)st.missing++;else if(cur.hash&&it.content_hash&&cur.hash===it.content_hash&&cur.version===it.model_version)st.unchanged++;else{st.changed++;const u=it.asset_url||it.url;if(u){const a=toAbs(u);delMem(a);cs?.delete(a);}}}
+      for(const it of j.items||[]){mf.set(it.model_code,it);const cur=by.get(it.model_code);if(!cur)st.missing++;else if(!cur.hash||!it.content_hash||(cur.hash===it.content_hash&&cur.version===it.model_version))st.unchanged++;else{st.changed++;const u=it.asset_url||it.url;if(u){const a=toAbs(u);delMem(a);cs?.delete(a);}}}
       commitAtomic({code:'__mf__',etag,items:j.items||[],bytes:JSON.stringify(j.items||[]).length}).catch(()=>{});
       return{ok:true,status:200,count:mf.size,unchanged:st.unchanged,missing:st.missing,changed:st.changed};
     }catch(e){return{ok:false,error:String(e)};}
