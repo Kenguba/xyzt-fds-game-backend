@@ -7199,7 +7199,7 @@ function windAt(x, z, t){
   const s = Math.sin(w.ang)*x + Math.cos(w.ang)*z;
   const adv = Math.max(0.8, u0);
   const xi = s - adv * t;
-  const gust = 1.0 + 0.28*Math.sin(0.06614*xi) + 0.12*Math.sin(0.24166*xi);
+  const gust=1+.24*Math.sin(.06614*xi)+.1*Math.sin(.24166*xi)+.14*Math.sin(.27*t)+.07*Math.sin(.11*t+1.3);
   return Math.max(0, u0 * gust);
 }
 window.__windAt = windAt;
@@ -7256,11 +7256,14 @@ window.__waveTable = function(speeds=[0,2,5,8]){
   }
   return rows;
 };
-const WATER_U={ uTime:{value:0}, uWindDir:{value:new THREE.Vector2(0,1)},
-  uWindSpeed:{value:3}, uWindBase:{value:window.__wind.base}, uWindLock:{value:0},
-  uSunDir:{value:new THREE.Vector3(-0.55,0.72,-0.3).normalize()},
-  uRipple:{value:new THREE.Vector4(0,0,-99,0)} };
-function triggerRipple(x,z,amp=1){ WATER_U.uRipple.value.set(x,z,clock.elapsedTime,amp); }
+const WATER_U={uTime:{value:0},uWindDir:{value:new THREE.Vector2(0,1)},uWindSpeed:{value:3},uWindBase:{value:window.__wind.base},uWindLock:{value:0},uSunDir:{value:new THREE.Vector3(-.55,.72,-.3).normalize()},uRipple:{value:new THREE.Vector4(0,0,-99,0)},uSimTex:{value:null},uSimBox:{value:new THREE.Vector4(0,0,.03125,0)}};
+const ForceCoupler=(()=>{const S=[],M=Math,wd=WATER_U.uWindDir.value;let n=0,tau=0;
+  const applyForce=f=>{const m=M.max(0,+f?.mag||0);if(m<=1e-5)return;const e={position:[+f.x||0,+f.z||0],direction:[+f.dx||0,+f.dz||0],magnitude:m,radius:M.max(.25,+f.radius||1.2),duration:M.max(.02,+f.dur||.16)};n++;S.forEach(g=>g(e));};
+  const emitWindStress=(x,z,w)=>{const u=M.min(M.max(0,w.speed),7);tau=.0015925*u*u;tau>1e-4&&applyForce({x,z,dx:wd.x,dz:wd.y,mag:M.min(.35,tau*2.8),radius:4.5,dur:.05});};
+  return{applyForce,subscribe:g=>(S.push(g),()=>S.splice(S.indexOf(g)>>>0,1)),emitWindStress,stats:()=>({observers:S.length,forces:n,windStress:+tau.toFixed(5)})};
+})();
+window.__forceCoupler=ForceCoupler;
+function triggerRipple(x,z,a=1,dx=0,dz=0){ForceCoupler.applyForce({x,z,dx,dz,mag:a,radius:1.35,dur:.22});WATER_U.uRipple.value.set(x,z,clock.elapsedTime,a);}
 window.__triggerRipple=triggerRipple;
 const WATER_VERT=`
 uniform float uTime; uniform vec2 uWindDir; uniform float uWindBase; uniform float uWindLock;
@@ -7272,7 +7275,7 @@ float windSpeedAt(vec2 p){
   if(uWindLock>0.5 || u0<0.0001) return u0;
   float s=dot(uWindDir,p);
   float xi=s-max(0.8,u0)*uTime;
-  return max(0.0, u0*(1.0+0.28*sin(0.06614*xi)+0.12*sin(0.24166*xi)));
+  return max(0.,u0*(1.+.24*sin(.06614*xi)+.1*sin(.24166*xi)+.14*sin(.27*uTime)+.07*sin(.11*uTime+1.3)));
 }
 void main(){ vUv=uv; vec3 pos=position; vec2 p=(modelMatrix*vec4(position,1.0)).xz;
   float u=windSpeedAt(p); float u2=u*u;
@@ -7302,10 +7305,11 @@ void main(){ vUv=uv; vec3 pos=position; vec2 p=(modelMatrix*vec4(position,1.0)).
   vCrest=crest; vNormal=normalize(vec3(-grad.x,1.0,-grad.y));
   vec4 wp=modelMatrix*vec4(pos,1.0); vWorld=wp.xyz;
   gl_Position=projectionMatrix*viewMatrix*wp; }`;
-// 水波第1阶段视觉层：双偏振介电质菲涅尔(n=1.333) + 斯涅尔视深折射与Beer-Lambert吸收 + 三频毛细波 + 孔隙暗化与弯月面
+// 水波S1+S2
 const WATER_FRAG=`
 uniform float uTime; uniform vec2 uWindDir; uniform float uWindSpeed;
-uniform vec3 uSunDir; uniform float uPool; uniform vec2 uSize; uniform vec4 uRipple; uniform vec2 uZoneB;
+uniform vec3 uSunDir;uniform float uPool;uniform vec2 uSize;uniform vec4 uRipple;uniform vec2 uZoneB;uniform sampler2D uSimTex;uniform vec4 uSimBox;
+#define HS(q) texture2D(uSimTex,q).r
 varying vec3 vWorld; varying vec3 vNormal; varying float vCrest; varying vec2 vUv;
 varying float vLocWind; varying float vCg;
 float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(0.1031,0.1030,0.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -7313,20 +7317,16 @@ vec3 vnoiseD(vec2 p){ vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f),du=6.0*f*(1.0
   float a=hash(i),b=hash(i+vec2(1,0)),c=hash(i+vec2(0,1)),d=hash(i+vec2(1,1));
   return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*vec2((b-a)+(a-b-c+d)*u.y,(c-a)+(a-b-c+d)*u.x)); }
 void main(){
-  vec2 flow=uWindDir*vCg;
-  vec2 crossDir=vec2(-flow.y,flow.x)*0.38;
-  vec3 n1=vnoiseD(vWorld.xz*1.35-flow*uTime);
+  vec2 wD=normalize(uWindDir+1e-5),wP=vec2(-wD.y,wD.x),pW=vec2(dot(vWorld.xz,wD),dot(vWorld.xz,wP));
+  float dr=vCg*uTime;vec3 n1=vnoiseD(vec2(pW.x*1.55-dr*1.1,pW.y*1.15));
   #ifdef MOBILE_WATER
-  vec2 wp2=vWorld.xz*2.9-(flow*1.35+crossDir)*uTime;
-  float sWave=sin(wp2.x+wp2.y*0.7);
-  vec3 n2=vec3(0.5+0.5*sWave, cos(wp2.x)*0.45, cos(wp2.y)*0.45);
+  vec2 wp2=vec2(pW.x*3.4-dr*1.6,pW.y*2.3+dr*.35);vec3 n2=vec3(.5+.5*sin(wp2.x+wp2.y*.6),cos(wp2.x)*.42,cos(wp2.y)*.38);
   #else
-  vec3 n2=vnoiseD(vWorld.xz*3.35-(flow*1.35+crossDir)*uTime+23.7);
+  vec3 n2=vnoiseD(vec2(pW.x*3.8-dr*1.6,pW.y*2.4+dr*.35)+23.7);
   #endif
-  // 三频毛细波高频层（解析双相，零额外hash采样）
-  vec2 wp3=vWorld.xz*7.6-(flow*2.05-crossDir*1.45)*uTime;
-  float c3a=wp3.x+wp3.y*0.85, c3b=wp3.x*1.65-wp3.y*1.25;
-  vec3 n3=vec3(0.5+0.33*sin(c3a)+0.17*sin(c3b), cos(c3a)*0.34+cos(c3b)*0.22, cos(c3a)*0.29-cos(c3b)*0.18);
+  vec2 wp3=vec2(pW.x*8.4-dr*2.4,pW.y*5.6-dr*.55);float c3a=wp3.x+wp3.y*.75,c3b=wp3.x*1.55-wp3.y*1.1;
+  vec3 n3=vec3(.5+.33*sin(c3a)+.17*sin(c3b),cos(c3a)*.32+cos(c3b)*.2,cos(c3a)*.25-cos(c3b)*.16);
+  vec2 capG=wD*(n1.y*1.25+n2.y*.78+n3.y*.42)+wP*(n1.z*1.1+n2.z*.7+n3.z*.36);
   float rip=0.0; vec2 rSlope=vec2(0.0);
   #ifndef SEA_WATER
   float ripAge=uTime-uRipple.z;
@@ -7339,10 +7339,11 @@ void main(){
     rSlope=(rd/(rDist+0.01))*cos(ring*7.5)*env*0.55;
   }
   #endif
-  vec3 camVec=cameraPosition-vWorld; float camDist=length(camVec);
-  float _detailFade=camDist>120.0?0.0:(1.0/(1.0+camDist*0.022));
-  float chop=(0.055+vLocWind*0.095)*mix(0.06,1.0,_detailFade);
-  vec3 N=normalize(vNormal+vec3(n1.y*1.35+n2.y*0.82+n3.y*0.44+rSlope.x,0.0,n1.z*1.35+n2.z*0.82+n3.z*0.44+rSlope.y)*chop);
+  if(uSimBox.w>.5){vec2 s=(vWorld.xz-uSimBox.xy)*uSimBox.z+.5,q=min(s,1.-s),e=vec2(.008,0);float b=min(q.x,q.y);
+    if(b>.02){float f=smoothstep(.02,.14,b);rSlope+=vec2(HS(s+e)-HS(s-e),HS(s+e.yx)-HS(s-e.yx))*7.5*f;rip+=(HS(s)-.5)*2.2*f;}}
+  vec3 camVec=cameraPosition-vWorld;float camDist=length(camVec),_detailFade=camDist>120.?0.:1./(1.+camDist*.022);
+  float wFac=smoothstep(.04,6.2,vLocWind),chop=wFac*.21*mix(.08,1.,_detailFade);
+  vec3 N=normalize(vNormal+vec3(capG.x*chop+rSlope.x*.65,0.,capG.y*chop+rSlope.y*.65));
   vec3 V=camVec/max(camDist,0.001);
   // 精确双偏振介电质菲涅尔 (n1=1.0, n2=1.333), 非Schlick近似
   float cI=clamp(dot(N,V),0.001,1.0);
@@ -7350,8 +7351,10 @@ void main(){
   float rs=(cI-1.333*cT)/(cI+1.333*cT);
   float rp=(1.333*cI-cT)/(1.333*cI+cT);
   float fres=clamp(0.5*(rs*rs+rp*rp),0.02,1.0);
-  vec3 R=reflect(-V,N);
-  vec3 sky=mix(vec3(0.68,0.84,0.96),vec3(0.20,0.46,0.84),clamp(R.y*1.55,0.0,1.0));
+  vec3 R=reflect(-V,N),sky=mix(vec3(.68,.84,.96),vec3(.2,.46,.84),clamp(R.y*1.55,0.,1.));
+  vec2 vF=normalize(V.xz+1e-5),vS=vec2(-vF.y,vF.x);
+  float u=dot(vWorld.xz,vS)*.34+dot(wD,vS)*wFac*.28+N.x*1.8;
+  sky=mix(sky,mix(vec3(.24,.32,.42),vec3(1,.88,.66),step(.76,hash(vec2(floor(u*2.),13.)))*mix(1.,.45+.55*sin((dot(vWorld.xz,vF)*.12-R.y*2.4)*9.+n2.x*6.2-uTime*3.2),wFac)),smoothstep(.35,.82,hash(vec2(floor(u),7.)))*smoothstep(.45,.02,R.y)*.42*_detailFade);
   // 真实米制岸距 + 斯涅尔视深折射(eta=1/1.333) + Beer-Lambert深度吸收
   float edgeM=min(min(vUv.x,1.0-vUv.x)*uSize.x, min(vUv.y,1.0-vUv.y)*uSize.y);
   float wDepth=uPool>0.5?mix(1.2,2.0,vUv.x):max(0.06,uZoneB.y*smoothstep(0.0,4.5,edgeM)+vCrest*0.08);
@@ -7387,7 +7390,7 @@ void main(){
   #else
   float glint=pow(NdotH,280.0)*2.8;
   float sparkMask=smoothstep(0.70,0.92,n3.x)*pow(NdotH,72.0)*exp(-camDist*0.0075);
-  float foamN=vnoiseD(vWorld.xz*4.2-flow*uTime*1.6).x;
+  float foamN=vnoiseD(vWorld.xz*4.2-wD*(vCg*uTime*1.6)).x;
   #endif
   col+=vec3(1.0,0.96,0.84)*((glint+sparkMask*(1.35+vLocWind*0.18))*_detailFade+max(0.0,rip)*0.35);
   // 水线弯月面光学亮缘 + 岸线泡沫与浪尖白沫
@@ -7473,10 +7476,23 @@ if(window.__workerPool){
     }
   }).catch(()=>{});
 }
-window.__waterShader=()=>({stage:1,fresnel:'dielectric',ior:1.333,surfaces:waterSurfaces.length,
-  amp:+waveAmp('river').toFixed(4), windSpeed:+window.__wind.speed.toFixed(2),
-  windBase:+window.__wind.base.toFixed(2),
-  waveAtPool:+waveHeight(POOL.cx,POOL.cz,clock.elapsedTime,'pool').toFixed(4)});
+const WaterSim=(()=>{const T=THREE,R=renderer,M=Math,F=ForceCoupler,B=WATER_U.uSimBox.value,wd=WATER_U.uWindDir.value,gl2=!!R.capabilities.isWebGL2,res=_isMob?128:256,sp=32,dt0=1/90,Q=[],rt=t=>R.setRenderTarget(t);
+  let act=0,acc=0,ix=0,ms=0,cx=0,cz=0,rts,sc,cam,su,V,D;F.subscribe(f=>Q.length<8&&Q.push(f));
+  if(gl2){rts=[0,1].map(()=>new T.WebGLRenderTarget(res,res,{depthBuffer:0,stencilBuffer:0}));sc=new T.Scene();cam=new T.Camera();
+    su={p:{value:null},t:{value:1/res},i:{value:V=new T.Vector4(0,0,0,.05)},d:{value:D=new T.Vector2()}};
+    sc.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:su,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0,1);}',fragmentShader:'#define G(q) texture2D(p,q).r\nuniform sampler2D p;uniform float t;uniform vec4 i;uniform vec2 d;varying vec2 v;void main(){vec2 a=v-d*t*.45,o=vec2(t,0),q=min(v,1.-v);vec4 c=texture2D(p,a);float h=c.r-.5,l=G(a+o)+G(a-o)+G(a+o.yx)+G(a-o.yx)-4.*c.r,n=(2.*h-(c.g-.5)+.21*l)*.991;if(i.z>1e-4){float k=length(v-i.xy);n+=exp(-k*k/(i.w*i.w))*i.z*.18;}float e=smoothstep(0.,.06,min(q.x,q.y));gl_FragColor=vec4(clamp(.5+vec2(n,h)*e,0.,1.),.5,1);}'})));
+    R.setClearColor(0x808080,1);rts.forEach(r=>{rt(r);R.clear();});rt(null);}
+  function step(dt,x,z,w){
+    if(!gl2||!waterSurfaces.some(s=>!s.isSea&&M.abs(x-s.cx)<s.w*.5+28&&M.abs(z-s.cz)<s.d*.5+28)){act=ms=Q.length=B.w=0;return;}
+    const pf=performance,t0=pf.now();if(!act||M.hypot(x-cx,z-cz)>6){cx=x;cz=z;}
+    act=1;F.emitWindStress(x,z,w);acc=M.min(acc+dt,dt0*4);const oT=R.getRenderTarget();
+    while(acc>=dt0){acc-=dt0;const f=Q.shift();
+      f?(V.set((f.position[0]-cx)/sp+.5,(f.position[1]-cz)/sp+.5,M.min(1.2,f.magnitude),M.max(.015,f.radius/sp)),D.set(f.direction[0],f.direction[1])):(V.z=0,D.set(wd.x*.15,wd.y*.15));
+      su.p.value=rts[ix].texture;rt(rts[1-ix]);R.render(sc,cam);ix=1-ix;}
+    rt(oT);WATER_U.uSimTex.value=rts[ix].texture;B.set(cx,cz,1/sp,1);ms=pf.now()-t0;}
+  return{step,info:()=>({mode:gl2?'webgl2_fbo':'analytical_fallback',res,hz:90,active:!!act,ms:+ms.toFixed(3)})};
+})();
+window.__waterShader=()=>({stage:2,fresnel:'dielectric',ior:1.333,surfaces:waterSurfaces.length,sim:WaterSim.info(),coupler:ForceCoupler.stats(),amp:+waveAmp('river').toFixed(4),windSpeed:+window.__wind.speed.toFixed(2),windBase:+window.__wind.base.toFixed(2),windDir:window.__wind.dir,waveAtPool:+waveHeight(POOL.cx,POOL.cz,clock.elapsedTime,'pool').toFixed(4)});
 { const b1=new THREE.BoxGeometry(1,1,1), pm4=new THREE.Matrix4(), pq0=new THREE.Quaternion();
   const deckIM=new THREE.InstancedMesh(b1,new THREE.MeshStandardMaterial({color:0xd8d2c4,roughness:0.9}),4);
   [[POOL.w+4,2,0,-POOL.d/2-1],[POOL.w+4,2,0,POOL.d/2+1],[2,POOL.d,-POOL.w/2-1,0],[2,POOL.d,POOL.w/2+1,0]].forEach(([w2,d2,ox,oz],i)=>{
@@ -7646,7 +7662,7 @@ function updateWater(dt){
   // 水面 GPU shader：时间/基风速/风向 uniform 驱动空间阵风与 PM 谱 Gerstner
   WATER_U.uTime.value=t; WATER_U.uWindSpeed.value=w.speed;
   WATER_U.uWindBase.value=w.base; WATER_U.uWindLock.value=w.locked?1:0;
-  WATER_U.uWindDir.value.set(Math.sin(w.ang),Math.cos(w.ang));
+  WATER_U.uWindDir.value.set(Math.sin(w.ang),Math.cos(w.ang));WaterSim.step(dt,_hx,_hz,w);
   // 水泵循环：仅在靠近泳池（60m 内）时喷流，避免在港口触发无意义每帧水花 GPU 上传
   const _nearPool = Math.hypot(_hx - POOL.cx, _hz - POOL.cz) < 60;
   if(_nearPool && Math.random()<0.7) spawnSplash(POOL.cx-POOL.w/2+0.4,POOL.surface+0.05,POOL.cz,2,0.55);
@@ -7712,7 +7728,7 @@ function updateWater(dt){
       const side = (handStep & 1) ? 1 : -1;
       const hx = pos.x + fx*0.72 + rx*0.32*side, hz = pos.z + fz*0.72 + rz*0.32*side;
       spawnSplash(hx, wat.surface+0.06, hz, 6, 0.85);
-      triggerRipple(hx, hz, 0.45);
+      triggerRipple(hx,hz,.45,fx,fz);
     }
     const kickStep = Math.floor((swim.phase * 3) / Math.PI);
     if(kickStep !== swim.lastKickStep){
