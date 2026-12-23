@@ -14,6 +14,7 @@
 #include "core/World.h"
 #include "db/Database.h"
 #include "modules/account/AccountModule.h"
+#include "modules/ai/AiMcpModule.h"
 #include "modules/asset/AssetModule.h"
 #include "modules/building/BuildingModule.h"
 #include "modules/character/CharacterModule.h"
@@ -79,6 +80,7 @@ int main(int argc, char** argv) {
     RegisterEntityModule(http, db, clock);
     RegisterCharacterModule(http, db);
     RegisterModelModule(http, db, clock);
+    RegisterAiMcpModule(http, db);
     std::jthread deletionSweeper = RegisterAccountModule(http, db);  // 栈逆序：先停线程再析构 db
     std::fprintf(stderr, "[boot] xyzt-fds-game-backend up, port %d, www=%s, ledger=%s, db=%s\n",
                  cfg.port, cfg.wwwDir.c_str(), cfg.ledgerFile.c_str(), hasDb ? "on" : "off");

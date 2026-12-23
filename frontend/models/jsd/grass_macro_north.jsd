@@ -406,10 +406,13 @@ add(lg,new T.BoxGeometry(0.75,0.09,0.09),mDark,-0.32,3.05,0);
 add(lg,new T.BoxGeometry(0.28,0.36,0.28),mWin,-0.62,2.82,0);
 camp.add(lg);
 }
-const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;').replace('#include <map_fragment>','#include <map_fragment>\nvec2 u=vW.xz*.32;diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(.48,.44,.37);');};
-const rIM=new T.InstancedMesh(new T.BoxGeometry(4.414,0.06,2.54),mR,5),rd=new T.Object3D();
-for(let i=0;i<5;i++){const zi=-339.15+i*2.5,xi=-79.1104-0.8896*sstep(-340,-328.2,zi),yt=Math.max(yAt(xi,zi)+0.08,0.08+0.055*clamp01((zi+340)/11.8))+(i?0:0.015);rd.position.set(xi,yt-0.03,zi);rd.rotation.set(-Math.atan2(0.055,11.8),0,0);rd.updateMatrix();rIM.setMatrixAt(i,rd.matrix);}
-rIM.instanceMatrix.needsUpdate=true;rIM.receiveShadow=true;camp.add(rIM);
+const mR=M(0xffffff,0.9,{bumpMap:stoneBump,bumpScale:0.4,transparent:true,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});mR.onBeforeCompile=sh=>{sh.uniforms.uS={value:stoneTex};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aE;varying vec3 vW;varying float vE;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;vE=aE;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uS;varying vec3 vW;varying float vE;').replace('#include <map_fragment>','#include <map_fragment>\nfloat ae=abs(vE),fa=1.-smoothstep(.88,1.02,ae);if(fa<.02)discard;vec2 u=vW.xz*.32;float ao=1.-.34*smoothstep(.66,1.,ae);diffuseColor.rgb*=mix(texture2D(uS,u).rgb,texture2D(uS,u*.21).rgb,.16)*vec3(.48,.44,.37)*ao;diffuseColor.a*=fa;');};
+const rG=new T.BufferGeometry(),rP=[],rU=[],rE=[],rI=[],ts=[-1.03,-1,-.76,.76,1,1.03],Nz=24,z0=-340.42,z1=-327.88,hw=2.207;
+const xC=z=>-79.1104-0.8896*sstep(-340,-328.2,z);
+for(let iz=0;iz<=Nz;iz++){const z=z0+(z1-z0)*iz/Nz,xc=xC(z),dx=(xC(z+0.1)-xC(z-0.1))*5,inv=1/Math.hypot(1,dx),nx=inv,nz=-dx*inv;for(const t of ts){const vx=xc+nx*t*hw,vz=z+nz*t*hw,yt=Math.max(yAt(vx,vz)+0.08,0.08+0.055*clamp01((vz+340)/11.8))-(Math.abs(t)>1?0.07:0);rP.push(vx,yt,vz);rU.push(vx*0.32,vz*0.32);rE.push(t);}}
+const nc=ts.length;for(let iz=0;iz<Nz;iz++)for(let ix=0;ix<nc-1;ix++){const a=iz*nc+ix,b=a+1,c=a+nc,d=c+1;rI.push(a,c,b,b,c,d);}
+rG.setAttribute('position',new T.Float32BufferAttribute(rP,3));rG.setAttribute('uv',new T.Float32BufferAttribute(rU,2));rG.setAttribute('aE',new T.Float32BufferAttribute(rE,1));rG.setIndex(rI);rG.computeVertexNormals();
+const rM=new T.Mesh(rG,mR);rM.receiveShadow=true;rM.castShadow=true;camp.add(rM);
 return {
 group:camp,colliders,
 animate(t){
