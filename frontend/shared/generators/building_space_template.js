@@ -201,3 +201,4 @@ export function getDoorLocalDist2(pos, c) {
   const dlz = lz - hz;
   return lx * lx + dlz * dlz;
 }
+export const addStairs=(e,s,h)=>{for(let f=1;e&&f<e.fl;f++){const y=e.by+f*e.fh;s.push({...e,minX:e.maxX-1.3,maxX:e.maxX-.1,y0:y,y1:y-e.fh,axis:'z',stepH:.26});h.push({...e,y});}};
