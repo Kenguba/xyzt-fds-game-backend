@@ -2247,7 +2247,7 @@ function _buildVegChunk64(cx, cz){
       const w = _vegGrassWeight(gx, gz); if(w <= 0.35) continue;
       const rnd = seededRand(((Math.round(gx*10)*73856093) ^ (Math.round(gz*10)*19349663)) >>> 0);
       const px = gx + (rnd()-0.5)*step*0.75, pz = gz + (rnd()-0.5)*step*0.75;
-      if(groundHeightAt(px, pz, 0.3) > 0.25) continue;
+      if(groundHeightAt(px,pz,.3)>.25||(px>-204.2&&px<-187.8&&pz>11.8&&pz<24.2))continue;
       const sc = 0.72 + rnd() * 0.56;
       gList.push([px, 0.02, pz, rnd()*Math.PI, sc, sc*(0.8+w*0.4), rnd()<0.14 ? 0xf5e58c : 0x8cc66c]);
       if(sList.length < VEG_CFG.MAX_SHRUB_PER_CHUNK && rnd() < 0.08){
@@ -2997,7 +2997,7 @@ function makeFallbackHero(){
       const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
       const fxOut = updateEngineFx ? updateEngineFx({ action: cur, mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, phase: anim.walkPhase, progress: p, applyPose: true }) : { active: showFlightFx, thrusterScale: 0, wingOpen: 0 };
       anim.wingOpen = fxOut.wingOpen || 0;
-      const wf=window.__stairPose?.active?1:(window.__portalSystem?.nearRm?.()||0);if(wf>0&&rig.wings){for(let i=0;i<rig.wings.length;i++){const w=rig.wings[i];if(w?.wing){const s=w.s??(i%2?-1:1),r=w.wing.rotation;r.y+=(s*1.28-r.y)*wf;r.z+=(s*-.58-r.z)*wf;}}anim.wingOpen*=1-wf;}
+      const wf=anim._wf=(anim._wf||0)+((window.__stairPose?.active?1:window.__portalSystem?.nearRm?.()||0)-(anim._wf||0))*(1-Math.exp(-dt*14));if(wf>.01&&rig.wings){for(let i=0;i<rig.wings.length;i++){const w=rig.wings[i];if(w?.wing){const s=w.s??(i%2?-1:1),r=w.wing.rotation;r.y+=(s*1.28-r.y)*wf;r.z+=(s*-.58-r.z)*wf;}}anim.wingOpen*=1-wf;}
       const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
@@ -3852,7 +3852,7 @@ function resolveCollision(pos, radius, height, opts){
       const cMaxY = c.maxY !== undefined ? c.maxY : 9999;
       if(capTop < cMinY + 0.05 || pos.y > cMaxY - 0.35) continue;
     }
-    if(c.doorRef&&(c.doorRef.op||0)>0.55) continue;
+    const op=c.doorRef&&(c.doorRef.op||0)>.55,b=op?c.opBox:0;if(op&&!b)continue;
     if(c.e&&!opts?.skipChars&&radius<=.95&&resolveRotatedDoorCollision(pos,radius,c)) continue;
     if(c.ux !== undefined){
       const rx=pos.x-c.cx, rz=pos.z-c.cz, lx=rx*c.ux+rz*c.uz, lz=rx*c.vx+rz*c.vz;
@@ -3865,8 +3865,7 @@ function resolveCollision(pos, radius, height, opts){
         else { const s=(lz>=0?1:-1)*(pz+radius); pos.x+=c.vx*s; pos.z+=c.vz*s; } }
       continue;
     }
-    const nx = Math.max(c.minX, Math.min(pos.x, c.maxX));
-    const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+    const nx=Math.max(b?b[0]:c.minX,Math.min(pos.x,b?b[1]:c.maxX)),nz=Math.max(b?b[2]:c.minZ,Math.min(pos.z,b?b[3]:c.maxZ));
     const dx = pos.x - nx, dz = pos.z - nz;
     const d2 = dx*dx + dz*dz;
     if(d2 >= radius*radius) continue;
@@ -4087,8 +4086,8 @@ function updateCharacters(dt, stepMode = false){
   const locked = heroAct.lying || heroAct.busyLeft > 0 || !!driving || !!heroAct.climb || !!heroAct.roll || heroHealth.dead;
   const targetSpeed = locked || mag < 0.12 ? 0 : (running ? 9.6 : 4.5) * Math.max(mag, 0.45);
   if(heroAct.roll){ const R=heroAct.roll, p=heroState.pos, rsp=Math.hypot(R.vx,R.vz);
-    p.x+=R.vx*dt; p.z+=R.vz*dt; const gy=groundHeightAt(p.x,p.z,p.y+.5);
-    R.vy=(R.vy||0)-9.8*dt; p.y=Math.max(gy,p.y+R.vy*dt); resolveCollision(p);
+    const _rs=Math.max(1,Math.ceil(rsp*dt/.15));for(let _i=0;_i<_rs;_i++){p.x+=R.vx*dt/_rs;p.z+=R.vz*dt/_rs;resolveCollision(p);}
+    const gy=groundHeightAt(p.x,p.z,p.y+.5);R.vy=(R.vy||0)-9.8*dt;p.y=Math.max(gy,p.y+R.vy*dt);
     const fr=Math.max(0,rsp-(5.5+rsp*.55)*dt)/(rsp||1), rl=hero?.actions.Roll;
     R.vx*=fr; R.vz*=fr; R.ang+=rsp/.42*dt; heroState.speed=rsp;
     if(rl){ if(hero.current!==rl){ rl.setLoop(THREE.LoopOnce); hero.play('Roll',.08); } rl.setEffectiveTimeScale(Math.max(.6,Math.min(2.4,rsp/5.5))); }
@@ -4106,16 +4105,13 @@ function updateCharacters(dt, stepMode = false){
       const dz = CLIMB_CFG.DEADZONE;
       const normY = Math.abs(iy) > dz ? -Math.sign(iy) * ((Math.abs(iy) - dz) / (1 - dz)) : 0;
       const normX = Math.abs(ix) > 0.15 ? Math.sign(ix) * ((Math.abs(ix) - 0.15) / 0.85) : 0;
-      climbV = THREE.MathUtils.clamp(normY, -1, 1) * CLIMB_CFG.MAX_CLIMB_V;
-      latV = THREE.MathUtils.clamp(normX, -1, 1) * CLIMB_CFG.MAX_LAT_V;
-      const prevS = C.s;
-      C.s += latV * dt;
-      const sMax = Math.abs(C.tx) > 0.5 ? (C.c.maxX - C.c.minX) / 2 : (C.c.maxZ - C.c.minZ) / 2;
-      C.s = THREE.MathUtils.clamp(C.s, -sMax + 0.25, sMax - 0.25);
-      const actualLatV = dt > 1e-4 ? (C.s - prevS) / dt : 0;
-      const prevY = pos.y;
-      pos.x = C.ax + C.nx * 0.30 + C.tx * C.s;
-      pos.z = C.az + C.nz * 0.30 + C.tz * C.s;
+      climbV=THREE.MathUtils.clamp(normY+(C.ladder?-(ix*C.nx+iy*C.nz):0),-1,1)*CLIMB_CFG.MAX_CLIMB_V;
+      latV=C.ladder?0:THREE.MathUtils.clamp(normX,-1,1)*CLIMB_CFG.MAX_LAT_V;
+      const prevS=C.s;C.s+=latV*dt;
+      const sMax=Math.abs(C.tx)>.5?(C.c.maxX-C.c.minX)/2:(C.c.maxZ-C.c.minZ)/2;
+      C.s=THREE.MathUtils.clamp(C.s,-sMax+.25,sMax-.25);
+      const actualLatV=dt>1e-4?(C.s-prevS)/dt:0,prevY=pos.y,_lo=hero?._isChangfengBigMecha?.45:.3;
+      pos.x=C.ax+C.nx*_lo+C.tx*C.s;pos.z=C.az+C.nz*_lo+C.tz*C.s;
       pos.y = THREE.MathUtils.clamp(pos.y + climbV * dt, 0, C.topY);
       const actualClimbV = dt > 1e-4 ? (pos.y - prevY) / dt : 0;
       // 手脚抓点相位与梯档间距 0.35m 严格锁定（2π 对应 2 梯档 0.70m）
@@ -4266,8 +4262,7 @@ function updateCharacters(dt, stepMode = false){
     if(J.t >= J.startDur){
       if(!J.airPlayed){ if(hero.actions.Jump_Air) hero.playOnce('Jump_Air'); J.airPlayed = true; }
       J.vy = Math.max(-55, J.vy - PHYS_CFG.G * dt);
-      heroState.pos.y += J.vy * dt;
-      heroState.vy = J.vy;
+      const p=heroState.pos;p.y+=J.vy*dt;if(window.__portalSystem?.inRm?.()&&J.vy>0){const m=(p.y<3?2.95:6.09)-(hero?._isChangfengBigMecha?2.45:1.8);if(p.y>m){p.y=m;J.vy=0;}}heroState.vy=J.vy;if(J.t>2.2)heroAct.jump=null;
       if(heroState.pos.y > J.peakY) J.peakY = heroState.pos.y;
       const surf = groundHeightAt(heroState.pos.x, heroState.pos.z, heroState.pos.y + 0.35);
       const bt = J.baffleTarget;
@@ -4358,13 +4353,12 @@ window.__jitterStats = _jitterStats;
 function updateFollowCamera(dt){
   if(!hero && !heroState) return;
   const rp = heroState.renderPos;
-  _camFocusX = rp.x; _camFocusY = rp.y + 1.55; _camFocusZ = rp.z; // 视角锁定:高度直跟不浮动
-  _camFocus.set(_camFocusX, _camFocusY, _camFocusZ);
-  OCC_FOCUS.value.copy(_camFocus);
-  const rm=window.__portalSystem?.inRm?.(),inT=rm?1:0,snap=snapCamera;
+  const rm=window.__portalSystem?.inRm?.(),inT=rm?1:0,snap=snapCamera,_nf=(window.__portalSystem?.nearRm?.()||0)*(1-_camInF);
+  _camFocusX=rp.x;_camFocusY=rp.y+1.55-.18*_nf;_camFocusZ=rp.z;
+  _camFocus.set(_camFocusX,_camFocusY,_camFocusZ);OCC_FOCUS.value.copy(_camFocus);
   if(snap)_camInF=inT;else{_camInF+=(inT-_camInF)*(1-Math.exp(-dt/.22));if(Math.abs(inT-_camInF)<.004)_camInF=inT;}
   const uC=_camInF*Math.max(0,Math.min(1,(2.2-_camCurDist)/.6)),kR=1-Math.exp(-dt/(.18-.06*_camInF));
-  const tp=camPitch+(Math.min(.42,Math.max(-.15,Math.min(.38,camPitch))+uC*.1)-camPitch)*_camInF;
+  const tp=Math.max(.3*_nf,camPitch+(Math.min(.42,Math.max(-.15,Math.min(.38,camPitch))+uC*.1)-camPitch)*_camInF);
   _camCurPitch=(snap||(!_camInF&&Math.abs(tp-_camCurPitch)<.003))?tp:_camCurPitch+(tp-_camCurPitch)*kR;
   const cp=Math.cos(_camCurPitch);
   _camDir.set(Math.sin(camYaw)*cp,Math.sin(_camCurPitch),Math.cos(camYaw)*cp);
@@ -4381,7 +4375,7 @@ function updateFollowCamera(dt){
       const rx=ox-c.cx,rz=oz-c.cz;
       if(!sl(rx*c.ux+rz*c.uz,dx*c.ux+dz*c.uz,-c.hx-cr,c.hx+cr)||!sl(rx*c.vx+rz*c.vz,dx*c.vx+dz*c.vz,-c.hz-cr,c.hz+cr))continue;
     }else if(!sl(ox,dx,(b?b[0]:c.minX)-cr,(b?b[1]:c.maxX)+cr)||!sl(oz,dz,(b?b[2]:c.minZ)-cr,(b?b[3]:c.maxZ)+cr))continue;
-    if(tmin>.02&&(tmax-tmin)>.18&&tmin-.1<dist){dist=Math.max(1.35,tmin-.1);hw=1;}
+    if(tmin>.02&&(tmax-tmin)>.18&&tmin-.1<dist){dist=Math.max(.62,tmin-.1);hw=1;}
   }
   if(!driving)for(const v of _worldGrid.queryRadius(ox,oz,dist+3,LAYER_VEHICLE,_qBuf)){if(!v?.pos||v.len===undefined)continue;const vy=v.pos.y||0,ch=Math.cos(v.heading||0),sh=Math.sin(v.heading||0),rx=ox-v.pos.x,rz=oz-v.pos.z,hl=v.len*.5+cr,hwv=(v.len>5.4?1.25:1)+cr;tmin=0;tmax=dist;if(sl(oy,dy,vy-cr,vy+(v.len>5.4?2.1:1.65)+cr)&&sl(rx*sh+rz*ch,dx*sh+dz*ch,-hl,hl)&&sl(rx*ch-rz*sh,dx*ch-dz*sh,-hwv,hwv)&&tmin>.08&&tmin-.02<dist){dist=Math.max(1.25,tmin-.02);hw=1;}}
   if(snap){_camCurDist=dist;_camWH=0;snapCamera=false;_prevCamRel=null;}
@@ -4395,7 +4389,7 @@ function updateFollowCamera(dt){
     _camCurDist+=Math.max(-mS,Math.min(mS,dD));
   }
   const wn=hw?.15:.35-.2*_camInF;
-  if(Math.abs(camera.near-wn)>.02){camera.near=wn;camera.updateProjectionMatrix();}
+  if(Math.abs(camera.near-wn)>.06){camera.near=wn;camera.updateProjectionMatrix();}
   camTargetPos.copy(_camFocus).addScaledVector(_camDir,_camCurDist);
   const tx=-_camDir.z,tz=_camDir.x;
   if(rm&&!_camShS)_camShS=(camTargetPos.x-rm.x)*tx+(camTargetPos.z-rm.z)*tz>=0?-1:1;
@@ -4406,7 +4400,7 @@ function updateFollowCamera(dt){
   camera.position.copy(camTargetPos);
   if(shakeT>0){ const a=shakeT/0.18*0.055; // 命中震屏
     camera.position.x+=(Math.random()*2-1)*a; camera.position.y+=(Math.random()*2-1)*a; }
-  camera.lookAt(_camFocus);
+  camera.lookAt(_camFocus);const _f=_camCurDist<1.15;if(hero&&hero._fd!==_f){hero._fd=_f;hero.holder.traverse(m=>m.material&&(m.material.transparent=_f,m.material.opacity=_f?.38:1));}
   const rx = rp.x - _camFocusX, ry = (rp.y + 1.55) - _camFocusY, rz = rp.z - _camFocusZ;
   if(_prevCamRel && heroState.speed > 0.5 && !heroAct.jump && !heroAct.climb){
     const dCm = Math.hypot(rx - _prevCamRel[0], ry - _prevCamRel[1], rz - _prevCamRel[2]) * 100;
@@ -4442,7 +4436,7 @@ window.__stairRamps = stairRamps;
   const g = new THREE.Group();
   g.name = 'LandmarkEnterable2FAndStairs';
   const wallMat = _sharedPool.getMaterial('lm_wall', () => new THREE.MeshStandardMaterial({ color:0xe8e2d5, roughness:0.82 }));
-  const floorMat = _sharedPool.getMaterial('lm_floor', () => new THREE.MeshStandardMaterial({ color:0xc9b99b, roughness:0.78 }));
+  const floorMat=_sharedPool.getMaterial('lm_floor',()=>{const t=new THREE.DataTexture(new Uint8Array([201,181,147,255,176,154,120,255,176,154,120,255,201,181,147,255]),2,2);t.wrapS=t.wrapT=1000;t.repeat.set(8,6);t.needsUpdate=true;return new THREE.MeshStandardMaterial({map:t,roughness:.76});});
   const woodMat = _sharedPool.getMaterial('lm_wood', () => new THREE.MeshStandardMaterial({ color:0x9c6b3b, roughness:0.72 }));
   const railMat = _sharedPool.getMaterial('lm_rail', () => new THREE.MeshStandardMaterial({ color:0x5e3d1e, roughness:0.65 }));
   const frameMat = _sharedPool.getMaterial('lm_frame', () => new THREE.MeshStandardMaterial({ color:0x364454, roughness:0.45, metalness:0.35 }));
@@ -4457,7 +4451,7 @@ window.__stairRamps = stairRamps;
     g.add(m);
     return m;
   };
-  addBox('f1', 16, 0.12, 12, -196, 0.06, 18, floorMat);
+  addBox('f1', 16, 0.16, 12, -196, 0.08, 18, floorMat);
   addBox('f2', 16, 0.20, 12, -196, 3.05, 18, floorMat);
   addBox('rf', 16.4, 0.22, 12.4, -196, 6.20, 18, frameMat);
   heightZones.push({ minX:-204.0, maxX:-188.0, minZ:12.0, maxZ:24.0, y:3.15 });
@@ -4494,7 +4488,8 @@ window.__stairRamps = stairRamps;
     { key:'lm_door_leaf', minX:-197.85, maxX:-194.15, minZ:23.65, maxZ:24.05, maxY:3.45, doorRef:lmDoorCol.e, opBox:[-197.85,-197.42,20.25,23.85] },
     { key:'lm_wall_e', minX:-188.35, maxX:-188, minZ:12, maxZ:24, maxY:3.15 },
     { key:'lm_floor2', minX:-204, maxX:-188, minZ:12, maxZ:24, minY:2.95, maxY:3.18 },
-    { key:'lm_door_top', minX:-197.9, maxX:-194.1, minZ:23.64, maxZ:24.06, minY:3.3, maxY:6.3 }
+    { key:'lm_door_top', minX:-197.9, maxX:-194.1, minZ:23.64, maxZ:24.06, minY:3.3, maxY:6.3 },
+    ...[['e2a',-188.35,-188,12,16.4,3.15,6.3],['e2b',-188.35,-188,20,24,3.15,6.3],['rf',-204.2,-187.8,11.8,24.2,6.09,6.31],['g2',-188.1,-185.9,18.1,20,3.15,4.3],['rn',-188.2,-185.8,11.8,12.1,6.2,7.4],['re',-186.1,-185.8,11.8,16.6,6.2,7.4]].map(([k,minX,maxX,minZ,maxZ,minY,maxY])=>({key:'lm_'+k,minX,maxX,minZ,maxZ,minY,maxY}))
   );
 
   function buildWoodenStairFlight(minX, maxX, zTop, zFoot, yLow, yHigh, stepCount){
@@ -4523,7 +4518,7 @@ window.__stairRamps = stairRamps;
     stairRamps.push({ minX, maxX, minZ:zTop, maxZ:zFoot, y0:yHigh, y1:yLow, axis:'z', stepH, handrailSide:1 });
   }
   buildWoodenStairFlight(-188.0, -186.0, 18.0, 23.4, 0.0, 3.15, 12);
-  buildWoodenStairFlight(-188.0, -186.0, 13.4, 17.2, 3.15, 6.30, 12);
+  buildWoodenStairFlight(-188.0, -186.0, 12.7, 16.5, 3.15, 6.30, 12);
 
   const lx = -204.25, lz = 21.0, topY = 6.30;
   addBox('lad_r1', 0.07, topY, 0.07, lx, topY * 0.5, lz - 0.28, ladderMat);
@@ -7953,7 +7948,7 @@ function renderLoop(){
   if(!_highAir && window.__inWorldSailing) window.__inWorldSailing.step(dt, clock.elapsedTime);
   _t = _g ? _g.beginPhase('r40Systems') : 0;
   if(window.__cullingSystem) window.__cullingSystem.step(camera, heroState.pos, _frameIdx);
-  if(!_highAir && window.__portalSystem && (_frameIdx % 4 === 0)) window.__portalSystem.update(camera, heroState.pos);
+  if(!_highAir&&window.__portalSystem&&(_frameIdx%4===0||window.__portalSystem.nearRm?.()>0))window.__portalSystem.update(camera,heroState.pos);
   if(!_highAir && window.__detectionSystem && (!_isMob || (_frameIdx & 1) === 0)) window.__detectionSystem.step(dt, clock.elapsedTime, _frameIdx);
   if(window.__movingEntities) window.__movingEntities.syncAll(dt, _frameIdx);
   if(_g) _g.endPhase('r40Systems', _t);
@@ -11454,7 +11449,7 @@ window.__cullingSystem = (function(){
 
 // --- Domain 3: Indoor Hybrid Portal System + Non-Enterable Pruning + Live Backend xyz Sync ---
 window.__portalSystem = (function(){
-  const STREAM_IN_M = 28, STREAM_OUT_M = 38;
+  const STREAM_IN_M = 55, STREAM_OUT_M = 72;
   const rooms = [];
   const prunedNonEnterable = [];
   let activeRooms = 0, culledRooms = 0, playerInsideRoomId = null, inRm = null, nearF = 0;
@@ -11510,7 +11505,7 @@ window.__portalSystem = (function(){
       const dx = rm.x - heroPos.x, dz = rm.z - heroPos.z;
       const dist = Math.hypot(dx, dz);
       const gd = Math.max(Math.abs(dx) - rm.w * .5, Math.abs(dz) - rm.d * .5), inside = gd <= -.15;
-      if(gd < 1.8) nearF = Math.max(nearF, 1 - Math.max(0, gd) / 1.8);
+      if(gd<3.8)nearF=Math.max(nearF,Math.min(1,(3.8-gd)/2));
       if(inside){ playerInsideRoomId = rm.id; inRm = rm; }
       if(!rm.loaded && dist <= STREAM_IN_M) rm.loaded = true;
       else if(rm.loaded && dist > STREAM_OUT_M) rm.loaded = false;
@@ -12171,7 +12166,7 @@ for(const a of[colliders,roofZones,heightZones,stairRamps])for(let i=a.length-1;
 const B=window.__r30Blds=[];let _procAligned=0,_phSkipped=0;
 for(const b of list){const a=b?.aabb,t=b?.template_id||0,id=b?.id;if(!a)continue;if(t<=1){_phSkipped++;continue;}
 const sp=b.spatial_spec||M.get(b.model_code),by=baseOf(b),c={backendId:id,key:'backend_'+t,minX:a.min_x/1e3,maxX:a.max_x/1e3,minY:a.min_y/1e3,maxY:a.max_y/1e3,minZ:a.min_z/1e3,maxZ:a.max_z/1e3};
-if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),_ox=-w*.08,_oz=-d*.14,cx=_ax+_ox*_cY+_oz*_sY,cz=_az-_ox*_sY+_oz*_cY,hx=Math.max(w*.6,4)/2,hz=Math.max(d*.55,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}
+if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),cx=_ax,cz=_az,hx=Math.max(w*.5,4)/2,hz=Math.max(d*.5,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}if(c.maxX>-204.2&&c.minX<-187.8&&c.maxZ>11.8&&c.minZ<24.2)continue;
 const ry=by+(sp?.roof_y_m||c.maxY-by);roofZones.push({...c,y:ry});
 if(sp?.schema_v===2&&sp.enterable){
 const wt=Math.max(.22,sp.collision_delta?.wall_thickness_m||.28),dr=(sp.openings||[]).find(o=>o.kind==='door')||{},fl=Math.max(1,sp.floors||1),fh=Math.max(2.6,Math.min(4,(ry-by)/fl));
@@ -14772,7 +14767,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         acts.idle.play();
       }
       const meta={code:codes[i],name:pet.name,source:'backend',state:'idle',hasRunClip:!!acts.hasRunClip,clips:anims.map(a=>a.name)};
-      pets.push({holder,obj,sh:_mkSh(0.68),mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,py:heroState.pos.y,pz:heroState.pos.z,phase:i*1.3});
+      const r=Math.max(.28,Math.min(1.1,Math.hypot(box.max.x-box.min.x,box.max.z-box.min.z)*sc*.35));pets.push({holder,obj,sh:_mkSh(.68),mixer,acts,state:'idle',meta,off:offs[i],px:heroState.pos.x,py:heroState.pos.y,pz:heroState.pos.z,phase:i*1.3,r,s0:sc,s1:sc});
       window.__petFollow.push(meta);
     }
     window.__tickPets = function tickPets(rawDt, elapsed){
@@ -14783,7 +14778,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
       _alignSh(_heroSh, hPos.x, hPos.z, !isFly && !(typeof driving !== 'undefined' && driving));
       for(const p of pets){
-        const _pCamNear = camera && ((camera.position.x - p.px)**2 + (camera.position.y - p.py)**2 + (camera.position.z - p.pz)**2 < 1.82);
+        const _k=window.__portalSystem?.inRm?.()?.45:1,_r=p.r*_k,cp=camera?.position;p.s1+=(p.s0*_k-p.s1)*(1-Math.exp(-dt*8));p.obj.scale.setScalar(p.s1);const _pCamNear=cp&&(cp.x-p.px)**2+(cp.y-p.py)**2+(cp.z-p.pz)**2<(1.35+_r)**2;
         p.holder.visible = !(typeof driving !== 'undefined' && driving) && !_pCamNear;
         if(!p.holder.visible){ if(p.sh) p.sh.visible = false; continue; }
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
@@ -14809,7 +14804,7 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
         }
         if(!isFly && typeof resolveCollision === 'function'){
           const _pp = { x: p.px, y: p.py, z: p.pz };
-          resolveCollision(_pp, 0.28, 0.85, { skipChars: true });
+          resolveCollision(_pp,_r,.85,{skipChars:true});
           p.px = _pp.x; p.pz = _pp.z;
           if(typeof groundHeightAt === 'function') p.py = groundHeightAt(p.px, p.pz);
         }
