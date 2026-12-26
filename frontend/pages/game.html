@@ -177,6 +177,7 @@ body.hero-dead #app canvas{filter:grayscale(1) contrast(1.04) brightness(0.78)}
     <button id="teleportPool" class="secondary" type="button">传送泳池</button>
     <button id="teleportFish" class="secondary" type="button">河畔钓点</button>
     <button id="diveBtn" class="secondary" type="button">潜水</button>
+    <button id="wxBtn" class="secondary" type="button">天气:自动</button>
     <button id="gateOpenBtn" class="secondary" type="button">账号/Home</button>
   </div>
   <div id="stats" hidden></div>
@@ -323,6 +324,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 globalThis.__G63_THREE = THREE;
 globalThis.__G63_BGU = BufferGeometryUtils;
@@ -7960,6 +7962,7 @@ function renderLoop(){
   if(window.__workerPool && window.__workerPool.drainAssemble && _bgCap > 0.25) window.__workerPool.drainAssemble(_bgCap);
   if(_g) _g.endPhase('workerAssemble', _t);
   if(window.__cpuBudget) window.__cpuBudget.recordFrame(performance.now() - _fStart);
+  window.__weatherSystem?.step(dt);
   _t = _g ? _g.beginPhase('render') : 0;
   renderer.render(scene, camera);
   if(_g) _g.endPhase('render', _t);
@@ -13601,7 +13604,7 @@ window.__roadNetwork = (function(){
     };
   }
 
-  return { syncFromBackend, buildMergedRoadMesh, nearestRoadPoint, isOnRoad, getSurfaceHeightAt, getDriveGraph, getSegments: () => segments, status };
+  return { syncFromBackend, buildMergedRoadMesh, nearestRoadPoint, isOnRoad, getSurfaceHeightAt, getDriveGraph, getSegments: () => segments, getRoadMat: () => roadMesh?.material, status };
 })();
 
 // [TerrainV1 Canonical Sync] Reads zone_type, base_y_mm, peak_y_mm, blend_mm, water_surface_mm, water_bed_mm
@@ -14828,6 +14831,64 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
 window.__renderStats = () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, fps: window.__fps || 0 });
 renderer.setAnimationLoop(renderLoop);
 window.__pauseRender = () => { renderer.setAnimationLoop(null); renderer.render(scene, camera); };
+// [WeatherCore 乙3]
+window.__weatherSystem=(()=>{
+const M=Math,W=THREE,S=['clear','cloudy','overcast','fog','light_rain','heavy_rain','thunderstorm','snow'],
+L={auto:'自动',clear:'晴',cloudy:'多云',overcast:'阴',fog:'雾',light_rain:'小雨',heavy_rain:'大雨',thunderstorm:'雷暴',snow:'雪'},
+P={clear:[3.25,.85,0xffe8c2,0x8fc3e8,0xd7e8f2,520,2200,0,0,0,-.012],cloudy:[2.35,.78,0xf2e6d4,0x9fb8cc,0xc6d5e0,380,1750,0,0,0,-.008],overcast:[1.55,.72,0xd5dce3,0x7e8e9c,0x9aa8b4,220,1200,0,0,0,-.005],fog:[1.25,.85,0xdce4ea,0xb8c4cc,0xc8d2d9,24,190,0,0,0,.004],light_rain:[1.35,.68,0xc4d0dc,0x6e7f90,0x8696a4,130,680,.42,1,0,.025],heavy_rain:[.95,.62,0xa8b8c8,0x4f6070,0x6a7a88,75,360,1,1,0,.06],thunderstorm:[.78,.58,0x96a8bc,0x364454,0x4e5c6b,60,300,1,1,1,.08],snow:[1.85,.92,0xeef4fa,0xc2d2e0,0xd6e2ec,70,420,.65,2,0,-.005]},
+T={high:6000,mid:3000,low:1200};
+let mode='auto',tier=_isMob?'mid':'high',cur='clear',nxt='clear',blend=0,wet=0,wetOv=null,trOv=null,fl=0,rOn=false;
+const srv=()=>Date.now()*1e-3+(window.__serverTimeOffset||0),cl=(v,a,b)=>M.max(a,M.min(b,v));
+function segAt(t){
+ const d=M.floor(t/86400),pl=window.__season?.season==='winter'?S:S.slice(0,7);
+ for(let s=d*86400,i=0;s<=t&&i<300;i++){
+  const h=hash32(9127,d,i),du=360+(h%841),st=pl[(h>>>10)%pl.length];
+  if(t<s+du){const h2=hash32(9127,d,i+1),r=s+du-t;return{st,nxt:pl[(h2>>>10)%pl.length],b:r<25?1-r/25:0};}
+  s+=du;
+ }
+ return{st:'clear',nxt:'clear',b:0};
+}
+const N=6000,pos=new Float32Array(N*3),geo=new W.BufferGeometry();
+for(let i=0;i<N;i++){pos[i*3]=(M.random()-.5)*70;pos[i*3+1]=M.random()*36;pos[i*3+2]=(M.random()-.5)*70;}
+geo.setAttribute('position',new W.BufferAttribute(pos,3));
+const pM=new W.PointsMaterial({color:0xd8ecff,size:.18,transparent:true,opacity:.72,depthWrite:false}),pts=new W.Points(geo,pM);
+pts.frustumCulled=false;pts.visible=false;scene.add(pts);
+const cA=new W.Color(),cB=new W.Color(),cS=new W.Color(),cK=new W.Color(),cF=new W.Color(),btn=document.getElementById('wxBtn');
+const setWeather=m=>{mode=m==='auto'||S.includes(m)?m:'auto';trOv=null;if(mode!=='auto'){cur=nxt=mode;blend=0;}if(btn)btn.textContent='天气:'+(L[mode]||mode);return mode;};
+if(btn)btn.onclick=()=>{const a=['auto',...S];setWeather(a[(a.indexOf(mode)+1)%a.length]);};
+function step(dt){
+ const d=M.min(dt||.016,.1),t=srv();
+ if(trOv){cur=trOv.a;nxt=trOv.b;blend=trOv.k;}else if(mode==='auto'){const g=segAt(t);cur=g.st;nxt=g.nxt;blend=g.b;}else{cur=nxt=mode;blend=0;}
+ const p=P[cur],q=P[nxt],k=blend,lr=(x,y)=>x+(y-x)*k;
+ let si=lr(p[0],q[0]),ri=lr(p[1],q[1]);
+ cS.copy(cA.setHex(p[2])).lerp(cB.setHex(q[2]),k);cK.copy(cA.setHex(p[3])).lerp(cB.setHex(q[3]),k);cF.copy(cA.setHex(p[4])).lerp(cB.setHex(q[4]),k);
+ if(lr(p[9],q[9])>.2){if((hash32(31337,M.floor(t*2),0)%100)<3&&fl<=0)fl=1;fl=M.max(0,fl-d*5.5);si+=fl*4.2;ri+=fl*2.4;cK.lerp(cA.setHex(0xddeaff),fl*.65);}else fl=0;
+ sun.intensity=si;sun.color.copy(cS);rimLight.intensity=ri;_groundFog.color.copy(cF);_groundFog.near=lr(p[5],q[5]);_groundFog.far=lr(p[6],q[6]);renderer.setClearColor(cK,1);
+ const pr=lr(p[7],q[7]),kd=(k>.5?q[8]:p[8])||p[8]||q[8];
+ if(pr>.02&&kd){
+  const cnt=M.max(1,M.floor(T[tier]*pr)),w=typeof computeWind==='function'?computeWind(t):{vx:.6,vz:.2},sp=kd===2?2.4:18+pr*12,wx=(w.vx||0)*(kd===2?.5:1.4),wz=(w.vz||0)*(kd===2?.5:1.4),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z;
+  for(let i=0;i<cnt;i++){const j=i*3;let x=pos[j]+wx*d,y=pos[j+1]-sp*d,z=pos[j+2]+wz*d;if(y<cy-6)y=cy+28+(i%7);if(x<cx-35)x+=70;else if(x>cx+35)x-=70;if(z<cz-35)z+=70;else if(z>cz+35)z-=70;pos[j]=x;pos[j+1]=y;pos[j+2]=z;}
+  geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,cnt);pM.size=kd===2?.36:.18;pM.color.setHex(kd===2?0xffffff:0xcfe4ff);pM.opacity=kd===2?.88:.68;pts.visible=true;
+ }else pts.visible=false;
+ wetStep(d,cur,nxt,k);
+}
+const api={step,setWeather,setTier:v=>(T[v]&&(tier=v),tier),setTransition:(a,b,k)=>{trOv=a&&b?{a,b,k:cl(+k||0,0,1)}:null;},setWetness:v=>{wetOv=v===null?null:cl(+v||0,0,1);},getState:()=>({mode,state:cur,nextState:nxt,blend,tier,particles:pts.visible?geo.drawRange.count:0,wetness:+wet.toFixed(3),reflectorOn:rOn,season:window.__season?.season||'unknown'})};
+// [WetRoad 乙4]
+let bCol=null,bR=null,rf=null;
+for(let t0=srv(),s=t0-1800;s<=t0;s+=10){const st=segAt(s).st,r=P[st][10];wet=st==='fog'?M.min(.05,M.max(wet,wet+r*10)):cl(wet+r*10,0,1);}
+function wetStep(d,a,b,k){
+ if(wetOv!==null)wet=wetOv;
+ else{const r=P[a][10]*(1-k)+P[b][10]*k,fg=(a==='fog'&&k<.5)||(b==='fog'&&k>=.5);wet=fg?(wet<=.05?M.min(.05,wet+r*d):M.max(.05,wet-.006*d)):cl(wet+r*d,0,1);}
+ const rm=window.__roadNetwork?.getRoadMat?.();
+ if(rm){if(!bCol){bCol=rm.color.clone();bR=rm.roughness??.86;}if(wet<.05){rm.color.copy(bCol);rm.roughness=bR;}else{const f=M.min(1,(wet-.05)/.95);rm.color.copy(bCol).multiplyScalar(1-f*.48);rm.roughness=M.max(.14,bR-f*.72);}}
+ rOn=wet>.35&&tier!=='low';
+ if(rOn){
+  if(!rf){rf=new Reflector(new W.PlaneGeometry(84,84),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x6e8092});rf.rotation.x=-M.PI/2;rf.position.y=.068;rf.material.transparent=true;rf.material.uniforms.uOp={value:.35};rf.material.fragmentShader=rf.material.fragmentShader.replace('void main() {','uniform float uOp;\nvoid main() {').replace('1.0 )','uOp )');scene.add(rf);}
+  rf.visible=true;rf.position.x=camera.position.x;rf.position.z=camera.position.z;rf.material.uniforms.uOp.value=M.min(.58,.18+(wet-.35)*.6);
+ }else if(rf)rf.visible=false;
+}
+return api;
+})();
 window.__resumeRender = () => renderer.setAnimationLoop(renderLoop);
 
 // 右上角小地图：纯2D投射，4Hz重绘，不占主帧
