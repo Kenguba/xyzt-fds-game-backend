@@ -8272,22 +8272,17 @@ window.__zombies = (function(){
 
 // ===== R37 Domain 1D: 203 栋可进建筑室内遮挡剔除（室外远距隐藏室内家具/内楼板/内楼梯，近距无缝显出，外墙屋顶永不隐藏） =====
 window.__interiorOcclusion = (function(){
-  const SHOW_M = 115, HIDE_M = 130; // R39: 15m 滞后带消除临界反复闪烁
-  const SHOW_R2 = SHOW_M * SHOW_M, HIDE_R2 = HIDE_M * HIDE_M;
-  let hiddenCount = 0, visibleCount = 0;
-  function update(hx, hz){
-    const arr = window.__interiorChunks;
-    if(!arr || !arr.length) return;
-    hiddenCount = 0; visibleCount = 0;
-    for(let i = 0; i < arr.length; i++){
-      const c = arr[i];
-      const dx = c.cx - hx, dz = c.cz - hz, d2 = dx*dx + dz*dz;
-      if(c.im.visible){
-        if(d2 > HIDE_R2) c.im.visible = false;
-      } else {
-        if(d2 <= SHOW_R2) c.im.visible = true;
-      }
-      if(c.im.visible) visibleCount++; else hiddenCount++;
+  const SHOW_M=_isMob?75:105,HIDE_M=_isMob?90:120,SHOW_R2=SHOW_M*SHOW_M,HIDE_R2=HIDE_M*HIDE_M;
+  let hiddenCount=0,visibleCount=0,lx=1e9,lz=1e9;
+  function update(hx,hz){
+    const arr=window.__interiorChunks;if(!arr||!arr.length)return;
+    const lim=(hx-lx)*(hx-lx)+(hz-lz)*(hz-lz)>900?4:1e9,eq=window.__workerPool?.enqueueMainSlice;lx=hx;lz=hz;
+    let shown=0;hiddenCount=0;visibleCount=0;
+    for(let i=0;i<arr.length;i++){
+      const c=arr[i],dx=c.cx-hx,dz=c.cz-hz,d2=dx*dx+dz*dz;
+      if(c.im.visible){if(d2>HIDE_R2)c.im.visible=false;}
+      else if(d2<=SHOW_R2){if(shown<lim||!eq){c.im.visible=true;shown++;}else eq(()=>c.im.visible=true,1);}
+      if(c.im.visible)visibleCount++;else hiddenCount++;
     }
   }
   return { update, status: () => ({ totalChunks: (window.__interiorChunks||[]).length, visibleCount, hiddenCount, showM: SHOW_M, hideM: HIDE_M, hysteresisM: HIDE_M - SHOW_M }) };
@@ -11449,7 +11444,7 @@ window.__cullingSystem = (function(){
 
 // --- Domain 3: Indoor Hybrid Portal System + Non-Enterable Pruning + Live Backend xyz Sync ---
 window.__portalSystem = (function(){
-  const STREAM_IN_M = 55, STREAM_OUT_M = 72;
+  const STREAM_IN_M=_isMob?42:55,STREAM_OUT_M=_isMob?56:72;
   const rooms = [];
   const prunedNonEnterable = [];
   let activeRooms = 0, culledRooms = 0, playerInsideRoomId = null, inRm = null, nearF = 0;
@@ -11511,15 +11506,6 @@ window.__portalSystem = (function(){
       else if(rm.loaded && dist > STREAM_OUT_M) rm.loaded = false;
       rm.visible = rm.loaded && (inside || dist <= STREAM_IN_M);
       if(rm.visible) activeRooms++; else culledRooms++;
-    }
-    // 联动室内网格：距离门窗 Portal 滞后带外剔除，保证室内看室外天空/街道始终可见
-    const chunks = window.__interiorChunks || [];
-    for(let i = 0; i < chunks.length; i++){
-      const c = chunks[i];
-      if(!c || !c.im) continue;
-      const d = Math.hypot(c.cx - heroPos.x, c.cz - heroPos.z);
-      if(c.im.visible && d > STREAM_OUT_M + 75) c.im.visible = false;
-      else if(!c.im.visible && d <= STREAM_IN_M + 75) c.im.visible = true;
     }
   }
 
@@ -14830,8 +14816,8 @@ window.__pauseRender = () => { renderer.setAnimationLoop(null); renderer.render(
 window.__weatherSystem=(()=>{
 const M=Math,W=THREE,S=['clear','cloudy','overcast','fog','light_rain','heavy_rain','thunderstorm','snow'],
 L={auto:'自动',clear:'晴',cloudy:'多云',overcast:'阴',fog:'雾',light_rain:'小雨',heavy_rain:'大雨',thunderstorm:'雷暴',snow:'雪'},
-P={clear:[3.25,.85,0xffe8c2,0x8fc3e8,0xd7e8f2,520,2200,0,0,0,-.012],cloudy:[2.35,.78,0xf2e6d4,0x9fb8cc,0xc6d5e0,380,1750,0,0,0,-.008],overcast:[1.55,.72,0xd5dce3,0x7e8e9c,0x9aa8b4,220,1200,0,0,0,-.005],fog:[1.25,.85,0xdce4ea,0xb8c4cc,0xc8d2d9,24,190,0,0,0,.004],light_rain:[1.35,.68,0xc4d0dc,0x6e7f90,0x8696a4,130,680,.42,1,0,.025],heavy_rain:[.95,.62,0xa8b8c8,0x4f6070,0x6a7a88,75,360,1,1,0,.06],thunderstorm:[.78,.58,0x96a8bc,0x364454,0x4e5c6b,60,300,1,1,1,.08],snow:[1.85,.92,0xeef4fa,0xc2d2e0,0xd6e2ec,70,420,.65,2,0,-.005]},
-T={high:6000,mid:3000,low:1200};
+P={clear:[3.25,.85,0xffe8c2,0x8fc3e8,0xd7e8f2,520,2200,0,0,0,-.022],cloudy:[2.35,.78,0xf2e6d4,0x9fb8cc,0xc6d5e0,380,1750,0,0,0,-.008],overcast:[1.55,.72,0xd5dce3,0x7e8e9c,0x9aa8b4,220,1200,0,0,0,-.005],fog:[1.25,.85,0xdce4ea,0xb8c4cc,0xc8d2d9,24,190,0,0,0,.004],light_rain:[1.35,.68,0xc4d0dc,0x6e7f90,0x8696a4,130,680,.42,1,0,.025],heavy_rain:[.95,.62,0xa8b8c8,0x4f6070,0x6a7a88,75,360,1,1,0,.06],thunderstorm:[.78,.58,0x96a8bc,0x364454,0x4e5c6b,60,300,1,1,1,.08],snow:[1.85,.92,0xeef4fa,0xc2d2e0,0xd6e2ec,70,420,.65,2,0,-.005]},
+T={high:6000,mid:1800,low:1200};
 let mode='auto',tier=_isMob?'mid':'high',cur='clear',nxt='clear',blend=0,wet=0,wetOv=null,trOv=null,fl=0,rOn=false;
 const srv=()=>Date.now()*1e-3+(window.__serverTimeOffset||0),cl=(v,a,b)=>M.max(a,M.min(b,v));
 function segAt(t){
@@ -14845,7 +14831,7 @@ function segAt(t){
 }
 const N=6000,pos=new Float32Array(N*3),geo=new W.BufferGeometry();
 for(let i=0;i<N;i++){pos[i*3]=(M.random()-.5)*70;pos[i*3+1]=M.random()*36;pos[i*3+2]=(M.random()-.5)*70;}
-geo.setAttribute('position',new W.BufferAttribute(pos,3));
+const pA=new W.BufferAttribute(pos,3);geo.setAttribute('position',pA);
 const pM=new W.PointsMaterial({color:0xd8ecff,size:.18,transparent:true,opacity:.72,depthWrite:false}),pts=new W.Points(geo,pM);
 pts.frustumCulled=false;pts.visible=false;scene.add(pts);
 const cA=new W.Color(),cB=new W.Color(),cS=new W.Color(),cK=new W.Color(),cF=new W.Color(),btn=document.getElementById('wxBtn');
@@ -14861,9 +14847,9 @@ function step(dt){
  sun.intensity=si;sun.color.copy(cS);rimLight.intensity=ri;_groundFog.color.copy(cF);_groundFog.near=lr(p[5],q[5]);_groundFog.far=lr(p[6],q[6]);renderer.setClearColor(cK,1);
  const pr=lr(p[7],q[7]),kd=(k>.5?q[8]:p[8])||p[8]||q[8];
  if(pr>.02&&kd){
-  const cnt=M.max(1,M.floor(T[tier]*pr)),w=typeof computeWind==='function'?computeWind(t):{vx:.6,vz:.2},sp=kd===2?2.4:18+pr*12,wx=(w.vx||0)*(kd===2?.5:1.4),wz=(w.vz||0)*(kd===2?.5:1.4),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z;
-  for(let i=0;i<cnt;i++){const j=i*3;let x=pos[j]+wx*d,y=pos[j+1]-sp*d,z=pos[j+2]+wz*d;if(y<cy-6)y=cy+28+(i%7);if(x<cx-35)x+=70;else if(x>cx+35)x-=70;if(z<cz-35)z+=70;else if(z>cz+35)z-=70;pos[j]=x;pos[j+1]=y;pos[j+2]=z;}
-  geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,cnt);pM.size=kd===2?.36:.18;pM.color.setHex(kd===2?0xffffff:0xcfe4ff);pM.opacity=kd===2?.88:.68;pts.visible=true;
+  const cnt=M.max(1,M.floor(T[tier]*pr)),w=typeof computeWind==='function'?computeWind(t):{vx:.6,vz:.2},sp=kd===2?2.4:18+pr*12,wx=(w.vx||0)*(kd===2?.5:1.4),wz=(w.vz||0)*(kd===2?.5:1.4),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,hw=_isMob?27:35,bw=hw*2;
+  for(let i=0;i<cnt;i++){const j=i*3;let x=pos[j]+wx*d,y=pos[j+1]-sp*d,z=pos[j+2]+wz*d;if(y<cy-6)y=cy+28+(i%7);if(x<cx-hw)x+=bw;else if(x>cx+hw)x-=bw;if(z<cz-hw)z+=bw;else if(z>cz+hw)z-=bw;pos[j]=x;pos[j+1]=y;pos[j+2]=z;}
+  pA.clearUpdateRanges();pA.addUpdateRange(0,cnt*3);pA.needsUpdate=true;geo.setDrawRange(0,cnt);pM.size=kd===2?.36:.18;pM.color.setHex(kd===2?0xffffff:0xcfe4ff);pM.opacity=kd===2?.88:.68;pts.visible=true;
  }else pts.visible=false;
  wetStep(d,cur,nxt,k);
 }
@@ -14878,7 +14864,7 @@ function wetStep(d,a,b,k){
  if(rm){if(!bCol){bCol=rm.color.clone();bR=rm.roughness??.86;}if(wet<.05){rm.color.copy(bCol);rm.roughness=bR;}else{const f=M.min(1,(wet-.05)/.95);rm.color.copy(bCol).multiplyScalar(1-f*.48);rm.roughness=M.max(.14,bR-f*.72);}}
  rOn=wet>.35&&tier!=='low';
  if(rOn){
-  if(!rf){rf=new Reflector(new W.PlaneGeometry(84,84),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x6e8092});rf.rotation.x=-M.PI/2;rf.position.y=.068;rf.material.transparent=true;rf.material.uniforms.uOp={value:.35};rf.material.fragmentShader=rf.material.fragmentShader.replace('void main() {','uniform float uOp;\nvoid main() {').replace('1.0 )','uOp )');scene.add(rf);}
+  if(!rf){const s=_isMob?48:84;rf=new Reflector(new W.PlaneGeometry(s,s),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x6e8092});rf.rotation.x=-M.PI/2;rf.position.y=.068;rf.material.transparent=true;rf.material.uniforms.uOp={value:.35};rf.material.fragmentShader=rf.material.fragmentShader.replace('void main() {','uniform float uOp;\nvoid main() {').replace('1.0 )','uOp )');const ob=rf.onBeforeRender;let n=0;rf.onBeforeRender=(...a)=>{if(_isMob&&n++%3)return;const v=pts.visible;pts.visible=!1;ob.apply(rf,a);pts.visible=v;};scene.add(rf);}
   rf.visible=true;rf.position.x=camera.position.x;rf.position.z=camera.position.z;rf.material.uniforms.uOp.value=M.min(.58,.18+(wet-.35)*.6);
  }else if(rf)rf.visible=false;
 }
