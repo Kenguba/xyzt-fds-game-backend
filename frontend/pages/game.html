@@ -5307,6 +5307,7 @@ function teleportHero(x, z){
   heroState.heading = Math.PI; heroState.speed = 0;
   _syncHeroVisualTransform();
   camYaw = 0; camDist = 3.2; setFollowMode(); window.__portalSystem?.update?.(camera,heroState.pos); snapCamera = true; updateFollowCamera(0.016);
+  window.__streamBuildingsNear?.(x,z,160,Math.sin(heroState.heading),Math.cos(heroState.heading));
   window.__teleport = { x, y:heroState.pos.y, z, heading:heroState.heading };
 }
 document.getElementById('teleportStairs').addEventListener('click', () => {
@@ -8272,16 +8273,16 @@ window.__zombies = (function(){
 
 // ===== R37 Domain 1D: 203 栋可进建筑室内遮挡剔除（室外远距隐藏室内家具/内楼板/内楼梯，近距无缝显出，外墙屋顶永不隐藏） =====
 window.__interiorOcclusion = (function(){
-  const SHOW_M=_isMob?55:105,HIDE_M=_isMob?68:120,SHOW_R2=SHOW_M*SHOW_M,HIDE_R2=HIDE_M*HIDE_M;
+  const SHOW_M=_isMob?18:24,HIDE_M=_isMob?24:32,SHOW_R2=SHOW_M*SHOW_M,HIDE_R2=HIDE_M*HIDE_M;
   let hiddenCount=0,visibleCount=0,lx=1e9,lz=1e9;
   function update(hx,hz){
-    const arr=window.__interiorChunks;if(!arr||!arr.length)return;
-    const lim=(hx-lx)*(hx-lx)+(hz-lz)*(hz-lz)>900?4:1e9,eq=window.__workerPool?.enqueueMainSlice;lx=hx;lz=hz;
+    const arr=window.__interiorChunks;if(!arr?.length)return;
+    const p=window.__portalSystem,_in=p?.inRm?.()||p?.nearRm?.()>0,lim=(hx-lx)**2+(hz-lz)**2>900?4:1e9,eq=window.__workerPool?.enqueueMainSlice;lx=hx;lz=hz;
     let shown=0;hiddenCount=0;visibleCount=0;
-    for(let i=0;i<arr.length;i++){
-      const c=arr[i],dx=c.cx-hx,dz=c.cz-hz,d2=dx*dx+dz*dz;
-      if(c.im.visible){if(d2>HIDE_R2)c.im.visible=false;}
-      else if(d2<=SHOW_R2){if(shown<lim||!eq){c.im.visible=true;shown++;}else eq(()=>c.im.visible=true,1);}
+    for(const c of arr){
+      const d2=(c.cx-hx)**2+(c.cz-hz)**2,ok=_in?d2<=HIDE_R2:d2<=(c.im.visible?HIDE_R2:SHOW_R2)&&window.__visCheck?.(c.cx,c.cz,10,6,0)!==false;
+      if(c.im.visible){if(!ok)c.im.visible=false;}
+      else if(ok){if(shown<lim||!eq){c.im.visible=true;shown++;}else eq(()=>c.im.visible=true,1);}
       if(c.im.visible)visibleCount++;else hiddenCount++;
     }
   }
@@ -11287,9 +11288,11 @@ window.__cpuBudget = (function(){
 })();
 
 window.__cullingSystem = (function(){
-  const _frustum = new THREE.Frustum();
-  const _projScreen = new THREE.Matrix4();
-  const _pt = new THREE.Vector3();
+  const _frustum = new THREE.Frustum(),_padF = new THREE.Frustum();
+  const _projScreen = new THREE.Matrix4(),_padM = new THREE.Matrix4();
+  const _pt = new THREE.Vector3(),_fwd = new THREE.Vector3(),_sph=new THREE.Sphere(),_hz=new Float32Array(64);let _camY=2;
+  const _hzOp=(x,z,r,h,op)=>{const dx=x-_lastCamX,dz=z-_lastCamZ,fd=dx*_fwd.x+dz*_fwd.z;if(fd<(op<0?4:16)||op<0&&fd>220)return 0;const u=(dx*_fwd.z-dz*_fwd.x)/fd,s=r/fd,e=(h-_camY)/fd,p=op>0?op:0;let i=((u-s+1.5)*21|0)-p,j=((u+s+1.5)*21|0)+p;if(i<0)i=0;if(j>63)j=63;if(i>j)return 0;if(op<0){for(;i<=j;i++)_hz[i]<e&&(_hz[i]=e);return 0;}for(;i<=j;i++)if(e>=_hz[i]-.015)return 0;return 1;};
+  window.__visCheck=(x,z,r,h,p)=>!_hzOp(x,z,r,h,p)&&(_sph.center.set(x,h*.5,z),_sph.radius=r,_padF.intersectsSphere(_sph));
   const FAR_DOWNCLOCK_R2 = 65 * 65;
   let frustumCulledCount = 0, visibleCount = 0, downclockedCount = 0, stationarySkipped = 0, cacheHits = 0;
   let _lastCamX = 1e9, _lastCamZ = 1e9, _lastCamYaw = 1e9;
@@ -11305,10 +11308,11 @@ window.__cullingSystem = (function(){
     cam.updateMatrixWorld();
     _projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_projScreen);
+    cam.getWorldDirection(_fwd);_padM.copy(cam.projectionMatrix);const _dy=_cy-_prevCamYaw;_padM.elements[0]*=.78;_padM.elements[5]*=.78;if(Math.abs(_dy)>.08)_padM.elements[8]+=Math.sign(_dy)*.22;_padF.setFromProjectionMatrix(_padM.multiply(cam.matrixWorldInverse));
+    _hz.fill(-9);if((_camY=cam.position.y)<=28)for(const c of colliders){const y=c.minY||0,h=c.maxY-y;if(h>=6)_hzOp((c.minX+c.maxX)*.5,(c.minZ+c.maxZ)*.5,Math.min(c.maxX-c.minX,c.maxZ-c.minZ)*.425,y+h*.9,-1);}
     frustumCulledCount = 0; visibleCount = 0; downclockedCount = 0; stationarySkipped = 0;
 
-    // 1. Frustum cull foliage chunks (bounding sphere + hysteresis)
-    const _sph = window.__cullSph || (window.__cullSph = new THREE.Sphere());
+    // 1. Frustum cull foliage chunks
     const fChunks = window.__foliageChunks || [];
     for(let i = 0; i < fChunks.length; i++){
       const fc = fChunks[i];
@@ -11385,33 +11389,22 @@ window.__cullingSystem = (function(){
       if(window.__poolObjs?.length){ const _pv = Math.hypot(-196 - refX, -84 - refZ) < landR; for(const _po of window.__poolObjs) if(_po) _po.visible = _pv; }
       if(typeof mainShipGroup !== 'undefined' && mainShipGroup) mainShipGroup.visible = Math.hypot(208 - refX, -84 - refZ) < landR + 40;
       if(typeof portYardHLOD !== 'undefined' && portYardHLOD) portYardHLOD.visible = Math.hypot(162 - refX, -84 - refZ) < landR + 40;
-      if((frameIdx%12===0||turnFast)&&window.__streamBuildingsNear&&performance.now()>=(window.__flyTakeoffUntil||0))window.__streamBuildingsNear(leadX,leadZ,Math.max(200,nearR+spd*2.2));
-      const _lod0Solid=new Set(),keepR2=(isCruise?Math.min(nearR,55):nearR)**2;
-      for(let i=0;i<bgGrp.children.length;i++){
-        const o=bgGrp.children[i];if(!o?.userData?.backendChunkInst&&!o?.userData?.backendProc&&!o?.userData?.backendInterior)continue;
-        const d2=(o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,baseLim=o.userData.isLandmark?landR:o.userData.backendProc?farR:nearR,effLim=baseLim+(o.visible?18:0);
+      if((frameIdx%8===0||turnFast)&&window.__streamBuildingsNear&&performance.now()>=(window.__flyTakeoffUntil||0))window.__streamBuildingsNear(refX,refZ,Math.max(isCruise?160:95,nearR+spd*2.5),_fwd.x,_fwd.z);
+      const _lod0Solid=new Set(),keepR2=196,_inR=window.__portalSystem?.inRm?.();
+      for(const o of bgGrp.children){
+        const u=o?.userData;if(!u?.backendChunkInst&&!u?.backendProc&&!u?.backendInterior)continue;
+        const d2=(u.cx-refX)**2+(u.cz-refZ)**2,effLim=(u.isLandmark?landR:u.backendProc?farR:nearR)+(o.visible?18:0);
         if(d2>effLim*effLim){o.visible=false;frustumCulledCount++;glbCulled++;continue;}
-        if(o.userData.backendChunkInst&&window.__isChunkReady&&!window.__isChunkReady(o.userData.chunkKey)){o.visible=false;glbCulled++;continue;}
-        _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||72)+(o.visible?12:0);
-        const vis=d2<keepR2||_frustum.intersectsSphere(_sph);o.visible=vis;
-        if(vis){
-          if(o.userData._origMat&&o.material!==o.userData._origMat)o.material=o.userData._origMat;
-          if(o.userData.backendChunkInst)_lod0Solid.add(o.userData.chunkKey);
-          visibleCount++;glbVis++;
-        }else{frustumCulledCount++;glbCulled++;}
+        _sph.center.set(u.cx,u.cy||12,u.cz);_sph.radius=(u.radius||72)+(o.visible?12:0);
+        const inF=_padF.intersectsSphere(_sph);
+        if((o.visible=u.backendInterior?(_inR||d2<=(_isMob?324:576)&&inF):(d2<keepR2||inF&&!_hzOp(u.cx,u.cz,u.radius||24,(u.cy||12)*2,0)))){if(u._origMat&&o.material!==u._origMat)o.material=u._origMat;if(u.backendChunkInst)_lod0Solid.add(u.chunkKey);visibleCount++;glbVis++;}else{frustumCulledCount++;glbCulled++;}
       }
-      for(let i=0;i<bgGrp.children.length;i++){
-        const o=bgGrp.children[i];if(!o?.userData?.backendChunkLod)continue;
-        if(_lod0Solid.has(o.userData.chunkKey)){o.visible=false;lod1Culled++;continue;}
-        const d2=(o.userData.cx-refX)**2+(o.userData.cz-refZ)**2,effFar=farR+(o.visible?18:0);
-        if(d2>effFar*effFar){o.visible=false;frustumCulledCount++;lod1Culled++;continue;}
-        _sph.center.set(o.userData.cx,o.userData.cy||12,o.userData.cz);_sph.radius=(o.userData.radius||96)+(o.visible?12:0);
-        const vis=d2<keepR2||_frustum.intersectsSphere(_sph);o.visible=vis;
-        if(vis){
-          o.castShadow=o.receiveShadow=false;
-          if(o.userData._origMat&&o.material!==o.userData._origMat)o.material=o.userData._origMat;
-          visibleCount++;lod1Vis++;
-        }else{frustumCulledCount++;lod1Culled++;}
+      for(const o of bgGrp.children){
+        const u=o?.userData;if(!u?.backendChunkLod)continue;
+        if(_lod0Solid.has(u.chunkKey)){o.visible=false;lod1Culled++;continue;}
+        const d2=(u.cx-refX)**2+(u.cz-refZ)**2;
+        _sph.center.set(u.cx,u.cy||12,u.cz);_sph.radius=(u.radius||96)+(o.visible?12:0);
+        if((o.visible=d2<keepR2||_padF.intersectsSphere(_sph)&&!_hzOp(u.cx,u.cz,u.radius||32,(u.cy||12)*2,0))){o.castShadow=o.receiveShadow=false;if(u._origMat&&o.material!==u._origMat)o.material=u._origMat;visibleCount++;lod1Vis++;}else{frustumCulledCount++;lod1Culled++;}
       }
     }
     window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:false, skylineBackdrop:true };
@@ -11819,7 +11812,7 @@ window.__backendSync = (function(){
   }
 
   const _instM0 = new THREE.Matrix4(), _instM1 = new THREE.Matrix4(), _instV0 = new THREE.Vector3(), _instV1 = new THREE.Vector3(), _instQ0 = new THREE.Quaternion(), _instE0 = new THREE.Euler(), _bakeCol = new THREE.Color();
-  const _noImp=/[?&]noimpostor=1/.test(location.search),_impTex=new Map(),_ckNeed=new Map(),_ckDone=new Map(),_pendFar=new Map(),_ct=c=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;};
+  const _noImp=/[?&]noimpostor=1/.test(location.search),_impTex=new Map(),_pendFar=new Map(),_ct=c=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;};
   let _impBk=0,_impHt=0,_impGeo,_impDef,_impMat,_coreRes;
   window.__corePreloadGatePromise=new Promise(r=>{_coreRes=r;});
   const _getImpGeo=()=>{if(!_impGeo){const a=new THREE.PlaneGeometry(1,1),b=a.clone().rotateY(Math.PI/2);_impGeo=BufferGeometryUtils.mergeGeometries([a,b],false);a.dispose();b.dispose();}return _impGeo;};
@@ -11836,9 +11829,9 @@ window.__backendSync = (function(){
       g.fillStyle=m?.color?'#'+m.color.getHexString():'#b8c2ce';g.fillRect(x,y,w,ht);});
     _impBk++;_setImp(i,_ct(cv));ca&&cv.toBlob(b=>b&&ca.put(k,new Response(b)).catch(()=>{}));
   }catch(_){}};window.__workerPool?.enqueueMainSlice?.(r,2)||r();};
-  const _markCkDone=(c,t)=>(_ckDone.get(c)||_ckDone.set(c,new Set()).get(c)).add(t);
-  window.__isChunkReady=c=>{const n=_ckNeed.get(c);return !n?.size||(_ckDone.get(c)?.size||0)>=n.size;};
-  window.__impostorStats=()=>({on:!_noImp,baked:_impBk,hits:_impHt,pend:_pendFar.size,chunks:_ckNeed.size});
+  const _markCkDone=()=>{};
+  window.__isChunkReady=()=>true;
+  window.__impostorStats=()=>({on:!_noImp,baked:_impBk,hits:_impHt,pend:_pendFar.size,chunks:0});
   const _flatGlbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
   function _ensureNonIndexedPosNormCol(geo, mat){
     const posA = geo.attributes.position;
@@ -12177,11 +12170,10 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
         buildProceduralHouses(list);
         if(_pilotJsd.length){(async()=>{try{const _u='/models/jsd/xinghua_arcade_kit.jsd',_t=await(window.__assetCache?.getOrFetchText?window.__assetCache.getOrFetchText(_u,u=>fetch(u).then(r=>r.text())):fetch(_u).then(r=>r.text()));const _m=await import(URL.createObjectURL(new Blob([_t],{type:'text/javascript'})));const _pl=_pilotJsd.map(b=>({model_code:b.model_code,pos_x_mm:b.anchor_x_mm||0,pos_y_mm:(baseOf(b)||0)*1e3,pos_z_mm:b.anchor_z_mm||0,yaw_mdeg:-(b.yaw_mdeg||0),scale_permille:1000}));const _bl=_m.buildRegionGroup(THREE,_pl,'spring_sakura');for(const ch of [..._bl.group.children])if(ch.isInstancedMesh){ch.castShadow=false;ch.receiveShadow=true;backendGroup.add(ch);}window.__pilotStreetStats={count:_pilotJsd.length,ready:true};}catch(_pe){window.__pilotStreetStats={count:_pilotJsd.length,ready:false,err:String(_pe)};}})();}
         {
-          _ckNeed.clear();_ckDone.clear();
           const CHUNK_M=128,lodMap=new Map();
           for(const arr of byTid.values())for(let i=0;i<arr.length;i++){
             const b=arr[i],ck=Math.floor((b.anchor_x_mm||0)/1e3/CHUNK_M)+','+Math.floor((b.anchor_z_mm||0)/1e3/CHUNK_M)+(b.template_id>=2000?':L':'');
-            (lodMap.get(ck)||lodMap.set(ck,[]).get(ck)).push(b);(_ckNeed.get(ck)||_ckNeed.set(ck,new Set()).get(ck)).add(b.template_id);
+            (lodMap.get(ck)||lodMap.set(ck,[]).get(ck)).push(b);
           }
           const lodGeo=_noImp?(window.__sharedPool?window.__sharedPool.unitBox:new THREE.BoxGeometry(1,1,1)):_getImpGeo();
           const lodMat=_impMat=_noImp?new THREE.MeshLambertMaterial({color:0x9aa9bc}):new THREE.MeshLambertMaterial({map:_getImpDef(),alphaTest:.35,side:THREE.DoubleSide});
@@ -12246,7 +12238,8 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             const assets = mr.data.assets.slice().sort((a, b) => _minDist2(a.template_id) - _minDist2(b.template_id));
             manifestTemplatesTotal = assets.length;
             _pendFar.clear();
-            const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=[],mA=[],fA=[],_m=new Set();for(const a of assets){const t=a.template_id,d=_minDist2(t);_m.add(t);(d<=cR2?nA:d<=fR2||t>=2000?mA:fA).push(a);}_ckNeed.forEach(s=>s.forEach(t=>_m.has(t)||s.delete(t)));
+            const _vs=(arr,px,pz,fx,fz,r2)=>{let best=1e12;for(let k=0;k<arr.length;k++){const b=arr[k],bx=(b.anchor_x_mm||0)/1e3,bz=(b.anchor_z_mm||0)/1e3,dx=bx-px,dz=bz-pz,d2=dx*dx+dz*dz;if(d2>r2)continue;const d=Math.sqrt(d2)||1,dot=(dx*fx+dz*fz)/d;if(dot<.25&&d2>196)continue;if(window.__visCheck&&d2>196&&!window.__visCheck(bx,bz,14,(b.height_mm||14e3)/1e3,2))continue;const sc=d*(1.35-.35*Math.max(0,dot));if(sc<best)best=sc;}return best;};
+            const cR2=_noImp?57600:25600,fR2=_noImp?57600:40000,nA=[],mA=[],fA=[];for(const a of assets){const t=a.template_id,d=_minDist2(t);(d<=cR2?nA:d<=fR2||t>=2000?mA:fA).push(a);}
             const _yf=()=>new Promise(r=>requestAnimationFrame(r));
             const _loadL=async(l,c,iy)=>{let i=0;const w=async()=>{while(i<l.length){const a=l[i++],m=byTid.get(a.template_id);if(!m?.length)continue;
               try{if(iy&&window.__mainThreadGuard)await window.__mainThreadGuard.waitForIdle(260);
@@ -12260,9 +12253,9 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
             if(mA.length)_loadL(mA,_isMob?1:2,1);
             if(_noImp){if(fA.length)setTimeout(()=>_loadL(fA,_isMob?1:2,1),600);}
             else{for(const a of fA)_pendFar.set(a.template_id,a);
-              window.__streamBuildingsNear=(px,pz,r=200)=>{if(!_pendFar.size)return;const r2=r*r,h=[];
-                for(const [t,a] of _pendFar)if(byTid.get(t)?.some(b=>((b.anchor_x_mm||0)/1e3-px)**2+((b.anchor_z_mm||0)/1e3-pz)**2<=r2)){h.push(a);_pendFar.delete(t);}
-                if(h.length)_loadL(h,_isMob?1:2,1);};}
+              window.__streamBuildingsNear=(px,pz,r=200,fx=0,fz=-1)=>{if(!_pendFar.size)return;const r2=r*r,h=[];
+                for(const [t,a] of _pendFar){const arr=byTid.get(t),sc=arr?_vs(arr,px,pz,fx,fz,r2):1e12;if(sc<1e9){h.push([sc,a]);_pendFar.delete(t);}}
+                if(h.length){h.sort((x,y)=>x[0]-y[0]);_loadL(h.map(x=>x[1]),_isMob?1:2,1);}};}
           }
         }
         hideLocalFallbackVisuals();
@@ -12856,7 +12849,7 @@ window.__skyFlight = {
     });
   },
   exit: () => _skyManager.exitFlight(),
-  land: () => _skyManager.requestCityLanding(),
+  land: () => {window.__streamBuildingsNear?.(heroState.pos.x,heroState.pos.z,160,Math.sin(heroState.heading),Math.cos(heroState.heading));return _skyManager.requestCityLanding();},
   onHeroChanged: () => {},
   update(dt){
     const kTurn = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
