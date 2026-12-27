@@ -185,7 +185,7 @@ export async function mountSkyZone(ctx = {}) {
   let disposed = false;
   let cityLanding = false;
   let useMecha = true;
-  const flightQuality = Math.max(0, stage.P?.quality ?? 2);
+  const flightQuality=matchMedia('(pointer:coarse)').matches||Math.min(innerWidth,innerHeight)<600?0:Math.max(0,stage.P?.quality??2);
   let _groundFrame = 0;
   let _prevQx = 0, _prevQy = 0, _prevQz = 0, _prevQw = 1;
   if (ctx.unifiedPad) root.classList.add('cf-unified-pad');
@@ -366,7 +366,7 @@ export async function mountSkyZone(ctx = {}) {
           return { mode: 'ground', landed: true, pilotWorld: pw };
         }
       }
-      stage.draw();
+      if(bayActive||stage.s.p.y+yOffset>=45)stage.draw();
       const eye = stage.P.eye;
       const ox = stage.origin?.x || 0;
       const oy = stage.origin?.y || 0;
