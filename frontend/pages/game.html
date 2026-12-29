@@ -7947,6 +7947,7 @@ function renderLoop(){
   if(!_highAir && window.__zombies) window.__zombies.step(dt, clock.elapsedTime);
   if(_g) _g.endPhase('zombies', _t);
   if(!_highAir && window.__inWorldSailing) window.__inWorldSailing.step(dt, clock.elapsedTime);
+  if(!_highAir){if((_frameIdx&1)===0)window.__npcBubble?.step();window.__portPortal?.step(clock.elapsedTime);}
   _t = _g ? _g.beginPhase('r40Systems') : 0;
   if(window.__cullingSystem) window.__cullingSystem.step(camera, heroState.pos, _frameIdx);
   if(!_highAir&&window.__portalSystem&&(_frameIdx%4===0||window.__portalSystem.nearRm?.()>0))window.__portalSystem.update(camera,heroState.pos);
@@ -9121,6 +9122,13 @@ window.__gotoEntrance = kind => {
 window.__miniGameState = () => ({ mode:'in-world', iframes: document.querySelectorAll('iframe').length, soccer: window.__inWorldSoccer?.state(), sailing: window.__inWorldSailing?.state() });
 window.__entranceHeroPos = () => ({ x: heroState.pos.x, z: heroState.pos.z });
 window.__setEntranceHeroPos = (x, z) => { heroState.pos.set(x, 0, z); resetHeroMotion(); snapCamera = true; };
+window.__npcBubble=(()=>{const e=document.createElement('div');e.id='npcBubble';e.style.cssText='position:fixed;z-index:18;pointer-events:none;display:none;padding:4px 9px;border-radius:11px;background:rgba(15,23,42,.86);color:#f8fafc;font:600 12px system-ui;white-space:nowrap;transform:translate(-50%,-100%);border:1px solid #38bdf8';document.body.appendChild(e);const L=['前面街角咖啡新开了！','港口传送门就在亮环处~','按H切大锤2/3级拆楼！','全城694栋楼焕新啦！'],v=new THREE.Vector3();let cur='';
+const step=()=>{if(!npcs?.length||typeof heroState==='undefined'){e.style.display='none';return;}let best=null,bd=100,bi=0;for(let i=0;i<npcs.length;i++){const n=npcs[i];if(!n?.holder?.visible)continue;const d=(n.holder.position.x-heroState.pos.x)**2+(n.holder.position.z-heroState.pos.z)**2;if(d<bd){bd=d;best=n;bi=i;}}if(!best){e.style.display='none';cur='';return;}v.copy(best.holder.position);v.y+=2.1;v.project(camera);if(v.z>1){e.style.display='none';return;}e.style.display='block';e.style.left=((v.x*.5+.5)*innerWidth)+'px';e.style.top=((-v.y*.5+.5)*innerHeight)+'px';const t=(best.displayName||'市民')+'：'+L[bi%4];if(t!==cur){cur=t;e.textContent=t;}};
+return{step,state:()=>({visible:e.style.display==='block',text:cur})};})();
+window.__portPortal=(()=>{const mk=(x,z,c)=>{const m=new THREE.Mesh(new THREE.TorusGeometry(1.6,.13,10,24),new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.85,roughness:.2}));m.position.set(x,2,z);m.userData.dynamic=true;scene.add(m);return m;};const pC=mk(12,-12,0x38bdf8),pD=mk(151,-84,0xf59e0b);let cd=0,uses=0;
+const use=(d=true)=>{uses++;cd=performance.now()+4e3;if(d)window.__gotoEntrance('saltline');else{heroState.pos.set(12,Math.max(0,groundHeightAt(12,-16,2)),-16);resetHeroMotion();snapCamera=true;showToast('已通过港口传送门返回主城');}};
+const step=t=>{pC.rotation.y=t*1.2;pD.rotation.y=-t*1.2;if(typeof heroState==='undefined'||performance.now()<cd)return;const x=heroState.pos.x,z=heroState.pos.z;if(Math.hypot(x-12,z+12)<2.2)use(true);else if(Math.hypot(x-151,z+84)<2.2)use(false);};
+return{step,use,state:()=>({city:[12,-12],dock:[151,-84],uses})};})();
 
 // R35 大世界一体化足球场（Three.js 物理足球 + 球门判定 + AI 守门员 + 轻量顶栏比分，无 iframe/无转场）
 window.__inWorldSoccer = (function(){
@@ -11407,6 +11415,7 @@ window.__cullingSystem = (function(){
         if((o.visible=d2<keepR2||_padF.intersectsSphere(_sph)&&!_hzOp(u.cx,u.cz,u.radius||32,(u.cy||12)*2,0))){o.castShadow=o.receiveShadow=false;if(u._origMat&&o.material!==u._origMat)o.material=u._origMat;visibleCount++;lod1Vis++;}else{frustumCulledCount++;lod1Culled++;}
       }
     }
+    window.__bldLod3?.tick(refX,refZ,_padF,_hzOp,_sph,nearR,farR);
     window.__lodTierStats = { nearR, farR, landR, scaleMul:+scaleMul.toFixed(2), bayerDither:false, skylineBackdrop:true };
     window.__backendGlbCullStats = { visible: glbVis, culled: glbCulled, lod1Visible: lod1Vis, lod1Culled: lod1Culled };
     if(typeof traffic !== 'undefined'){
@@ -12201,6 +12210,14 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
         }
         source = 'live_backend_db';
         window.__backendBuildingsActive = true;
+window.__bldLod3=(()=>{const R=['res_0','shop_0','office_0'],P='1_danchi_5f 2_house_2f 3_mansion_8f 4_tower_13f 5_apt_2f 6_suburb_2f 1_corner_cafe 2_shophouse_4f 3_ramen_bistro 4_bookstore_3f 5_convenience_2f 6_mall_4f 1_tower_15f 2_urban_6f 3_tech_8f 4_creative_4f 5_plaza_12f 6_hq_10f'.split(' ').map((x,i)=>R[i/6|0]+x),B=P.map(()=>[]);let st=[0,0,0,0];
+for(const b of buildingsMap.values()){const c=b.category||b.usage||'',k=(/shop|cafe|mall|comm/i.test(c)?6:/office|hq|work/i.test(c)||(b.height_mm||0)>=3e4?12:0)+(Math.abs(b.id|0)%6);B[k].push(b);}
+const tick=(rx,rz,pf,hz,sp,nr,fr)=>{const v=[0,0,0];let cl=0;for(let p=0;p<18;p++){const a=B[p];if(!a.length)continue;const bs=[[],[],[]];for(let i=0;i<a.length;i++){const b=a[i],x=(b.anchor_x_mm||0)/1e3,z=(b.anchor_z_mm||0)/1e3,d=Math.hypot(x-rx,z-rz);sp.center.set(x,8,z);sp.radius=18;if(d>14&&(!pf.intersectsSphere(sp)||hz(x,z,14,(b.height_mm||14e3)/1e3,0))){cl++;continue;}const t=d<nr?0:d<fr?1:2;bs[t].push(b);v[t]++;}window.__bldInstCache?.sync(p,P[p],a.length,bs);}st=[v[0],v[1],v[2],cl];};
+return{P,B,tick,stats:()=>({total:buildingsMap.size,protos:18,visLod0:st[0],visLod1:st[1],visLod2:st[2],culled:st[3],...(window.__bldInstCache?.stats()||{})})};})();
+        window.__bldInstCache=(()=>{const M=new Map(),Q=new Set();let lc=0;
+        const ld=(k,u,cap)=>{if(M.has(k)||Q.has(k))return;Q.add(k);(window.__assetCache?.getOrFetchStatic?window.__assetCache.getOrFetchStatic(u):fetch(u).then(r=>r.arrayBuffer())).then(b=>loader.parseAsync(b,'')).then(g=>{const ms=[];g.scene.traverse(n=>{if(n.isMesh&&n.geometry){const im=new THREE.InstancedMesh(n.geometry,n.material,Math.max(1,cap));im.frustumCulled=false;im.count=0;im.userData.bldLod3=1;backendGroup.add(im);ms.push(im);}});M.set(k,ms);lc++;}).catch(()=>{}).finally(()=>Q.delete(k));};
+        const sync=(p,id,cap,bs)=>{for(let t=0;t<3;t++){const li=bs[t],k=p+'_'+t,ms=M.get(k);if(!li.length){if(ms)for(const im of ms)im.visible=false;continue;}if(!ms){ld(k,'/models/glb/buildings/'+id+'_lod'+t+'.glb',cap);continue;}for(const im of ms){im.visible=true;im.count=li.length;for(let j=0;j<li.length;j++){const b=li[j],s=dims(b);_instV0.set((b.anchor_x_mm||0)/1e3,baseOf(b),(b.anchor_z_mm||0)/1e3);_instE0.set(0,yawOf(b),0);_instQ0.setFromEuler(_instE0);_instV1.set(Math.max(.5,s.w/12),Math.max(.5,s.h/14),Math.max(.5,s.d/12));_instM0.compose(_instV0,_instQ0,_instV1);im.setMatrixAt(j,_instM0);}im.instanceMatrix.needsUpdate=true;}}};
+        return{sync,stats:()=>({loadedBuckets:M.size,pendingBuckets:Q.size,loadsDone:lc,cache:window.__assetCache?.stats?.()||null})};})();
         hideLocalFallbackVisuals();
         lastSyncAt = Date.now();
         lastError = null;
@@ -14220,9 +14237,11 @@ window.__demolitionSystem = (function(){
     return queued;
   }
 
+  const H_TIER=[0,{n:'铁锤',r:1,d:1},{n:'精钢重锤',r:1.45,d:1.85},{n:'破城雷神锤',r:2.1,d:3.2}];
+  let hammerLv=Math.min(3,Math.max(1,Number(localStorage.getItem('r33_hammer_lv')||1)|0)),totalKills=0;
+  function setHammerLv(lv){hammerLv=Math.min(3,Math.max(1,lv|0));try{localStorage.setItem('r33_hammer_lv',String(hammerLv));}catch(_){}const b=document.getElementById('demoHammerBtn');if(b)b.textContent='🔨 拆楼 Lv.'+hammerLv;if(typeof showToast==='function')showToast(`大锤 Lv.${hammerLv} ${H_TIER[hammerLv].n}（范围×${H_TIER[hammerLv].r} 威力×${H_TIER[hammerLv].d}）`);return hammerLv;}
   function swing(mode = 'heavy', targetPt = null){
-    const radius = mode === 'light' ? 0.95 : 2.25;
-    const dmg = mode === 'light' ? 60 : 140;
+    const ht=H_TIER[hammerLv],radius=(mode==='light'?0.95:2.25)*ht.r,dmg=Math.round((mode==='light'?60:140)*ht.d);
     const fx = Math.sin(heroState.heading || 0), fz = Math.cos(heroState.heading || 0);
     const hx = targetPt ? targetPt[0] : (heroState.pos.x + fx * 1.8);
     const hy = targetPt ? targetPt[1] : (heroState.pos.y + 1.3);
@@ -14247,8 +14266,9 @@ window.__demolitionSystem = (function(){
       }
     }
     const cascaded = destroyed > 0 ? scheduleBfsCascade(fx, fz) : 0;
-    if(destroyed > 0 || damaged > 0){ syncAllMeshes(); if(typeof showToast === 'function' && (destroyed || cascaded)) showToast(`大锤拆除 ${destroyed} 块` + (cascaded ? `，连锁波及 ${cascaded} 块` : '')); }
-    return { destroyed, damaged, cascaded, stage: getStage() };
+    if(destroyed>0){totalKills+=destroyed;if(hammerLv<2&&totalKills>=3)setHammerLv(2);else if(hammerLv<3&&totalKills>=10)setHammerLv(3);}
+    if(destroyed > 0 || damaged > 0){ syncAllMeshes(); if(typeof showToast === 'function' && (destroyed || cascaded)) showToast(`Lv.${hammerLv}${H_TIER[hammerLv].n}拆除 ${destroyed} 块` + (cascaded ? `，连锁波及 ${cascaded} 块` : '')); }
+    return { destroyed, damaged, cascaded, hammerLv, hammerName: H_TIER[hammerLv].n, stage: getStage() };
   }
 
   function getStage(){
@@ -14354,14 +14374,15 @@ window.__demolitionSystem = (function(){
     return status();
   }
 
-  function status(){ return { zoneKey: 'demo_demolition', origin: [OX, 0, OZ], ...getStage(), rev: buildingRev, activeRigids: activeRigids.length, maxRigids: MAX_RIGID, rigidDrawCalls: 1, debrisCount: debris.length, maxDebris: MAX_DEBRIS, eventsLogged, source }; }
+  function status(){ return { zoneKey: 'demo_demolition', origin: [OX, 0, OZ], hammerLv, hammerName: H_TIER[hammerLv].n, ...getStage(), rev: buildingRev, activeRigids: activeRigids.length, maxRigids: MAX_RIGID, rigidDrawCalls: 1, debrisCount: debris.length, maxDebris: MAX_DEBRIS, eventsLogged, source }; }
   buildScene(); setTimeout(syncFromBackend, 1300);
   window.addEventListener('keydown', (ev) => {
     if(_isTypingInInput(ev) || _skyManager.mode === 'flight' || ev.repeat) return;
     if(ev.code === 'KeyT'){ ev.preventDefault(); swing('heavy'); }
     else if(ev.code === 'KeyB'){ ev.preventDefault(); swing('light'); }
+    else if(ev.code === 'KeyH'){ ev.preventDefault(); setHammerLv((hammerLv % 3) + 1); }
   }, true);
-  return { swing, rebuildViaLedger, step, syncFromBackend, status, teleport: () => { heroState.pos.set(OX, 0.05, OZ + 10.5); resetHeroMotion(); camYaw = 0; camPitch = 0.14; snapCamera = true; } };
+  return { swing, setHammerLv, rebuildViaLedger, step, syncFromBackend, status, teleport: () => { heroState.pos.set(OX, 0.05, OZ + 10.5); resetHeroMotion(); camYaw = 0; camPitch = 0.14; snapCamera = true; } };
 })();
 
 
