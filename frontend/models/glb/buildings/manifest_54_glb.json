@@ -1,0 +1,1956 @@
+{
+  "total_buildings": 18,
+  "total_files": 54,
+  "total_raw_bytes": 6818012,
+  "total_gzip_bytes": 5474793,
+  "raw_cap_bytes": 15500000,
+  "gzip_cap_bytes": 11000000,
+  "raw_ok": true,
+  "gzip_ok": true,
+  "files": [
+    {
+      "building_index": 1,
+      "id": "res_01_danchi_5f",
+      "category": "res",
+      "name_zh": "五层现代团地住宅楼",
+      "maps_to": "bld_residential_danchi",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_01_danchi_5f_lod0.glb",
+      "sign_text": "碧水苑·3号楼",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        18.0,
+        10.0
+      ],
+      "floors": 5,
+      "roof_type": "flat_parapet",
+      "tex_px": 768,
+      "raw_bytes": 248364,
+      "gzip_bytes": 171557,
+      "sha256": "0e46b484475ee6356a3099981e63aaa92b7dc689b2b6ae7c96e48e6e940d0d87",
+      "vertices": 2388,
+      "triangles": 1194,
+      "bbox_min": [
+        -7.14,
+        0.0,
+        -5.14
+      ],
+      "bbox_max": [
+        7.14,
+        18.0,
+        6.725
+      ],
+      "base_png_bytes": 160963,
+      "mr_png_bytes": 2051
+    },
+    {
+      "building_index": 1,
+      "id": "res_01_danchi_5f",
+      "category": "res",
+      "name_zh": "五层现代团地住宅楼",
+      "maps_to": "bld_residential_danchi",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_01_danchi_5f_lod1.glb",
+      "sign_text": "碧水苑·3号楼",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        18.0,
+        10.0
+      ],
+      "floors": 5,
+      "roof_type": "flat_parapet",
+      "tex_px": 512,
+      "raw_bytes": 98204,
+      "gzip_bytes": 83680,
+      "sha256": "1e1945e9b5acc5df2c7242acc9ea55c721bd333457ec006fd2dd8bb836f1dab9",
+      "vertices": 420,
+      "triangles": 210,
+      "bbox_min": [
+        -7.14,
+        0.0,
+        -5.14
+      ],
+      "bbox_max": [
+        7.14,
+        18.0,
+        6.725
+      ],
+      "base_png_bytes": 80340,
+      "mr_png_bytes": 1406
+    },
+    {
+      "building_index": 1,
+      "id": "res_01_danchi_5f",
+      "category": "res",
+      "name_zh": "五层现代团地住宅楼",
+      "maps_to": "bld_residential_danchi",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_01_danchi_5f_lod2.glb",
+      "sign_text": "碧水苑·3号楼",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        18.0,
+        10.0
+      ],
+      "floors": 5,
+      "roof_type": "flat_parapet",
+      "tex_px": 384,
+      "raw_bytes": 56192,
+      "gzip_bytes": 52634,
+      "sha256": "98132302ad6e09250f0afac8a1b06f8424d8cd51762733aec2299d01db57dea2",
+      "vertices": 88,
+      "triangles": 44,
+      "bbox_min": [
+        -7.0,
+        0.0,
+        -5.0
+      ],
+      "bbox_max": [
+        7.0,
+        18.0,
+        6.725
+      ],
+      "base_png_bytes": 51605,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 2,
+      "id": "res_02_house_2f",
+      "category": "res",
+      "name_zh": "二层坡顶独栋住宅",
+      "maps_to": "bld_residential_house",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_02_house_2f_lod0.glb",
+      "sign_text": "清风里18号",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.0,
+        8.0,
+        8.5
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 768,
+      "raw_bytes": 171556,
+      "gzip_bytes": 154037,
+      "sha256": "322b66653b9ef60413bb385da2cf5abf5d08e4be5ba82d0b113d0a88ec511898",
+      "vertices": 442,
+      "triangles": 220,
+      "bbox_min": [
+        -4.96,
+        0.0,
+        -4.7
+      ],
+      "bbox_max": [
+        4.96,
+        8.1,
+        5.975
+      ],
+      "base_png_bytes": 152746,
+      "mr_png_bytes": 1573
+    },
+    {
+      "building_index": 2,
+      "id": "res_02_house_2f",
+      "category": "res",
+      "name_zh": "二层坡顶独栋住宅",
+      "maps_to": "bld_residential_house",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_02_house_2f_lod1.glb",
+      "sign_text": "清风里18号",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.0,
+        8.0,
+        8.5
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 512,
+      "raw_bytes": 82372,
+      "gzip_bytes": 76637,
+      "sha256": "12d5aad2ff8b755df3bd27a4950fbb62b8c5213b72ee2fe7f6ca718ca3f3e9a5",
+      "vertices": 130,
+      "triangles": 64,
+      "bbox_min": [
+        -4.95,
+        0.0,
+        -4.7
+      ],
+      "bbox_max": [
+        4.95,
+        8.0,
+        5.975
+      ],
+      "base_png_bytes": 74956,
+      "mr_png_bytes": 1125
+    },
+    {
+      "building_index": 2,
+      "id": "res_02_house_2f",
+      "category": "res",
+      "name_zh": "二层坡顶独栋住宅",
+      "maps_to": "bld_residential_house",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_02_house_2f_lod2.glb",
+      "sign_text": "清风里18号",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.0,
+        8.0,
+        8.5
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 384,
+      "raw_bytes": 50892,
+      "gzip_bytes": 47136,
+      "sha256": "6384b4b216b2ef96b18341b1b3bc9519ae2c754dd2897347d19ba45ad2318976",
+      "vertices": 86,
+      "triangles": 42,
+      "bbox_min": [
+        -4.88,
+        0.0,
+        -4.63
+      ],
+      "bbox_max": [
+        4.88,
+        8.0,
+        5.975
+      ],
+      "base_png_bytes": 46347,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 3,
+      "id": "res_03_mansion_8f",
+      "category": "res",
+      "name_zh": "八层现代多层公寓",
+      "maps_to": "bld_residential_mansion",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_03_mansion_8f_lod0.glb",
+      "sign_text": "云栖公馆",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        28.0,
+        12.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 285472,
+      "gzip_bytes": 175579,
+      "sha256": "556972cbe55779ddc7c3a5fa726f99ca1d214fa72ce94003a19eded1d5303b89",
+      "vertices": 3464,
+      "triangles": 1732,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        6.14,
+        30.24,
+        7.725
+      ],
+      "base_png_bytes": 159908,
+      "mr_png_bytes": 2531
+    },
+    {
+      "building_index": 3,
+      "id": "res_03_mansion_8f",
+      "category": "res",
+      "name_zh": "八层现代多层公寓",
+      "maps_to": "bld_residential_mansion",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_03_mansion_8f_lod1.glb",
+      "sign_text": "云栖公馆",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        28.0,
+        12.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 104724,
+      "gzip_bytes": 86823,
+      "sha256": "13f5c92393f064f4f6c35c0fc85d12ba680dec6db74ceb03cd6029ddea678d1b",
+      "vertices": 536,
+      "triangles": 268,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        6.14,
+        28.0,
+        7.725
+      ],
+      "base_png_bytes": 82185,
+      "mr_png_bytes": 2009
+    },
+    {
+      "building_index": 3,
+      "id": "res_03_mansion_8f",
+      "category": "res",
+      "name_zh": "八层现代多层公寓",
+      "maps_to": "bld_residential_mansion",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_03_mansion_8f_lod2.glb",
+      "sign_text": "云栖公馆",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        28.0,
+        12.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 58416,
+      "gzip_bytes": 54239,
+      "sha256": "7d17934f9eb2012429571827d6bb9a291828ee86ca4317b88d4fc312e74b1a57",
+      "vertices": 108,
+      "triangles": 54,
+      "bbox_min": [
+        -6.0,
+        0.0,
+        -6.0
+      ],
+      "bbox_max": [
+        6.0,
+        28.0,
+        7.725
+      ],
+      "base_png_bytes": 53123,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 4,
+      "id": "res_04_tower_13f",
+      "category": "res",
+      "name_zh": "十三层高层住宅塔楼",
+      "maps_to": "bld_residential_tower",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_04_tower_13f_lod0.glb",
+      "sign_text": "天悦华庭",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        40.0,
+        12.0
+      ],
+      "floors": 13,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 327304,
+      "gzip_bytes": 188832,
+      "sha256": "599e50df0eb7f43fdc8717e470dfaf7e678e4cafe12144d8307ca857a364d0c3",
+      "vertices": 4396,
+      "triangles": 2198,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        6.14,
+        43.2,
+        7.725
+      ],
+      "base_png_bytes": 169522,
+      "mr_png_bytes": 2133
+    },
+    {
+      "building_index": 4,
+      "id": "res_04_tower_13f",
+      "category": "res",
+      "name_zh": "十三层高层住宅塔楼",
+      "maps_to": "bld_residential_tower",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_04_tower_13f_lod1.glb",
+      "sign_text": "天悦华庭",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        40.0,
+        12.0
+      ],
+      "floors": 13,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 113912,
+      "gzip_bytes": 92464,
+      "sha256": "55058afc44491248775de30d94c721b3d34de90057e0fdc891b13eaaa91b233c",
+      "vertices": 652,
+      "triangles": 326,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        6.14,
+        40.0,
+        7.725
+      ],
+      "base_png_bytes": 87542,
+      "mr_png_bytes": 1786
+    },
+    {
+      "building_index": 4,
+      "id": "res_04_tower_13f",
+      "category": "res",
+      "name_zh": "十三层高层住宅塔楼",
+      "maps_to": "bld_residential_tower",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_04_tower_13f_lod2.glb",
+      "sign_text": "天悦华庭",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        40.0,
+        12.0
+      ],
+      "floors": 13,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 59432,
+      "gzip_bytes": 54599,
+      "sha256": "fc1272a2b2a0bd850b5258f0cb0f14c2205e8b7249c351926ce2405f6d8d93d1",
+      "vertices": 128,
+      "triangles": 64,
+      "bbox_min": [
+        -6.0,
+        0.0,
+        -6.0
+      ],
+      "bbox_max": [
+        6.0,
+        40.0,
+        7.725
+      ],
+      "base_png_bytes": 53442,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 5,
+      "id": "res_05_apt_2f",
+      "category": "res",
+      "name_zh": "二层坡顶低层公寓",
+      "maps_to": "bld_residential_apt",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_05_apt_2f_lod0.glb",
+      "sign_text": "梧桐雅居",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.5,
+        7.5,
+        7.5
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 768,
+      "raw_bytes": 171648,
+      "gzip_bytes": 153397,
+      "sha256": "9fb989498b7dd83d4bd66dd3ed0dceb1f876aec18417bfa6eaa1ca29e07724be",
+      "vertices": 466,
+      "triangles": 232,
+      "bbox_min": [
+        -5.73,
+        0.0,
+        -4.23
+      ],
+      "bbox_max": [
+        5.73,
+        7.5,
+        5.475
+      ],
+      "base_png_bytes": 152028,
+      "mr_png_bytes": 1574
+    },
+    {
+      "building_index": 5,
+      "id": "res_05_apt_2f",
+      "category": "res",
+      "name_zh": "二层坡顶低层公寓",
+      "maps_to": "bld_residential_apt",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_05_apt_2f_lod1.glb",
+      "sign_text": "梧桐雅居",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.5,
+        7.5,
+        7.5
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 512,
+      "raw_bytes": 83080,
+      "gzip_bytes": 77342,
+      "sha256": "1835b4fba7c7c3f99e62be86a0535849a4a065347ed98057b7a7aa20f2d99118",
+      "vertices": 130,
+      "triangles": 64,
+      "bbox_min": [
+        -5.73,
+        0.0,
+        -4.23
+      ],
+      "bbox_max": [
+        5.73,
+        7.5,
+        5.475
+      ],
+      "base_png_bytes": 75659,
+      "mr_png_bytes": 1143
+    },
+    {
+      "building_index": 5,
+      "id": "res_05_apt_2f",
+      "category": "res",
+      "name_zh": "二层坡顶低层公寓",
+      "maps_to": "bld_residential_apt",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_05_apt_2f_lod2.glb",
+      "sign_text": "梧桐雅居",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.5,
+        7.5,
+        7.5
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 384,
+      "raw_bytes": 52044,
+      "gzip_bytes": 48355,
+      "sha256": "4ad86b7088b9c84031618a42579d38b7b065bdcdfd96e1a85cac5301e09fc196",
+      "vertices": 86,
+      "triangles": 42,
+      "bbox_min": [
+        -5.63,
+        0.0,
+        -4.13
+      ],
+      "bbox_max": [
+        5.63,
+        7.5,
+        5.475
+      ],
+      "base_png_bytes": 47505,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 6,
+      "id": "res_06_suburb_2f",
+      "category": "res",
+      "name_zh": "二层庭院坡顶别墅",
+      "maps_to": "bld_residential_suburb",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/res_06_suburb_2f_lod0.glb",
+      "sign_text": "松间别院",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        9.5,
+        10.0
+      ],
+      "floors": 2,
+      "roof_type": "cross_gable",
+      "tex_px": 768,
+      "raw_bytes": 177740,
+      "gzip_bytes": 158219,
+      "sha256": "dc2143cc7d2c813970c51f52ddbc05b66b2d859b2477e84423f074c93a9438ac",
+      "vertices": 508,
+      "triangles": 252,
+      "bbox_min": [
+        -6.46,
+        0.0,
+        -5.46
+      ],
+      "bbox_max": [
+        6.46,
+        10.298,
+        6.725
+      ],
+      "base_png_bytes": 156623,
+      "mr_png_bytes": 1574
+    },
+    {
+      "building_index": 6,
+      "id": "res_06_suburb_2f",
+      "category": "res",
+      "name_zh": "二层庭院坡顶别墅",
+      "maps_to": "bld_residential_suburb",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/res_06_suburb_2f_lod1.glb",
+      "sign_text": "松间别院",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        9.5,
+        10.0
+      ],
+      "floors": 2,
+      "roof_type": "cross_gable",
+      "tex_px": 512,
+      "raw_bytes": 86840,
+      "gzip_bytes": 79855,
+      "sha256": "f55062eca8ad54d455f4382c198f0ee933f628461a497996c66988d69e37fa4f",
+      "vertices": 172,
+      "triangles": 84,
+      "bbox_min": [
+        -6.46,
+        0.0,
+        -5.46
+      ],
+      "bbox_max": [
+        6.46,
+        10.298,
+        6.725
+      ],
+      "base_png_bytes": 77921,
+      "mr_png_bytes": 1143
+    },
+    {
+      "building_index": 6,
+      "id": "res_06_suburb_2f",
+      "category": "res",
+      "name_zh": "二层庭院坡顶别墅",
+      "maps_to": "bld_residential_suburb",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/res_06_suburb_2f_lod2.glb",
+      "sign_text": "松间别院",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        9.5,
+        10.0
+      ],
+      "floors": 2,
+      "roof_type": "cross_gable",
+      "tex_px": 384,
+      "raw_bytes": 54536,
+      "gzip_bytes": 50325,
+      "sha256": "38190393c9affd63a7567a6099aaa44d5324618fd5d14f618363b9fdaaa01817",
+      "vertices": 104,
+      "triangles": 50,
+      "bbox_min": [
+        -6.36,
+        0.0,
+        -5.36
+      ],
+      "bbox_max": [
+        6.36,
+        9.5,
+        6.725
+      ],
+      "base_png_bytes": 49360,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 7,
+      "id": "shop_01_corner_cafe",
+      "category": "shop",
+      "name_zh": "街角烘焙咖啡馆",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_01_corner_cafe_lod0.glb",
+      "sign_text": "星野手作咖啡·烘焙",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.0,
+        6.8,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 768,
+      "raw_bytes": 185036,
+      "gzip_bytes": 166973,
+      "sha256": "9f6829342a018d96291ab84b891bf1d0759bdc79b5c47ec2be6b76f13144b11f",
+      "vertices": 468,
+      "triangles": 232,
+      "bbox_min": [
+        -5.48,
+        0.0,
+        -4.48
+      ],
+      "bbox_max": [
+        5.51,
+        6.8,
+        5.35
+      ],
+      "base_png_bytes": 165354,
+      "mr_png_bytes": 1519
+    },
+    {
+      "building_index": 7,
+      "id": "shop_01_corner_cafe",
+      "category": "shop",
+      "name_zh": "街角烘焙咖啡馆",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_01_corner_cafe_lod1.glb",
+      "sign_text": "星野手作咖啡·烘焙",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.0,
+        6.8,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 512,
+      "raw_bytes": 91072,
+      "gzip_bytes": 84686,
+      "sha256": "731d3119e3199feb40cbe144aa6e28afda8216f8fedc299e09de58b806510757",
+      "vertices": 148,
+      "triangles": 72,
+      "bbox_min": [
+        -5.48,
+        0.0,
+        -4.48
+      ],
+      "bbox_max": [
+        5.51,
+        6.8,
+        5.35
+      ],
+      "base_png_bytes": 83078,
+      "mr_png_bytes": 1038
+    },
+    {
+      "building_index": 7,
+      "id": "shop_01_corner_cafe",
+      "category": "shop",
+      "name_zh": "街角烘焙咖啡馆",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_01_corner_cafe_lod2.glb",
+      "sign_text": "星野手作咖啡·烘焙",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.0,
+        6.8,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "hip",
+      "tex_px": 384,
+      "raw_bytes": 58448,
+      "gzip_bytes": 54967,
+      "sha256": "65c2db35a1f440e5aa9d2e5eac9503c16525c4984e32bdf2fc21c9c587446dd2",
+      "vertices": 80,
+      "triangles": 38,
+      "bbox_min": [
+        -5.38,
+        0.0,
+        -4.38
+      ],
+      "bbox_max": [
+        5.38,
+        6.8,
+        5.15
+      ],
+      "base_png_bytes": 54086,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 8,
+      "id": "shop_02_shophouse_4f",
+      "category": "shop",
+      "name_zh": "四层骑楼商住混合楼",
+      "maps_to": "bld_mixed_shophouse",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_02_shophouse_4f_lod0.glb",
+      "sign_text": "老街茶餐厅·茗香阁",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        11.0,
+        14.0,
+        9.5
+      ],
+      "floors": 4,
+      "roof_type": "flat_parapet",
+      "tex_px": 768,
+      "raw_bytes": 202548,
+      "gzip_bytes": 157057,
+      "sha256": "830003873fdcb299579d35603d658c68bb7ad6ee36021e7fb789febaa0b24c2d",
+      "vertices": 1350,
+      "triangles": 674,
+      "bbox_min": [
+        -5.64,
+        0.0,
+        -4.96
+      ],
+      "bbox_max": [
+        6.01,
+        14.0,
+        6.1
+      ],
+      "base_png_bytes": 151702,
+      "mr_png_bytes": 1806
+    },
+    {
+      "building_index": 8,
+      "id": "shop_02_shophouse_4f",
+      "category": "shop",
+      "name_zh": "四层骑楼商住混合楼",
+      "maps_to": "bld_mixed_shophouse",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_02_shophouse_4f_lod1.glb",
+      "sign_text": "老街茶餐厅·茗香阁",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        11.0,
+        14.0,
+        9.5
+      ],
+      "floors": 4,
+      "roof_type": "flat_parapet",
+      "tex_px": 512,
+      "raw_bytes": 90860,
+      "gzip_bytes": 79261,
+      "sha256": "eeedf8a67fa8dd285a628b22ae8820557570060168940dabdff24da7949dad5e",
+      "vertices": 326,
+      "triangles": 162,
+      "bbox_min": [
+        -5.64,
+        0.0,
+        -4.89
+      ],
+      "bbox_max": [
+        6.01,
+        14.0,
+        6.1
+      ],
+      "base_png_bytes": 76254,
+      "mr_png_bytes": 1417
+    },
+    {
+      "building_index": 8,
+      "id": "shop_02_shophouse_4f",
+      "category": "shop",
+      "name_zh": "四层骑楼商住混合楼",
+      "maps_to": "bld_mixed_shophouse",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_02_shophouse_4f_lod2.glb",
+      "sign_text": "老街茶餐厅·茗香阁",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        11.0,
+        14.0,
+        9.5
+      ],
+      "floors": 4,
+      "roof_type": "flat_parapet",
+      "tex_px": 384,
+      "raw_bytes": 50656,
+      "gzip_bytes": 47287,
+      "sha256": "4db922439af42d7ef3fcea23adcbfbd63c007cec35d81e02379fa3cfc522d4f6",
+      "vertices": 82,
+      "triangles": 40,
+      "bbox_min": [
+        -5.5,
+        0.0,
+        -4.75
+      ],
+      "bbox_max": [
+        5.5,
+        14.0,
+        5.9
+      ],
+      "base_png_bytes": 46265,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 9,
+      "id": "shop_03_ramen_bistro",
+      "category": "shop",
+      "name_zh": "临街面馆夜宵铺",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_03_ramen_bistro_lod0.glb",
+      "sign_text": "一品鲜面馆·夜宵",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.6,
+        7.2,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 768,
+      "raw_bytes": 172624,
+      "gzip_bytes": 153518,
+      "sha256": "6aa71081bab8dcb2173d095285b76134749f4fe7f460e6bf418e0e651c7857c7",
+      "vertices": 492,
+      "triangles": 244,
+      "bbox_min": [
+        -5.26,
+        0.0,
+        -4.45
+      ],
+      "bbox_max": [
+        5.31,
+        7.3,
+        5.35
+      ],
+      "base_png_bytes": 152098,
+      "mr_png_bytes": 1519
+    },
+    {
+      "building_index": 9,
+      "id": "shop_03_ramen_bistro",
+      "category": "shop",
+      "name_zh": "临街面馆夜宵铺",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_03_ramen_bistro_lod1.glb",
+      "sign_text": "一品鲜面馆·夜宵",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.6,
+        7.2,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 512,
+      "raw_bytes": 82728,
+      "gzip_bytes": 76472,
+      "sha256": "63f7073214ef98c99657a7f633f69c400dfe777366250b216b7e73ae2af7ebf1",
+      "vertices": 148,
+      "triangles": 72,
+      "bbox_min": [
+        -5.25,
+        0.0,
+        -4.45
+      ],
+      "bbox_max": [
+        5.31,
+        7.2,
+        5.35
+      ],
+      "base_png_bytes": 74741,
+      "mr_png_bytes": 1038
+    },
+    {
+      "building_index": 9,
+      "id": "shop_03_ramen_bistro",
+      "category": "shop",
+      "name_zh": "临街面馆夜宵铺",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_03_ramen_bistro_lod2.glb",
+      "sign_text": "一品鲜面馆·夜宵",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        9.6,
+        7.2,
+        8.0
+      ],
+      "floors": 2,
+      "roof_type": "gable",
+      "tex_px": 384,
+      "raw_bytes": 51064,
+      "gzip_bytes": 47562,
+      "sha256": "89334713e307438d7cf813a94df6ed844558a5c79527e03eb97e4f7e96035993",
+      "vertices": 80,
+      "triangles": 38,
+      "bbox_min": [
+        -5.18,
+        0.0,
+        -4.38
+      ],
+      "bbox_max": [
+        5.18,
+        7.2,
+        5.15
+      ],
+      "base_png_bytes": 46700,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 10,
+      "id": "shop_04_bookstore_3f",
+      "category": "shop",
+      "name_zh": "三层红砖书店文创馆",
+      "maps_to": "bld_xh_bookshop_3f",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_04_bookstore_3f_lod0.glb",
+      "sign_text": "知行书局·文创",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        11.8,
+        10.5
+      ],
+      "floors": 3,
+      "roof_type": "flat_parapet",
+      "tex_px": 768,
+      "raw_bytes": 202428,
+      "gzip_bytes": 166574,
+      "sha256": "1965e18b4ff608fc5ec273ac059eabf09f5a59917a13ea5941efb0b7a17d4db4",
+      "vertices": 1054,
+      "triangles": 526,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -5.46
+      ],
+      "bbox_max": [
+        6.51,
+        11.8,
+        6.6
+      ],
+      "base_png_bytes": 162071,
+      "mr_png_bytes": 1666
+    },
+    {
+      "building_index": 10,
+      "id": "shop_04_bookstore_3f",
+      "category": "shop",
+      "name_zh": "三层红砖书店文创馆",
+      "maps_to": "bld_xh_bookshop_3f",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_04_bookstore_3f_lod1.glb",
+      "sign_text": "知行书局·文创",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        11.8,
+        10.5
+      ],
+      "floors": 3,
+      "roof_type": "flat_parapet",
+      "tex_px": 512,
+      "raw_bytes": 96688,
+      "gzip_bytes": 84845,
+      "sha256": "f3a90eeec9b9fd02bf9695333953f7475dd4e072c65f8cb2df691cf7df69dd71",
+      "vertices": 326,
+      "triangles": 162,
+      "bbox_min": [
+        -6.14,
+        0.0,
+        -5.39
+      ],
+      "bbox_max": [
+        6.51,
+        11.8,
+        6.6
+      ],
+      "base_png_bytes": 82199,
+      "mr_png_bytes": 1290
+    },
+    {
+      "building_index": 10,
+      "id": "shop_04_bookstore_3f",
+      "category": "shop",
+      "name_zh": "三层红砖书店文创馆",
+      "maps_to": "bld_xh_bookshop_3f",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_04_bookstore_3f_lod2.glb",
+      "sign_text": "知行书局·文创",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        12.0,
+        11.8,
+        10.5
+      ],
+      "floors": 3,
+      "roof_type": "flat_parapet",
+      "tex_px": 384,
+      "raw_bytes": 56544,
+      "gzip_bytes": 53201,
+      "sha256": "732e861f3d413e9f7e419814daf26ebb23349e8013b1eb18ed2fec37f6300158",
+      "vertices": 82,
+      "triangles": 40,
+      "bbox_min": [
+        -6.0,
+        0.0,
+        -5.25
+      ],
+      "bbox_max": [
+        6.0,
+        11.8,
+        6.4
+      ],
+      "base_png_bytes": 52144,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 11,
+      "id": "shop_05_convenience_2f",
+      "category": "shop",
+      "name_zh": "二层24小时社区便利店",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_05_convenience_2f_lod0.glb",
+      "sign_text": "邻里鲜生 24H便利店",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.4,
+        7.0,
+        8.2
+      ],
+      "floors": 2,
+      "roof_type": "flat_parapet",
+      "tex_px": 768,
+      "raw_bytes": 173900,
+      "gzip_bytes": 149960,
+      "sha256": "6c508bb186f43917f8c59120610f1699f393d016332b8bc9bd3dfbfcd216dca8",
+      "vertices": 638,
+      "triangles": 318,
+      "bbox_min": [
+        -5.34,
+        0.0,
+        -4.24
+      ],
+      "bbox_max": [
+        5.71,
+        7.0,
+        5.45
+      ],
+      "base_png_bytes": 148259,
+      "mr_png_bytes": 1518
+    },
+    {
+      "building_index": 11,
+      "id": "shop_05_convenience_2f",
+      "category": "shop",
+      "name_zh": "二层24小时社区便利店",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_05_convenience_2f_lod1.glb",
+      "sign_text": "邻里鲜生 24H便利店",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.4,
+        7.0,
+        8.2
+      ],
+      "floors": 2,
+      "roof_type": "flat_parapet",
+      "tex_px": 512,
+      "raw_bytes": 84408,
+      "gzip_bytes": 74993,
+      "sha256": "9a5377a9f08f4605abdf1761a3a0e0f6ea229bd2a2e86d8460d0548a3997406e",
+      "vertices": 246,
+      "triangles": 122,
+      "bbox_min": [
+        -5.34,
+        0.0,
+        -4.24
+      ],
+      "bbox_max": [
+        5.71,
+        7.0,
+        5.45
+      ],
+      "base_png_bytes": 72957,
+      "mr_png_bytes": 1054
+    },
+    {
+      "building_index": 11,
+      "id": "shop_05_convenience_2f",
+      "category": "shop",
+      "name_zh": "二层24小时社区便利店",
+      "maps_to": "bld_commercial_shop",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_05_convenience_2f_lod2.glb",
+      "sign_text": "邻里鲜生 24H便利店",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        10.4,
+        7.0,
+        8.2
+      ],
+      "floors": 2,
+      "roof_type": "flat_parapet",
+      "tex_px": 384,
+      "raw_bytes": 49956,
+      "gzip_bytes": 46549,
+      "sha256": "ca5069b95495112f9946530fa2b73a54ab731e548aafad3268b2dc958f12de75",
+      "vertices": 82,
+      "triangles": 40,
+      "bbox_min": [
+        -5.2,
+        0.0,
+        -4.1
+      ],
+      "bbox_max": [
+        5.2,
+        7.0,
+        5.25
+      ],
+      "base_png_bytes": 45529,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 12,
+      "id": "shop_06_mall_4f",
+      "category": "shop",
+      "name_zh": "四层社区商业广场",
+      "maps_to": "bld_commercial_mall",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/shop_06_mall_4f_lod0.glb",
+      "sign_text": "锦绣里购物中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        24.0,
+        16.0,
+        18.0
+      ],
+      "floors": 4,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 231224,
+      "gzip_bytes": 168501,
+      "sha256": "2eb517de52824286082b4d4d00211caead70f1185759490023969ecf4220d073",
+      "vertices": 1934,
+      "triangles": 966,
+      "bbox_min": [
+        -12.09,
+        0.0,
+        -9.09
+      ],
+      "bbox_max": [
+        12.51,
+        17.28,
+        10.35
+      ],
+      "base_png_bytes": 159873,
+      "mr_png_bytes": 1888
+    },
+    {
+      "building_index": 12,
+      "id": "shop_06_mall_4f",
+      "category": "shop",
+      "name_zh": "四层社区商业广场",
+      "maps_to": "bld_commercial_mall",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/shop_06_mall_4f_lod1.glb",
+      "sign_text": "锦绣里购物中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        24.0,
+        16.0,
+        18.0
+      ],
+      "floors": 4,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 93272,
+      "gzip_bytes": 83323,
+      "sha256": "d5a2c96ee2faba57396a14cb17469c4e8106fc20d0973e36e6fef751a6f6ad6c",
+      "vertices": 270,
+      "triangles": 134,
+      "bbox_min": [
+        -12.09,
+        0.0,
+        -9.09
+      ],
+      "bbox_max": [
+        12.51,
+        16.0,
+        10.35
+      ],
+      "base_png_bytes": 80692,
+      "mr_png_bytes": 1388
+    },
+    {
+      "building_index": 12,
+      "id": "shop_06_mall_4f",
+      "category": "shop",
+      "name_zh": "四层社区商业广场",
+      "maps_to": "bld_commercial_mall",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/shop_06_mall_4f_lod2.glb",
+      "sign_text": "锦绣里购物中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        24.0,
+        16.0,
+        18.0
+      ],
+      "floors": 4,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 56072,
+      "gzip_bytes": 51516,
+      "sha256": "7ced23d66cd6d39c8b6926210835d04d2e56674bc803cb6da0663b090a98a310",
+      "vertices": 122,
+      "triangles": 60,
+      "bbox_min": [
+        -12.0,
+        0.0,
+        -9.0
+      ],
+      "bbox_max": [
+        12.0,
+        16.0,
+        10.15
+      ],
+      "base_png_bytes": 50303,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 13,
+      "id": "office_01_tower_15f",
+      "category": "office",
+      "name_zh": "十五层玻璃幕墙写字楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_01_tower_15f_lod0.glb",
+      "sign_text": "鸿泰金融中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        18.0,
+        52.0,
+        16.0
+      ],
+      "floors": 15,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 293380,
+      "gzip_bytes": 186330,
+      "sha256": "dd40613b565a9fe50389048319f6cb67d12b949fda9288758ad1911fb6a2e908",
+      "vertices": 3380,
+      "triangles": 1690,
+      "bbox_min": [
+        -9.14,
+        0.0,
+        -8.14
+      ],
+      "bbox_max": [
+        9.14,
+        56.0,
+        9.725
+      ],
+      "base_png_bytes": 170209,
+      "mr_png_bytes": 3077
+    },
+    {
+      "building_index": 13,
+      "id": "office_01_tower_15f",
+      "category": "office",
+      "name_zh": "十五层玻璃幕墙写字楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_01_tower_15f_lod1.glb",
+      "sign_text": "鸿泰金融中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        18.0,
+        52.0,
+        16.0
+      ],
+      "floors": 15,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 101936,
+      "gzip_bytes": 92049,
+      "sha256": "acc53f11c43555480c5b23cef468f5074ffd0f3a68d8f95ed9fda5ffb58b1750",
+      "vertices": 252,
+      "triangles": 126,
+      "bbox_min": [
+        -9.14,
+        0.0,
+        -8.14
+      ],
+      "bbox_max": [
+        9.14,
+        52.0,
+        9.725
+      ],
+      "base_png_bytes": 89411,
+      "mr_png_bytes": 1930
+    },
+    {
+      "building_index": 13,
+      "id": "office_01_tower_15f",
+      "category": "office",
+      "name_zh": "十五层玻璃幕墙写字楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_01_tower_15f_lod2.glb",
+      "sign_text": "鸿泰金融中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        18.0,
+        52.0,
+        16.0
+      ],
+      "floors": 15,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 59624,
+      "gzip_bytes": 54796,
+      "sha256": "6ee59c25c6ce1d4be9de4c1683d6210ed76c06a459d0f7c42bfcac2a445ebae3",
+      "vertices": 128,
+      "triangles": 64,
+      "bbox_min": [
+        -9.0,
+        0.0,
+        -8.0
+      ],
+      "bbox_max": [
+        9.0,
+        52.0,
+        9.725
+      ],
+      "base_png_bytes": 53620,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 14,
+      "id": "office_02_urban_6f",
+      "category": "office",
+      "name_zh": "六层石材商务办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_02_urban_6f_lod0.glb",
+      "sign_text": "智汇商务大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        22.0,
+        12.0
+      ],
+      "floors": 6,
+      "roof_type": "flat_parapet",
+      "tex_px": 768,
+      "raw_bytes": 233808,
+      "gzip_bytes": 171239,
+      "sha256": "cb66d6e153ff59b862b69baf774881d0615b4a9edae03f6026e912f617431987",
+      "vertices": 1932,
+      "triangles": 966,
+      "bbox_min": [
+        -7.14,
+        0.0,
+        -6.21
+      ],
+      "bbox_max": [
+        7.14,
+        22.0,
+        7.725
+      ],
+      "base_png_bytes": 162154,
+      "mr_png_bytes": 2250
+    },
+    {
+      "building_index": 14,
+      "id": "office_02_urban_6f",
+      "category": "office",
+      "name_zh": "六层石材商务办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_02_urban_6f_lod1.glb",
+      "sign_text": "智汇商务大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        22.0,
+        12.0
+      ],
+      "floors": 6,
+      "roof_type": "flat_parapet",
+      "tex_px": 512,
+      "raw_bytes": 95252,
+      "gzip_bytes": 84175,
+      "sha256": "0ce86eb9ec7eaf7a0b3a7b5c17aadfb836edbcf5bd68259d7df052d99c2db60b",
+      "vertices": 308,
+      "triangles": 154,
+      "bbox_min": [
+        -7.14,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        7.14,
+        22.0,
+        7.725
+      ],
+      "base_png_bytes": 81307,
+      "mr_png_bytes": 1397
+    },
+    {
+      "building_index": 14,
+      "id": "office_02_urban_6f",
+      "category": "office",
+      "name_zh": "六层石材商务办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_02_urban_6f_lod2.glb",
+      "sign_text": "智汇商务大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        14.0,
+        22.0,
+        12.0
+      ],
+      "floors": 6,
+      "roof_type": "flat_parapet",
+      "tex_px": 384,
+      "raw_bytes": 56424,
+      "gzip_bytes": 52819,
+      "sha256": "219911d173d3805173bdbd644d76a3c22ea60c41ca258d200dc7cc6190bfde6e",
+      "vertices": 88,
+      "triangles": 44,
+      "bbox_min": [
+        -7.0,
+        0.0,
+        -6.0
+      ],
+      "bbox_max": [
+        7.0,
+        22.0,
+        7.725
+      ],
+      "base_png_bytes": 51827,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 15,
+      "id": "office_03_tech_8f",
+      "category": "office",
+      "name_zh": "八层科创研发办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_03_tech_8f_lod0.glb",
+      "sign_text": "星辰科创中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        16.0,
+        30.0,
+        13.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 260184,
+      "gzip_bytes": 173149,
+      "sha256": "33f45a88936bffc4329146dd2afe7b225f6d5d53fa8d0288604dc18fcf449ea8",
+      "vertices": 2736,
+      "triangles": 1368,
+      "bbox_min": [
+        -8.14,
+        0.0,
+        -6.71
+      ],
+      "bbox_max": [
+        8.14,
+        32.4,
+        8.225
+      ],
+      "base_png_bytes": 159718,
+      "mr_png_bytes": 2913
+    },
+    {
+      "building_index": 15,
+      "id": "office_03_tech_8f",
+      "category": "office",
+      "name_zh": "八层科创研发办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_03_tech_8f_lod1.glb",
+      "sign_text": "星辰科创中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        16.0,
+        30.0,
+        13.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 91784,
+      "gzip_bytes": 82845,
+      "sha256": "4ee22dcad8f21aefd9805bdf31980aa1e1ea63473b4ba071589b4b1b5b52e768",
+      "vertices": 232,
+      "triangles": 116,
+      "bbox_min": [
+        -8.14,
+        0.0,
+        -6.64
+      ],
+      "bbox_max": [
+        8.14,
+        30.0,
+        8.225
+      ],
+      "base_png_bytes": 79968,
+      "mr_png_bytes": 1936
+    },
+    {
+      "building_index": 15,
+      "id": "office_03_tech_8f",
+      "category": "office",
+      "name_zh": "八层科创研发办公楼",
+      "maps_to": "bld_urban_building",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_03_tech_8f_lod2.glb",
+      "sign_text": "星辰科创中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        16.0,
+        30.0,
+        13.0
+      ],
+      "floors": 8,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 55212,
+      "gzip_bytes": 50945,
+      "sha256": "fa1951730d6fccb7ff56e07f7000ae1b290318f4abb106ba261788095effb1c1",
+      "vertices": 108,
+      "triangles": 54,
+      "bbox_min": [
+        -8.0,
+        0.0,
+        -6.5
+      ],
+      "bbox_max": [
+        8.0,
+        30.0,
+        8.225
+      ],
+      "base_png_bytes": 49918,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 16,
+      "id": "office_04_creative_4f",
+      "category": "office",
+      "name_zh": "四层红砖文创设计办公",
+      "maps_to": "bld_warehouse_redbrick",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_04_creative_4f_lod0.glb",
+      "sign_text": "红砖工坊·设计中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        15.0,
+        15.5,
+        12.0
+      ],
+      "floors": 4,
+      "roof_type": "sawtooth",
+      "tex_px": 768,
+      "raw_bytes": 218828,
+      "gzip_bytes": 175023,
+      "sha256": "69ac51386c324f7ff10346035f8f9329bc9e85bd3d8385d84b6080cb0f4224f7",
+      "vertices": 1318,
+      "triangles": 656,
+      "bbox_min": [
+        -7.64,
+        0.0,
+        -6.21
+      ],
+      "bbox_max": [
+        7.64,
+        15.5,
+        7.725
+      ],
+      "base_png_bytes": 169009,
+      "mr_png_bytes": 1907
+    },
+    {
+      "building_index": 16,
+      "id": "office_04_creative_4f",
+      "category": "office",
+      "name_zh": "四层红砖文创设计办公",
+      "maps_to": "bld_warehouse_redbrick",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_04_creative_4f_lod1.glb",
+      "sign_text": "红砖工坊·设计中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        15.0,
+        15.5,
+        12.0
+      ],
+      "floors": 4,
+      "roof_type": "sawtooth",
+      "tex_px": 512,
+      "raw_bytes": 98420,
+      "gzip_bytes": 89152,
+      "sha256": "a10d034e263e847029620c1aacb1bccf01e27bb27f19f3d5625a317668f8398b",
+      "vertices": 246,
+      "triangles": 120,
+      "bbox_min": [
+        -7.64,
+        0.0,
+        -6.14
+      ],
+      "bbox_max": [
+        7.64,
+        15.5,
+        7.725
+      ],
+      "base_png_bytes": 86637,
+      "mr_png_bytes": 1403
+    },
+    {
+      "building_index": 16,
+      "id": "office_04_creative_4f",
+      "category": "office",
+      "name_zh": "四层红砖文创设计办公",
+      "maps_to": "bld_warehouse_redbrick",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_04_creative_4f_lod2.glb",
+      "sign_text": "红砖工坊·设计中心",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        15.0,
+        15.5,
+        12.0
+      ],
+      "floors": 4,
+      "roof_type": "sawtooth",
+      "tex_px": 384,
+      "raw_bytes": 61272,
+      "gzip_bytes": 57117,
+      "sha256": "58daede09d9370d53f91b5860d354fc67ab96b32fbac2139cf50dc7838135081",
+      "vertices": 104,
+      "triangles": 50,
+      "bbox_min": [
+        -7.5,
+        0.0,
+        -6.05
+      ],
+      "bbox_max": [
+        7.5,
+        15.5,
+        7.725
+      ],
+      "base_png_bytes": 56094,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 17,
+      "id": "office_05_plaza_12f",
+      "category": "office",
+      "name_zh": "十二层商办综合大厦",
+      "maps_to": "bld_shuto_tower",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_05_plaza_12f_lod0.glb",
+      "sign_text": "华润时代广场",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        20.0,
+        44.0,
+        16.0
+      ],
+      "floors": 12,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 291064,
+      "gzip_bytes": 183981,
+      "sha256": "43b5c2a19a4a78f78dc98145ddc02c00d8cb38eefffde3b3877607747fa28b1f",
+      "vertices": 3380,
+      "triangles": 1690,
+      "bbox_min": [
+        -10.14,
+        0.0,
+        -8.14
+      ],
+      "bbox_max": [
+        10.14,
+        47.52,
+        9.725
+      ],
+      "base_png_bytes": 168140,
+      "mr_png_bytes": 2818
+    },
+    {
+      "building_index": 17,
+      "id": "office_05_plaza_12f",
+      "category": "office",
+      "name_zh": "十二层商办综合大厦",
+      "maps_to": "bld_shuto_tower",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_05_plaza_12f_lod1.glb",
+      "sign_text": "华润时代广场",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        20.0,
+        44.0,
+        16.0
+      ],
+      "floors": 12,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 97940,
+      "gzip_bytes": 88337,
+      "sha256": "972cf53ea1d35b194b26ac80ae99e0523a8a5c5cd951288f25c7f61c2353cd2d",
+      "vertices": 252,
+      "triangles": 126,
+      "bbox_min": [
+        -10.14,
+        0.0,
+        -8.14
+      ],
+      "bbox_max": [
+        10.14,
+        44.0,
+        9.725
+      ],
+      "base_png_bytes": 85435,
+      "mr_png_bytes": 1909
+    },
+    {
+      "building_index": 17,
+      "id": "office_05_plaza_12f",
+      "category": "office",
+      "name_zh": "十二层商办综合大厦",
+      "maps_to": "bld_shuto_tower",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_05_plaza_12f_lod2.glb",
+      "sign_text": "华润时代广场",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        20.0,
+        44.0,
+        16.0
+      ],
+      "floors": 12,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 56984,
+      "gzip_bytes": 52203,
+      "sha256": "de20fcb5abc8582348ae673980be69251e90bed1751f1d4e5a1ff759cd352d5f",
+      "vertices": 128,
+      "triangles": 64,
+      "bbox_min": [
+        -10.0,
+        0.0,
+        -8.0
+      ],
+      "bbox_max": [
+        10.0,
+        44.0,
+        9.725
+      ],
+      "base_png_bytes": 50974,
+      "mr_png_bytes": 0
+    },
+    {
+      "building_index": 18,
+      "id": "office_06_hq_10f",
+      "category": "office",
+      "name_zh": "十层石材框架总部大楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD0",
+      "rel_path": "frontend/models/glb/buildings/office_06_hq_10f_lod0.glb",
+      "sign_text": "中诚国际大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        17.0,
+        36.0,
+        14.0
+      ],
+      "floors": 10,
+      "roof_type": "stepped_crown",
+      "tex_px": 768,
+      "raw_bytes": 273320,
+      "gzip_bytes": 181534,
+      "sha256": "b313b25eac764bebc99e0428af8abd3a85ebff71a0207a1102151bdf1f8f1686",
+      "vertices": 2884,
+      "triangles": 1442,
+      "bbox_min": [
+        -8.64,
+        0.0,
+        -7.14
+      ],
+      "bbox_max": [
+        8.64,
+        38.88,
+        8.725
+      ],
+      "base_png_bytes": 168119,
+      "mr_png_bytes": 2476
+    },
+    {
+      "building_index": 18,
+      "id": "office_06_hq_10f",
+      "category": "office",
+      "name_zh": "十层石材框架总部大楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD1",
+      "rel_path": "frontend/models/glb/buildings/office_06_hq_10f_lod1.glb",
+      "sign_text": "中诚国际大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        17.0,
+        36.0,
+        14.0
+      ],
+      "floors": 10,
+      "roof_type": "stepped_crown",
+      "tex_px": 512,
+      "raw_bytes": 99416,
+      "gzip_bytes": 90027,
+      "sha256": "07a4855f81ae839474d1d5a099ff5052af315c0a0103309894fc1547f86082c6",
+      "vertices": 252,
+      "triangles": 126,
+      "bbox_min": [
+        -8.64,
+        0.0,
+        -7.14
+      ],
+      "bbox_max": [
+        8.64,
+        36.0,
+        8.725
+      ],
+      "base_png_bytes": 87185,
+      "mr_png_bytes": 1654
+    },
+    {
+      "building_index": 18,
+      "id": "office_06_hq_10f",
+      "category": "office",
+      "name_zh": "十层石材框架总部大楼",
+      "maps_to": "bld_office_tower",
+      "lod": "LOD2",
+      "rel_path": "frontend/models/glb/buildings/office_06_hq_10f_lod2.glb",
+      "sign_text": "中诚国际大厦",
+      "license": "CC0 1.0 Universal (Original Procedural Python glTF 2.0 + PIL PBR)",
+      "size_m": [
+        17.0,
+        36.0,
+        14.0
+      ],
+      "floors": 10,
+      "roof_type": "stepped_crown",
+      "tex_px": 384,
+      "raw_bytes": 60908,
+      "gzip_bytes": 56117,
+      "sha256": "bdfe83be87bfc7a7c69793ea9b385b880ce5f09cf23ed579b65e267713054cb1",
+      "vertices": 128,
+      "triangles": 64,
+      "bbox_min": [
+        -8.5,
+        0.0,
+        -7.0
+      ],
+      "bbox_max": [
+        8.5,
+        36.0,
+        8.725
+      ],
+      "base_png_bytes": 54917,
+      "mr_png_bytes": 0
+    }
+  ]
+}
