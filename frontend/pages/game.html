@@ -11391,8 +11391,8 @@ window.__cullingSystem = (function(){
     if(window.__skylineProxy && window.__skylineProxy.im){
       window.__skylineProxy.im.visible = !window.__backendBuildingsActive;
     }
+    const refX = isCruise ? cam.position.x : heroPos.x, refZ = isCruise ? cam.position.z : heroPos.z;
     if(bgGrp && bgGrp.children.length){
-      const refX = isCruise ? cam.position.x : heroPos.x, refZ = isCruise ? cam.position.z : heroPos.z;
       const leadX = refX + Math.sin(heroState.heading || 0) * (spd * 1.5), leadZ = refZ + Math.cos(heroState.heading || 0) * (spd * 1.5);
       if(window.__stadiumObjs?.length){ const _sv = Math.hypot(-152 - refX, -84 - refZ) < landR; for(const _so of window.__stadiumObjs) if(_so) _so.visible = _sv; }
       if(window.__poolObjs?.length){ const _pv = Math.hypot(-196 - refX, -84 - refZ) < landR; for(const _po of window.__poolObjs) if(_po) _po.visible = _pv; }
