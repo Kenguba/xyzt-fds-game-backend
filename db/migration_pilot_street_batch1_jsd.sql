@@ -38,7 +38,7 @@ ins_bak AS (
   ON CONFLICT(building_id) DO NOTHING RETURNING building_id
 )
 UPDATE buildings b
-SET model_code=bak.new_model_code, updated_at=NOW()
+SET model_code=bak.new_model_code, rev=rev+1
 FROM buildings_pilot_street_b1_backup bak
 WHERE b.id=bak.building_id AND b.deleted_at IS NULL AND b.model_code IS DISTINCT FROM bak.new_model_code;
 
@@ -46,6 +46,6 @@ COMMIT;
 
 -- 一键回滚SQL(取消注释执行即可100%恢复原model_code):
 -- BEGIN;
--- UPDATE buildings b SET model_code=bak.old_model_code, updated_at=NOW() FROM buildings_pilot_street_b1_backup bak WHERE b.id=bak.building_id AND b.deleted_at IS NULL;
+-- UPDATE buildings b SET model_code=bak.old_model_code, rev=rev+1 FROM buildings_pilot_street_b1_backup bak WHERE b.id=bak.building_id AND b.deleted_at IS NULL;
 -- DROP TABLE IF EXISTS buildings_pilot_street_b1_backup;
 -- COMMIT;
