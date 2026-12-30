@@ -6302,9 +6302,9 @@ async function loadScene(){
       }
     }catch(_e){}
   }
-  progressText.textContent = '正在获取场景清单...';
-  const sceneTxt = await fetchWithRetry('scene.json', { timeoutMs:15000, retries:2, fetchOpts:{ cache:'no-cache' }, asText:true });
-  const data = JSON.parse(sceneTxt);
+  const _sr=/scene=/.test(location.search)&&await fetch('scene.json').catch(()=>0);
+  if(!_sr||!_sr.ok){buildTreeDetails();window.__previewReady=true;window.__previewFailures=failures;hideProgressBar(600);return;}
+  const data=await _sr.json();
   const byModel = new Map();
   for(const p of data.placements){
     if(!byModel.has(p.model)) byModel.set(p.model, []);
