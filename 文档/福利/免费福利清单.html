@@ -35,11 +35,37 @@ a{color:var(--pri);word-break:break-all}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .tag{font-size:12px;padding:4px 8px;border-radius:999px;background:var(--soft);color:var(--pri)}
 @media(max-width:640px){.detail{padding-left:16px}.meta{display:none}}
+
+body{padding:0 12px 32px}
+.wrap{max-width:960px}
+h1{display:none}
+.sub{display:none}
+.bar{top:0;padding:8px 0;background:var(--bg)}
+.search{min-height:40px;padding:8px 12px;border-radius:999px;font-size:14px}
+.groups{display:none;gap:8px;margin-top:8px;padding:12px;background:var(--card);border:1px solid var(--ln);border-radius:16px;box-shadow:var(--sh)}
+.groups.open{display:flex}
+.group{gap:6px}.glabel{width:56px}
+.chip{min-height:28px;padding:2px 10px;font-size:12px}
+select{min-height:28px;font-size:12px}
+.count{margin:4px 0 8px}
+.card{margin-bottom:8px;border-radius:12px}
+.head{padding:12px;gap:10px}
+.rank{width:28px;height:28px;font-size:12px}
+.name{font-size:15px}
+.sum{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stars{font-size:12px}.st{font-size:11px}
+.detail{padding:0 12px 12px 50px}
+.row{padding:6px 0;font-size:13px}
+.toolbar{display:flex;gap:8px;align-items:center}
+.title{flex:none;font-weight:700;font-size:17px;color:var(--pri)}
+.fbtn{flex:none;min-height:40px;padding:8px 14px;border:1px solid var(--ln);border-radius:999px;background:var(--card);color:var(--tx);font-size:14px;cursor:pointer;box-shadow:var(--sh)}
+.fbtn.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+@media(max-width:640px){.title{display:none}.detail{padding-left:12px}}
 </style></head><body><div class="wrap">
 <h1>免费福利清单</h1>
 <p class="sub">更新日期 2027-01-01 · 按领取难易度排序,1最容易5最难 · 点一行在手指处展开详情 · 密钥和token不进仓库</p>
 <div class="bar">
-<input class="search" id="q" type="search" placeholder="搜索福利、网址、状态">
+<div class="toolbar"><span class="title">免费福利</span><input class="search" id="q" type="search" placeholder="搜索福利、网址、状态"><button class="fbtn" id="fbtn">筛选</button></div>
 <div class="groups" id="groups"></div>
 </div>
 <p class="count" id="count"></p>
@@ -79,6 +105,7 @@ sel.innerHTML='<option value="rank">难易度从易到难</option><option value=
 sel.onchange=()=>{state.sort=sel.value;render();};
 sg.appendChild(sel);groups.appendChild(sg);
 document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value.trim().toLowerCase();render();});
+document.getElementById('fbtn').addEventListener('click',e=>{document.getElementById('groups').classList.toggle('open');e.currentTarget.classList.toggle('on');});
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function render(){
  let items=DATA.filter(d=>
