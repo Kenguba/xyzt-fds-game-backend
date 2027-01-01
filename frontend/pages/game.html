@@ -2997,7 +2997,7 @@ function makeFallbackHero(){
       const fxMode = showFlightFx ? 'flight' : (previewMode ? 'preview' : 'ground');
       const fxOut = updateEngineFx ? updateEngineFx({ action: cur, mode: fxMode, time: t, speed: spd, boost: boostOn, alive: aliveFx, phase: anim.walkPhase, progress: p, applyPose: true }) : { active: showFlightFx, thrusterScale: 0, wingOpen: 0 };
       anim.wingOpen = fxOut.wingOpen || 0;
-      const wf=anim._wf=(anim._wf||0)+((window.__stairPose?.active?1:window.__portalSystem?.nearRm?.()||0)-(anim._wf||0))*(1-Math.exp(-dt*14));if(wf>.01&&rig.wings){for(let i=0;i<rig.wings.length;i++){const w=rig.wings[i];if(w?.wing){const s=w.s??(i%2?-1:1),r=w.wing.rotation;r.y+=(s*1.28-r.y)*wf;r.z+=(s*-.58-r.z)*wf;}}anim.wingOpen*=1-wf;}
+      const wf=anim._wf=(anim._wf||0)+((window.__stairPose?.active?1:window.__portalSystem?.nearRm?.()||0)-(anim._wf||0))*(1-Math.exp(-dt*14));if(wf>.01&&rig.wings){for(let i=0;i<rig.wings.length;i++){const w=rig.wings[i];if(w?.wing){const s=w.s??(i%2?-1:1),r=w.wing.rotation;r.y+=(s*1.46-r.y)*wf;r.z+=(s*-.95-r.z)*wf;}}anim.wingOpen*=1-wf;}
       const tScale = fxOut.thrusterScale || 0;
       window.__mechaRigState = {
         state: cur, speed: +spd.toFixed(2), walkPhase: +anim.walkPhase.toFixed(2),
@@ -3865,7 +3865,7 @@ function resolveCollision(pos, radius, height, opts){
         else { const s=(lz>=0?1:-1)*(pz+radius); pos.x+=c.vx*s; pos.z+=c.vz*s; } }
       continue;
     }
-    const nx=Math.max(b?b[0]:c.minX,Math.min(pos.x,b?b[1]:c.maxX)),nz=Math.max(b?b[2]:c.minZ,Math.min(pos.z,b?b[3]:c.maxZ));
+    const x0=b?b[0]:c.minX,x1=b?b[1]:c.maxX,z0=b?b[2]:c.minZ,z1=b?b[3]:c.maxZ,nx=Math.max(x0,Math.min(pos.x,x1)),nz=Math.max(z0,Math.min(pos.z,z1));
     const dx = pos.x - nx, dz = pos.z - nz;
     const d2 = dx*dx + dz*dz;
     if(d2 >= radius*radius) continue;
@@ -3875,12 +3875,12 @@ function resolveCollision(pos, radius, height, opts){
       pos.z = nz + dz/d*radius;
     } else {
       // 圆心在矩形内：沿最小穿透方向推出
-      const pl = pos.x - c.minX, pr = c.maxX - pos.x, pt = pos.z - c.minZ, pb = c.maxZ - pos.z;
+      const pl = pos.x - x0, pr = x1 - pos.x, pt = pos.z - z0, pb = z1 - pos.z;
       const m = Math.min(pl, pr, pt, pb);
-      if(m === pl) pos.x = c.minX - radius;
-      else if(m === pr) pos.x = c.maxX + radius;
-      else if(m === pt) pos.z = c.minZ - radius;
-      else pos.z = c.maxZ + radius;
+      if(m === pl) pos.x = x0 - radius;
+      else if(m === pr) pos.x = x1 + radius;
+      else if(m === pt) pos.z = z0 - radius;
+      else pos.z = z1 + radius;
     }
   }
   if(window.__gpt63Collide) window.__gpt63Collide(pos, radius);
@@ -4396,11 +4396,11 @@ function updateFollowCamera(dt){
   else if(!rm&&!_camInF)_camShS=0;
   _camShX=snap?0:_camShX+((hw?0:_camShS*.35*uC)-_camShX)*kR;
   camTargetPos.x+=tx*_camShX;camTargetPos.z+=tz*_camShX;
-  camTargetPos.y=Math.max(camTargetPos.y,Math.max(.7,groundHeightAt(camTargetPos.x,camTargetPos.z,_camFocus.y+1)+.45));
+  const _cy=Math.max(camTargetPos.y,.7,groundHeightAt(camTargetPos.x,camTargetPos.z,_camFocus.y+1)+.45);camTargetPos.y=rm&&rp.y<6?Math.min(_cy,rp.y<3?2.72:5.78):_cy;
   camera.position.copy(camTargetPos);
   if(shakeT>0){ const a=shakeT/0.18*0.055; // 命中震屏
     camera.position.x+=(Math.random()*2-1)*a; camera.position.y+=(Math.random()*2-1)*a; }
-  camera.lookAt(_camFocus);const _f=_camCurDist<1.15;if(hero&&hero._fd!==_f){hero._fd=_f;hero.holder.traverse(m=>m.material&&(m.material.transparent=_f,m.material.opacity=_f?.38:1));}
+  camera.lookAt(_camFocus);if(hero){const _h=_camCurDist<.95,_f=_camCurDist<1.15;if(!driving&&hero._hd!==_h)hero.holder.visible=!(hero._hd=_h);if(hero._fd!==_f){hero._fd=_f;hero.holder.traverse(m=>{const t=m.material;if(t){t.transparent=_f;t.opacity=_f?.38:1;t.depthWrite=!_f;}});}}
   const rx = rp.x - _camFocusX, ry = (rp.y + 1.55) - _camFocusY, rz = rp.z - _camFocusZ;
   if(_prevCamRel && heroState.speed > 0.5 && !heroAct.jump && !heroAct.climb){
     const dCm = Math.hypot(rx - _prevCamRel[0], ry - _prevCamRel[1], rz - _prevCamRel[2]) * 100;
@@ -4451,7 +4451,7 @@ window.__stairRamps = stairRamps;
     g.add(m);
     return m;
   };
-  addBox('f1', 16, 0.16, 12, -196, 0.08, 18, floorMat);
+  addBox('f1', 16, 0.16, 12, -196, -0.06, 18, floorMat);
   addBox('f2', 16, 0.20, 12, -196, 3.05, 18, floorMat);
   addBox('rf', 16.4, 0.22, 12.4, -196, 6.20, 18, frameMat);
   heightZones.push({ minX:-204.0, maxX:-188.0, minZ:12.0, maxZ:24.0, y:3.15 });
@@ -4489,7 +4489,7 @@ window.__stairRamps = stairRamps;
     { key:'lm_wall_e', minX:-188.35, maxX:-188, minZ:12, maxZ:24, maxY:3.15 },
     { key:'lm_floor2', minX:-204, maxX:-188, minZ:12, maxZ:24, minY:2.95, maxY:3.18 },
     { key:'lm_door_top', minX:-197.9, maxX:-194.1, minZ:23.64, maxZ:24.06, minY:3.3, maxY:6.3 },
-    ...[['e2a',-188.35,-188,12,16.4,3.15,6.3],['e2b',-188.35,-188,20,24,3.15,6.3],['rf',-204.2,-187.8,11.8,24.2,6.09,6.31],['g2',-188.1,-185.9,18.1,20,3.15,4.3],['rn',-188.2,-185.8,11.8,12.1,6.2,7.4],['re',-186.1,-185.8,11.8,16.6,6.2,7.4]].map(([k,minX,maxX,minZ,maxZ,minY,maxY])=>({key:'lm_'+k,minX,maxX,minZ,maxZ,minY,maxY}))
+    ...[['e2a',-188.35,-188,12,16.4,3.15,6.3],['e2b',-188.35,-188,20,24,3.15,6.3],['rf',-204.2,-187.8,11.8,24.2,6.09,6.31],['g2',-186.1,-185.8,16.6,23.4,0,4.3],['rn',-188.2,-185.8,11.8,12.1,6.2,7.4],['re',-186.1,-185.8,11.8,16.6,3.15,7.4]].map(([k,minX,maxX,minZ,maxZ,minY,maxY])=>({key:'lm_'+k,minX,maxX,minZ,maxZ,minY,maxY}))
   );
 
   function buildWoodenStairFlight(minX, maxX, zTop, zFoot, yLow, yHigh, stepCount){
@@ -11504,7 +11504,7 @@ window.__portalSystem = (function(){
       const dx = rm.x - heroPos.x, dz = rm.z - heroPos.z;
       const dist = Math.hypot(dx, dz);
       const gd = Math.max(Math.abs(dx) - rm.w * .5, Math.abs(dz) - rm.d * .5), inside = gd <= -.15;
-      if(gd<3.8)nearF=Math.max(nearF,Math.min(1,(3.8-gd)/2));
+      if(gd<5)nearF=Math.max(nearF,Math.min(1,(5-gd)/2));
       if(inside){ playerInsideRoomId = rm.id; inRm = rm; }
       if(!rm.loaded && dist <= STREAM_IN_M) rm.loaded = true;
       else if(rm.loaded && dist > STREAM_OUT_M) rm.loaded = false;
@@ -12127,7 +12127,7 @@ window.__backendSync = (function(){
           lastError = r.error || ('http_' + r.status);
           return { ok:false, source, error:lastError };
         }
-        const list = r.data.buildings;
+        const list=r.data.buildings.filter(b=>{const a=b?.aabb;return!a||a.max_x<=-204200||a.min_x>=-187800||a.max_z<=11800||a.min_z>=24200;});
         clearBackendMeshes();
         buildingsMap.clear();
         buildingsModular1051 = 0; buildingsEnterable1011 = 0; buildingsGlbTarget = 0; buildingsOther = 0;
@@ -12156,7 +12156,7 @@ for(const a of[colliders,roofZones,heightZones,stairRamps])for(let i=a.length-1;
 const B=window.__r30Blds=[];let _procAligned=0,_phSkipped=0;
 for(const b of list){const a=b?.aabb,t=b?.template_id||0,id=b?.id;if(!a)continue;if(t<=1){_phSkipped++;continue;}
 const sp=b.spatial_spec||M.get(b.model_code),by=baseOf(b),c={backendId:id,key:'backend_'+t,minX:a.min_x/1e3,maxX:a.max_x/1e3,minY:a.min_y/1e3,maxY:a.max_y/1e3,minZ:a.min_z/1e3,maxZ:a.max_z/1e3};
-if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),cx=_ax,cz=_az,hx=Math.max(w*.5,4)/2,hz=Math.max(d*.5,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}if(c.maxX>-204.2&&c.minX<-187.8&&c.maxZ>11.8&&c.minZ<24.2)continue;
+if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),cx=_ax,cz=_az,hx=Math.max(w*.5,4)/2,hz=Math.max(d*.5,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}
 const ry=by+(sp?.roof_y_m||c.maxY-by);roofZones.push({...c,y:ry});
 if(sp?.schema_v===2&&sp.enterable){
 const wt=Math.max(.22,sp.collision_delta?.wall_thickness_m||.28),dr=(sp.openings||[]).find(o=>o.kind==='door')||{},fl=Math.max(1,sp.floors||1),fh=Math.max(2.6,Math.min(4,(ry-by)/fl));
@@ -12212,9 +12212,9 @@ if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.
         }
         source = 'live_backend_db';
         window.__backendBuildingsActive = true;
-window.__bldLod3=(()=>{const W=window,B=Array.from({length:18},()=>[]),S=B.map(()=>[[],[],[]]);let st=[0,0,0,0],lx=1e9,lz=0,ly=0,lf=0,lr=-1,sk=0,sc=0;
+window.__bldLod3=(()=>{const W=window,B=Array.from({length:18},()=>[]),S=B.map(()=>[[],[],[]]);let st=[0,0,0,0],lx=1e9,lz=0,ly=0,lf=0,lr=-1,sk=0,sc=0,li;
 buildingsMap.forEach(b=>{const c=b.category||b.usage||'';B[(/shop|cafe|mall|comm/i.test(c)?6:/office|hq|work/i.test(c)||b.height_mm>=3e4?12:0)+(b.id%6+6)%6].push(b);});
-const tick=(rx,rz,pf,hz,sp,nr,fr,fi,mb)=>{const ic=W.__bldInstCache,rv=ic?.rev()|0,cy=camera.rotation.y;if(sc&&((rx-lx)**2+(rz-lz)**2<=6.25&&Math.abs(cy-ly)<=.08?rv===lr:mb&&fi-lf<8))return sk++;lx=rx;lz=rz;ly=cy;lf=fi;lr=rv;sc++;if(mb){nr=nr>42?42:nr;fr=fr>160?160:fr;}const v=[0,0,0];let cl=0,t;B.forEach((a,p)=>{if(!a.length)return;const bs=S[p];bs.map(q=>q.length=0);for(const b of a){const x=b.anchor_x_mm/1e3||0,z=b.anchor_z_mm/1e3||0,d=Math.hypot(x-rx,z-rz);sp.center.set(x,8,z);sp.radius=18;d>14&&(!pf.intersectsSphere(sp)||hz(x,z,14,b.height_mm/1e3||14,0))?cl++:(t=d<nr?0:d<fr?1:2,bs[t].push(b),v[t]++);}ic?.sync(p,a.length,bs,rx,rz,mb);});st=[...v,cl];};
+const tick=(rx,rz,pf,hz,sp,nr,fr,fi,mb)=>{const ic=W.__bldInstCache,rv=ic?.rev()|0,cy=camera.rotation.y,id=W.__portalSystem?.inRm?.()?.backendId;if(sc&&((rx-lx)**2+(rz-lz)**2<=6.25&&Math.abs(cy-ly)<=.08?rv===lr&&id===li:mb&&fi-lf<8))return sk++;lx=rx;lz=rz;ly=cy;lf=fi;lr=rv;li=id;sc++;if(mb){nr=nr>42?42:nr;fr=fr>160?160:fr;}const v=[0,0,0];let cl=0,t;B.forEach((a,p)=>{if(!a.length)return;const bs=S[p];bs.map(q=>q.length=0);for(const b of a){if(b.id===id){cl++;continue;}const x=b.anchor_x_mm/1e3||0,z=b.anchor_z_mm/1e3||0,d=Math.hypot(x-rx,z-rz);sp.center.set(x,8,z);sp.radius=18;d>14&&(!pf.intersectsSphere(sp)||hz(x,z,14,b.height_mm/1e3||14,0))?cl++:(t=d<nr?0:d<fr?1:2,bs[t].push(b),v[t]++);}ic?.sync(p,a.length,bs,rx,rz,mb);});st=[...v,cl];};
 return{B,tick,stats:()=>({total:buildingsMap.size,protos:18,visLod0:st[0],visLod1:st[1],visLod2:st[2],culled:st[3],scans:sc,skips:sk,...W.__bldInstCache?.stats()})};})();
 window.__bldInstCache=(()=>{const W=window,R=['res_0','shop_0','office_0'],P='1_danchi_5f 2_house_2f 3_mansion_8f 4_tower_13f 5_apt_2f 6_suburb_2f 1_corner_cafe 2_shophouse_4f 3_ramen_bistro 4_bookstore_3f 5_convenience_2f 6_mall_4f 1_tower_15f 2_urban_6f 3_tech_8f 4_creative_4f 5_plaza_12f 6_hq_10f'.split(' ').map((x,i)=>R[i/6|0]+x),M=new Map(),H=new Map(),Q=new Map(),A=new Set(),wf=()=>new Promise(requestAnimationFrame);let lc=0,rv=0,up=0,sk=0;
 const lm=(m,t,mb)=>{if(mb&&m?.map)m.map.anisotropy=1;return mb&&t&&m?new THREE.MeshLambertMaterial({color:m.color,map:m.map,transparent:m.transparent,opacity:m.opacity}):m;};
@@ -14131,7 +14131,7 @@ window.__demolitionSystem = (function(){
       const btn = document.createElement('button');
       btn.id = 'demoHammerBtn';
       btn.textContent = '🔨 拆楼';
-      btn.style.cssText = 'position:fixed;right:14px;bottom:336px;z-index:25;padding:8px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.45);background:rgba(15,23,42,.82);color:#e2e8f0;font:600 12px system-ui;cursor:pointer;display:' + (isMobile ? 'block' : 'none');
+      btn.style.cssText = 'position:fixed;right:14px;bottom:524px;z-index:25;padding:8px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.45);background:rgba(15,23,42,.82);color:#e2e8f0;font:600 12px system-ui;cursor:pointer;display:' + (isMobile ? 'block' : 'none');
       btn.onclick = () => swing('heavy');
       document.body.appendChild(btn);
     }
@@ -14743,12 +14743,12 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
     const _csMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.28,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
     const _upV=new THREE.Vector3(0,1,0),_nV=new THREE.Vector3();
     const _mkSh=r=>{const m=new THREE.Mesh(_csGeo,_csMat);m.scale.setScalar(r);m.renderOrder=2;scene.add(m);return m;};
-    const _heroSh=_mkSh(1.0),_alignSh=(m,x,z,vis)=>{m.visible=vis;if(!vis)return;const y=typeof groundHeightAt==='function'?groundHeightAt(x,z):0;m.position.set(x,y+0.03,z);const n=window.__northHill?.hillNormal?.(x,z);if(n)m.quaternion.setFromUnitVectors(_upV,_nV.set(n[0],n[1],n[2]));else m.quaternion.identity();};
+    const _heroSh=_mkSh(1.0),_alignSh=(m,x,z,vis,cy)=>{m.visible=vis;if(!vis)return;const y=typeof groundHeightAt==='function'?groundHeightAt(x,z,cy):0;m.position.set(x,y+0.03,z);const n=window.__northHill?.hillNormal?.(x,z);if(n)m.quaternion.setFromUnitVectors(_upV,_nV.set(n[0],n[1],n[2]));else m.quaternion.identity();};
     const pets=[];
     for(let i=0;i<codes.length;i++){
       const pet=(d.living_models||[]).find(x=>x.model_code===codes[i]);
       if(!pet||!pet.resource_manifest||!pet.resource_manifest.glb) continue;
-      const gltf=await loader.loadAsync(pet.resource_manifest.glb);
+      const gltf=await loader.loadAsync(pet.resource_manifest.glb.replace(/^(?!\/|http)/,'/'));
       const obj=gltf.scene;
       const box=new THREE.Box3().setFromObject(obj);
       const h=Math.max(0.01,box.max.y-box.min.y);
@@ -14780,16 +14780,16 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
       const isFly = !!(window.__skyFlight && window.__skyFlight.isActive());
       const hPos = (isFly && hero && hero.holder) ? hero.holder.position : heroState.pos;
       const hYaw = (isFly && hero && hero.holder) ? hero.holder.rotation.y : heroState.heading;
-      _alignSh(_heroSh, hPos.x, hPos.z, !isFly && !(typeof driving !== 'undefined' && driving));
+      _alignSh(_heroSh, hPos.x, hPos.z, !isFly && !(typeof driving !== 'undefined' && driving), hPos.y+.6);
       for(const p of pets){
         const _k=window.__portalSystem?.inRm?.()?.45:1,_r=p.r*_k,cp=camera?.position;p.s1+=(p.s0*_k-p.s1)*(1-Math.exp(-dt*8));p.obj.scale.setScalar(p.s1);const _pCamNear=cp&&(cp.x-p.px)**2+(cp.y-p.py)**2+(cp.z-p.pz)**2<(1.35+_r)**2;
-        p.holder.visible = !(typeof driving !== 'undefined' && driving) && !_pCamNear;
-        if(!p.holder.visible){ if(p.sh) p.sh.visible = false; continue; }
+        const _dr=typeof driving!=='undefined'&&driving;p.holder.visible=!_dr&&!_pCamNear;
+        if(_dr){if(p.sh)p.sh.visible=false;continue;}
         const back = isFly ? (p.off[0] + 0.6) : p.off[0];
         const side = isFly ? (p.off[1] * 1.4) : p.off[1];
         const tx = hPos.x - Math.sin(hYaw) * back + Math.cos(hYaw) * side;
         const tz = hPos.z - Math.cos(hYaw) * back - Math.sin(hYaw) * side;
-        const ty = isFly ? hPos.y + 0.55 : (typeof groundHeightAt === 'function' ? groundHeightAt(tx, tz) : hPos.y);
+        const ty = isFly ? hPos.y + 0.55 : (typeof groundHeightAt === 'function' ? groundHeightAt(tx, tz, hPos.y+.6) : hPos.y);
         const prevX = p.px, prevZ = p.pz;
         const distSq = (tx - p.px) ** 2 + (ty - p.py) ** 2 + (tz - p.pz) ** 2;
         if(distSq > 324){ p.px = tx; p.py = ty; p.pz = tz; }
@@ -14810,11 +14810,11 @@ window.__bgPreloadState = { phase: 'login_idle', pct: 0, ready: false, cacheHits
           const _pp = { x: p.px, y: p.py, z: p.pz };
           resolveCollision(_pp,_r,.85,{skipChars:true});
           p.px = _pp.x; p.pz = _pp.z;
-          if(typeof groundHeightAt === 'function') p.py = groundHeightAt(p.px, p.pz);
+          if(typeof groundHeightAt === 'function') p.py = groundHeightAt(p.px, p.pz, p.py+.6);
         }
         const bob = isFly ? Math.sin(t * 2.4 + p.phase) * 0.06 : (nextState === 'run' ? Math.abs(Math.sin(t * 14 + p.phase)) * 0.09 : (nextState === 'walk' ? Math.abs(Math.sin(t * 6.5 + p.phase)) * 0.03 : 0));
         p.holder.position.set(p.px, p.py + bob, p.pz);
-        if(p.sh) _alignSh(p.sh, p.px, p.pz, !isFly);
+        if(p.sh) _alignSh(p.sh, p.px, p.pz, !isFly&&!_pCamNear, p.py+.6);
         p.obj.rotation.x = (!isFly && nextState === 'run' && !p.acts.hasRunClip) ? Math.sin(t * 14 + p.phase) * 0.14 : 0;
         const dx = tx - p.px, dz = tz - p.pz;
         if(isFly) p.holder.rotation.y = hYaw;
