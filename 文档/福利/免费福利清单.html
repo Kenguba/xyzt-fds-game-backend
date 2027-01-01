@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>免费福利清单</title>
+<style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;padding:24px 16px 48px;color:#0F172A;background:#F7F5F0;font-size:16px;line-height:1.5}
+h1{font-size:24px;font-weight:700;margin:0 0 8px;color:#0B6B53}
+p{color:#475569;line-height:1.5;margin:0 0 16px}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;background:#FFFFFF;border:1px solid #E2DED6;border-radius:16px;overflow:hidden;box-shadow:0 6px 20px rgba(15,23,42,.06),0 2px 6px rgba(15,23,42,.03)}
+th,td{padding:12px 16px;vertical-align:top;text-align:left;border-bottom:1px solid #E2DED6}
+th{background:#0B6B53;color:#FFFFFF;font-weight:600;position:sticky;top:0}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#F0F7F4}
+a{color:#0B6B53;word-break:break-all}
+input,select{padding:8px 12px;border:1px solid #E2DED6;border-radius:10px;background:#FFFFFF;color:#0F172A;font-size:14px;min-height:44px;box-sizing:border-box}
+input:focus,select:focus{outline:2px solid #0B6B53;outline-offset:2px}
+#count{color:#475569;font-size:14px;align-self:center}
+@media(prefers-color-scheme:dark){body{background:#000000;color:#FFFFFF}h1{color:#8CD5BF}p{color:#8D8D93}table{background:#1C1C1E;border-color:#38383A;box-shadow:0 8px 24px rgba(0,0,0,.38)}th{background:#0B6B53;color:#FFFFFF}th,td{border-color:#38383A}tbody tr:hover{background:#2C2C2E}a{color:#8CD5BF}input,select{background:#1C1C1E;color:#FFFFFF;border-color:#38383A}#count{color:#8D8D93}}
+</style></head><body>
+<h1>免费福利清单</h1>
+<p>更新日期:2027-01-01。按领取难易度从易到难排序,难易度1最容易5最难。地区分两大类:全球可用,或封闭地区只限支持国家。密钥、token、密码不写进本文件,不进仓库不进前端。超额宁可停服或限流,不得自动产生超额扣费。</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0">
+<input id="q" type="search" placeholder="搜索福利、网址、状态" style="flex:1;min-width:180px;padding:9px;border:1px solid #ccc;border-radius:8px">
+<select id="fcard"><option value="">银行卡:全部</option><option value="none">不需要银行卡</option><option value="required">需要银行卡</option></select>
+<select id="fphone"><option value="">手机号:全部</option><option value="none">不需要手机号</option><option value="required">需要手机号或设备校验</option></select>
+<select id="fregion"><option value="">地区:全部</option><option value="global">全球可用</option><option value="closed">封闭地区</option></select>
+<select id="fdiff"><option value="">难易度:全部</option><option value="1">1最容易</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5最难</option></select>
+<select id="fstatus"><option value="">状态:全部</option><option value="done">已领或在用</option><option value="pending">未领或申请中</option></select>
+<span id="count"></span></div>
+<script>
+const rows=[...document.querySelectorAll('tbody tr')];
+function apply(){
+ const q=document.getElementById('q').value.trim().toLowerCase();
+ const v=id=>document.getElementById(id).value;
+ let n=0;
+ rows.forEach(r=>{
+  const ok=(!q||r.textContent.toLowerCase().includes(q))
+   &&(!v('fcard')||r.dataset.card===v('fcard'))
+   &&(!v('fphone')||r.dataset.phone===v('fphone'))
+   &&(!v('fregion')||r.dataset.region===v('fregion'))
+   &&(!v('fdiff')||r.dataset.diff===v('fdiff'))
+   &&(!v('fstatus')||r.dataset.status===v('fstatus'));
+  r.style.display=ok?'':'none'; if(ok)n++;
+ });
+ document.getElementById('count').textContent='显示 '+n+' / '+rows.length+' 件';
+}
+['q','fcard','fphone','fregion','fdiff','fstatus'].forEach(id=>document.getElementById(id).addEventListener('input',apply));
+apply();
+</script>
+<table><thead><tr><th>排名</th><th>福利与官网网址</th><th>福利具体是什么</th><th>怎么领取</th><th>银行卡与虚拟卡</th><th>手机号与地区</th><th>地区开放性</th><th>难易度</th><th>现有状态</th></tr></thead>
+<tbody><tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>1</td><td><b>GitHub Copilot Free</b><br><a href='https://github.com/copilot'>https://github.com/copilot</a></td><td>每月2,000次补全,聊天与agent额度有限</td><td>GitHub登录开启Copilot Free,编辑器登录同一账号</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,受制裁地区除外</td><td>1 ★☆☆☆☆</td><td>已开通</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>2</td><td><b>DuckDNS免费域名</b><br><a href='https://www.duckdns.org/'>https://www.duckdns.org/</a></td><td>每账号5个动态子域名,永久免费,可签Let&#x27;s Encrypt证书</td><td>GitHub登录,add domain建子域名,机器装更新脚本报IP</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用</td><td>1 ★☆☆☆☆</td><td>jpccc.duckdns.org已建1/5</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>3</td><td><b>Tailscale免费组网</b><br><a href='https://tailscale.com/pricing'>https://tailscale.com/pricing</a></td><td>Personal免费6用户,设备不限,加密组网</td><td>登录建tailnet,各设备装客户端登录同一账号</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用</td><td>1 ★☆☆☆☆</td><td>已领,设备0台</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>4</td><td><b>Cloudflare免费版</b><br><a href='https://dash.cloudflare.com/'>https://dash.cloudflare.com/</a></td><td>DNS解析、CDN、HTTPS、Tunnel隧道、Workers/Pages/D1免费额度</td><td>注册添加自有域名,改解析服务器,隧道装cloudflared</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,部分地区受限</td><td>1 ★☆☆☆☆</td><td>jpedu.asia在用</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>5</td><td><b>GitHub Actions与Pages</b><br><a href='https://github.com/features/actions'>https://github.com/features/actions</a></td><td>公开仓Actions免费跑构建打包,Pages免费静态托管,Release免费挂附件</td><td>仓库开Actions写工作流,Pages开静态站</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,受制裁地区除外</td><td>1 ★☆☆☆☆</td><td>七仓在用</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="1" data-status="done"><td>6</td><td><b>Let&#x27;s Encrypt免费证书</b><br><a href='https://letsencrypt.org/'>https://letsencrypt.org/</a></td><td>免费HTTPS证书,90天自动续,支持泛域名DNS验证</td><td>机器装Certbot或Caddy,域名验证后自动签发续期</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用</td><td>1 ★☆☆☆☆</td><td>可用</td></tr>
+<tr data-card="none" data-phone="required" data-region="closed" data-diff="2" data-status="done"><td>7</td><td><b>谷歌AI Studio</b><br><a href='https://aistudio.google.com/apikey'>https://aistudio.google.com/apikey</a></td><td>Gemini部分模型免费层API额度</td><td>谷歌账号登录接受条款,Create API key</td><td>不需要银行卡</td><td>谷歌账号本身可能要手机号验证,地区号码</td><td>封闭地区:只限支持国家,马来西亚新加坡可用,中国大陆不可用</td><td>2 ★★☆☆☆</td><td>用户自己领</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="2" data-status="pending"><td>8</td><td><b>Groq免费额度</b><br><a href='https://console.groq.com/keys'>https://console.groq.com/keys</a></td><td>免费推理额度,按模型限速</td><td>注册GroqCloud,选project建API Key</td><td>不需要银行卡</td><td>不需要手机号,谷歌或GitHub登录</td><td>全球可用,受制裁地区除外</td><td>2 ★★☆☆☆</td><td>用户自己领</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="2" data-status="pending"><td>9</td><td><b>OpenRouter免费模型</b><br><a href='https://openrouter.ai/keys'>https://openrouter.ai/keys</a></td><td>免费模型调用额度,有限速</td><td>注册建API key,选:free结尾模型</td><td>不需要银行卡,建key设credit limit</td><td>不需要手机号</td><td>全球可用,受制裁地区除外</td><td>2 ★★☆☆☆</td><td>用户自己领</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="2" data-status="pending"><td>10</td><td><b>is-a.dev免费子域名</b><br><a href='https://github.com/is-a-dev/register'>https://github.com/is-a-dev/register</a></td><td>免费子域名支持CNAME指域名,永久免费</td><td>GitHub Fork加domains/名字.json开PR等审核合并</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,只批开发相关个人站</td><td>2 ★★☆☆☆</td><td>jpccc.is-a.dev申请中</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="2" data-status="done"><td>11</td><td><b>Simular免费机器</b><br><a href='https://www.simular.ai/'>https://www.simular.ai/</a></td><td>免费机器加credits额度,连睡14天删文件要巡检唤醒</td><td>邮箱注册登录创建免费机器</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用</td><td>2 ★★☆☆☆</td><td>main已创建Running</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="2" data-status="done"><td>12</td><td><b>InstaBox免费机器</b><br><a href='https://instabox.sh/'>https://instabox.sh/</a></td><td>免费临时机器,每分钟3次每小时50次每天100次启动上限</td><td>注册后启动免费机器轮换使用</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用</td><td>2 ★★☆☆☆</td><td>在用轮换</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="3" data-status="pending"><td>13</td><td><b>JetBrains非商业免费</b><br><a href='https://www.jetbrains.com/ides/'>https://www.jetbrains.com/ides/</a></td><td>CLion、WebStorm、DataGrip等6款IDE非商业免费</td><td>下载IDE登录账号选非商业许可</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,受制裁地区除外,商业用途须付费</td><td>3 ★★★☆☆</td><td>未领</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="3" data-status="pending"><td>14</td><td><b>eu.org免费全权域名</b><br><a href='https://nic.eu.org/'>https://nic.eu.org/</a></td><td>全权域名解析托管Cloudflare,CNAME隧道HTTPS全能用,永久免费</td><td>建联系人收验证信激活,备2个解析服务器,提交申请等人工审核约两周</td><td>不需要银行卡</td><td>填电话号码不发短信验证,任意国家区号</td><td>全球可用,非欧洲也欢迎,Gmail收不到验证信</td><td>3 ★★★☆☆</td><td>jpccc.eu.org申请中</td></tr>
+<tr data-card="none" data-phone="required" data-region="global" data-diff="3" data-status="done"><td>15</td><td><b>Altare免费机器</b><br><a href='https://altare.gg/'>https://altare.gg/</a></td><td>Always Free机器4G内存25G硬盘,签到加AFK每天上限30 bolts</td><td>注册建Sandbox机器,AFK挂机赚bolts升级</td><td>不需要银行卡</td><td>手机设备校验,任意地区手机</td><td>全球可用</td><td>3 ★★★☆☆</td><td>sandbox-wokal2024在用</td></tr>
+<tr data-card="none" data-phone="none" data-region="global" data-diff="4" data-status="pending"><td>16</td><td><b>学生大礼包</b><br><a href='https://education.github.com/pack'>https://education.github.com/pack</a></td><td>域名、云额度、开发工具订阅等一包福利</td><td>提交学生申请通过后逐件领合作方福利</td><td>不需要银行卡</td><td>不需要手机号</td><td>全球可用,要在读证明</td><td>4 ★★★★☆</td><td>未申请</td></tr>
+<tr data-card="required" data-phone="required" data-region="closed" data-diff="4" data-status="pending"><td>17</td><td><b>谷歌云免费小服务器</b><br><a href='https://cloud.google.com/free'>https://cloud.google.com/free</a></td><td>e2-micro 1G内存30G盘永久免费档</td><td>注册Free Trial,在免费三区建e2-micro,设预算守卫</td><td>要付款方式验身份,虚拟卡常被拒要用实体卡</td><td>谷歌账号可能要手机号,支持国家号码</td><td>封闭地区:只限支持国家,免费机只限美国三区</td><td>4 ★★★★☆</td><td>未开通</td></tr>
+<tr data-card="required" data-phone="required" data-region="closed" data-diff="5" data-status="pending"><td>18</td><td><b>甲骨文云永久免费服务器</b><br><a href='https://www.oracle.com/cloud/free/faq/'>https://www.oracle.com/cloud/free/faq/</a></td><td>2 OCPU加12G内存200G存储永久免费</td><td>注册选home region,创建Ampere A1,挂防回收巡检</td><td>要信用卡或类信用卡借记卡,虚拟卡基本被拒</td><td>要手机号收短信,注册国家号码</td><td>封闭地区:只限支持国家,home region选后不能改</td><td>5 ★★★★★</td><td>待办理</td></tr>
+</tbody></table>
+<p>领取顺序:先领难易度1至2不需要银行卡的,再领3要审核或设备校验的,最后4至5要卡验身份或学生证明的,建机前先定地区与账单守卫。</p>
+</body></html>
