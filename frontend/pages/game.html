@@ -12153,7 +12153,7 @@ window.__backendSync = (function(){
         syncedCount = window.__portalSystem ? window.__portalSystem.applyBackendBuildings(list) : list.length;
 let M=window.__bldSpecsV2;if(!M){M=window.__bldSpecsV2=new Map();try{const _bm=window.__unifiedModelsCatalog?.building_models||(await net.apiReq('/api/models',{timeoutMs:5e3}))?.data?.building_models||[];for(const m of _bm)m?.spatial_spec&&M.set(m.model_code,m.spatial_spec);}catch{}}
 for(const a of[colliders,roofZones,heightZones,stairRamps])for(let i=a.length-1;i>=0;i--)a[i]?.backendId&&a.splice(i,1);
-const B=window.__r30Blds=[];let _procAligned=0,_phSkipped=0;
+const B=window.__r30Blds=[],_rx=[[-204.2,-185.8,11.8,24.2]];let _procAligned=0,_phSkipped=0;
 for(const b of list){const a=b?.aabb,t=b?.template_id||0,id=b?.id;if(!a)continue;if(t<=1){_phSkipped++;continue;}
 const sp=b.spatial_spec||M.get(b.model_code),by=baseOf(b),c={backendId:id,key:'backend_'+t,minX:a.min_x/1e3,maxX:a.max_x/1e3,minY:a.min_y/1e3,maxY:a.max_y/1e3,minZ:a.min_z/1e3,maxZ:a.max_z/1e3};
 if(t===1051||t===1011){const{w,h,d}=dims(b),_ax=(b.anchor_x_mm||0)/1e3,_az=(b.anchor_z_mm||0)/1e3,_yr=yawOf(b),_cY=Math.cos(_yr),_sY=Math.sin(_yr),cx=_ax,cz=_az,hx=Math.max(w*.5,4)/2,hz=Math.max(d*.5,4)/2,_wx=Math.abs(_cY)*hx+Math.abs(_sY)*hz,_wz=Math.abs(_sY)*hx+Math.abs(_cY)*hz;Object.assign(c,{procAligned:true,cx,cz,ux:_cY,uz:-_sY,vx:_sY,vz:_cY,hx,hz,minX:cx-_wx,maxX:cx+_wx,minY:by,maxY:by+Math.max(6.2,Math.min(h*.66,10)),minZ:cz-_wz,maxZ:cz+_wz});_procAligned++;}
@@ -12164,8 +12164,8 @@ const e={backendId:id,m:b.model_code,wt,dw:dr.width_m||1.8,dh:dr.height_m||2.6,m
 c.e=e;B.push(e);const mf=sp.interior_mode==='full_multi_floor'?fl:Math.min(fl,2);
 for(let f=1;f<mf;f++)heightZones.push({...e,y:by+f*fh});
 if(mf>1&&sp.stairs?.length)stairRamps.push({backendId:id,minX:e.maxX-1.3,maxX:e.maxX-.1,minZ:e.minZ+.4,maxZ:e.maxZ-.4,y0:by+fh,y1:by,axis:'z',stepH:.26});
-}colliders.push(c);}
-        window.__sharedBuildingSpace?.build(B);window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
+}colliders.push(c);_rx.push([c.minX-.2,c.maxX+.2,c.minZ-.2,c.maxZ+.2]);}
+        window.__sharedBuildingSpace?.build(B);window.__roadNetwork?.setBuildingExclusions(_rx);window.__colliderStatsR16 = { procAligned:_procAligned, placeholderSkipped:_phSkipped, glbTightened:0 };
         if(window.__invalidateColliderGrid) window.__invalidateColliderGrid();
         if(typeof window.__regroundNpcs === 'function') window.__regroundNpcs();
         window.__colliderAudit = () => ({
@@ -13387,7 +13387,7 @@ window.__movingEntities = (function(){
 // ============================================================================
 window.__roadNetwork = (function(){
   const CACHE_KEY = 'fdsgame_roads_cache_v47';
-  let segments = [];
+  let segments=[],exclusions=[];
   let roadGroup = null, roadMesh = null, dashMesh = null;
   let source = 'init', mapId = 0, lastSyncAt = 0, lastError = null, waterClippedCount = 0;
   let elevatedCount = 0, arcsCount = 0, piersCount = 0, mergedDrawCalls = 0;
@@ -13462,7 +13462,7 @@ window.__roadNetwork = (function(){
       groups.get(key).geos.push(gg);
     };
     const stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 };
-    buildCanonicalRoadNetwork({ THREE, roads: segList, pushGeo, stats });
+    buildCanonicalRoadNetwork({ THREE, roads: segList, pushGeo, stats, exclusions });
     elevatedCount = stats.elevated; arcsCount = stats.arcs; piersCount = stats.piers;
     roadGroup = new THREE.Group();
     roadGroup.name = 'BackendCanonicalRoadNetwork';
@@ -13599,7 +13599,7 @@ window.__roadNetwork = (function(){
     };
   }
 
-  return { syncFromBackend, buildMergedRoadMesh, nearestRoadPoint, isOnRoad, getSurfaceHeightAt, getDriveGraph, getSegments: () => segments, getRoadMat: () => roadMesh?.material, status };
+  return { syncFromBackend, buildMergedRoadMesh, setBuildingExclusions(e){exclusions=e||[];segments.length&&buildMergedRoadMesh(segments);}, nearestRoadPoint, isOnRoad, getSurfaceHeightAt, getDriveGraph, getSegments: () => segments, getRoadMat: () => roadMesh?.material, status };
 })();
 
 // [TerrainV1 Canonical Sync] Reads zone_type, base_y_mm, peak_y_mm, blend_mm, water_surface_mm, water_bed_mm
