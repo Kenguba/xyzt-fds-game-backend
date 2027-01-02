@@ -1228,7 +1228,7 @@ export class ScriptZoneManager {
 // Single Source of Truth: Canonical Road/Viaduct Builder + 6 Spatial Alignment
 // Rules + .jsd Procedural Model Registry (Hash-Cached)
 // ============================================================================
-export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 } }) {
+export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = { elevated: 0, arcs: 0, piers: 0, pierColumns: 0 }, exclusions=[] }) {
     // 道路建造与 game 本体 buildMergedRoadMesh 同一份逻辑(R47 高架连续截面放样+C1弧弯+落地倒角+跨河实心桥), 不再各维护一份
     const segList = [];
     for (const r of roads) {
@@ -1428,15 +1428,15 @@ export function buildCanonicalRoadNetwork({ THREE, roads = [], pushGeo, stats = 
         for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(len, 0.03, 0.12), cx + px*sg, 0.18 + yo, cz + pz*sg, ry);
         for(let t = 5; t < len; t += 10) for(const sg of [-1, 1]) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.16), x1 + ux*t + px*sg*(r.width*0.25), 0.18 + yo, z1 + uz*t + pz*sg*(r.width*0.25), ry);
       } else {
-        push('asphalt', 0x34383c, new THREE.BoxGeometry(len, 0.07, r.width), cx, (core ? 0.06 : 0.04) + yo, cz, ry);
-        if(r.kind !== 'quay'){
-          for(const sg of [-1, 1]){const sx=cx+px*sg*(r.width/2+.6),sz=cz+pz*sg*(r.width/2+.6),a=Math.min(x1,x2),b=Math.max(x1,x2);
-            if(Math.abs(uz)<.05&&sz>-331&&sz<-325&&a<-83.2&&b>-76.8){for(const[p0,p1]of[[a,-83.2],[-76.8,b]])if(p1-p0>.2)push('sidewalk',0x8f9296,new THREE.BoxGeometry(p1-p0,.05,1.2),(p0+p1)/2,.11+yo,sz,0);}
-            else push('sidewalk',0x8f9296,new THREE.BoxGeometry(len,.05,1.2),sx,.11+yo,sz,ry);}
-        }
-        const step = core ? 5 : 10;
-        for(const sg of [-0.14, 0.14]) push('center_yellow', 0xf4c430, new THREE.BoxGeometry(len, 0.03, 0.12), cx + px*sg, 0.14 + yo, cz + pz*sg, ry);
-        for(let t = step / 2; t < len; t += step) for(const sg of [-1, 1]) push('dash', 0xf4f1e6, new THREE.BoxGeometry(2.4, 0.03, 0.16), x1 + ux*t + px*sg*(r.width*0.25), 0.14 + yo, z1 + uz*t + pz*sg*(r.width*0.25), ry);
+        const M=Math.min,X=Math.max,B=THREE.BoxGeometry,w2=r.width/2,rw=w2+1.3,ax=Math.abs(ux)/2,az=Math.abs(uz)/2,aa=ax<.025||az<.025,st=core?5:10,ex=aa?exclusions.filter(e=>e[1]>M(x1,x2)-rw&&e[0]<X(x1,x2)+rw&&e[3]>M(z1,z2)-rw&&e[2]<X(z1,z2)+rw):[];
+        const E=(k,c,L,h,W,mx,y,mz)=>{if(!aa)return push(k,c,new B(L,h,W),mx,y,mz,ry);
+          const hx=ax*L+az*W,hz=az*L+ax*W;let q=[[mx-hx,mx+hx,mz-hz,mz+hz]];
+          for(const[a,b,u,v]of ex){const n=[];for(const o of q){const[p,s,t,w]=o;if(s<=a||p>=b||w<=u||t>=v){n.push(o);continue;}const i=X(p,a),j=M(s,b);if(p<a)n.push([p,a,t,w]);if(s>b)n.push([b,s,t,w]);if(t<u)n.push([i,j,t,u]);if(w>v)n.push([i,j,v,w]);}if(!(q=n).length)return;}
+          for(const[p,s,t,w]of q)s-p>.05&&w-t>.05&&push(k,c,new B(s-p,h,w-t),(p+s)/2,y,(t+w)/2,0);};
+        E('asphalt',0x34383c,len,.07,r.width,cx,(core?.06:.04)+yo,cz);
+        if(r.kind!=='quay')for(const g of[-1,1])E('sidewalk',0x8f9296,len,.05,1.2,cx+px*g*(w2+.6),.11+yo,cz+pz*g*(w2+.6));
+        for(const g of[-.14,.14])E('center_yellow',0xf4c430,len,.03,.12,cx+px*g,.14+yo,cz+pz*g);
+        for(let t=st/2;t<len;t+=st)for(const g of[-1,1])E('dash',0xf4f1e6,2.4,.03,.16,x1+ux*t+px*g*w2/2,.14+yo,z1+uz*t+pz*g*w2/2);
       }
     }
 
